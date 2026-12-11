@@ -10,23 +10,50 @@
 
 ## 最小接入
 
+两参数入口，适合绝大多数服务：
+
 ```go
 import "medivhc/tracekit/sdk/go/tracekitx"
 
 func main() {
-    rt, err := tracekitx.InitFromEnv("MYAPP", "myapp")
+    rt, err := tracekitx.New("myapp", "./out")
     if err != nil { log.Fatal(err) }
     defer rt.Close()
 
-    ctx, span := rt.Start(context.Background(), "queue.enqueue")
-    defer rt.EndContext(ctx)
-    rt.EmitContext(ctx, tracekitx.LevelInfo, "queue.enqueue",
-        tracekitx.Str("queue", "inbound"),
-        tracekitx.Int("len", 42),
-        tracekitx.Dur("wait", time.Millisecond))
-    _ = span
+    rt.Info("queue.enqueue", tracekitx.Str("queue", "inbound"), tracekitx.Int("len", 42))
+    rt.Warn("queue.retry", tracekitx.Int("attempt", 1))
 }
 ```
+
+需要细调时用 `Init` / `InitFromEnv`：
+
+```go
+rt, err := tracekitx.InitFromEnv("MYAPP", "myapp")
+if err != nil { log.Fatal(err) }
+defer rt.Close()
+
+ctx, span := rt.Start(context.Background(), "queue.enqueue")
+defer rt.EndContext(ctx)
+rt.EmitContext(ctx, tracekitx.LevelInfo, "queue.enqueue",
+    tracekitx.Str("queue", "inbound"),
+    tracekitx.Int("len", 42),
+    tracekitx.Dur("wait", time.Millisecond))
+_ = span
+```
+
+## 健壮性
+
+- 多 goroutine 可同时调用 `Emit`/`Info`/`Error`；无全局锁。
+- ring 写满丢最旧，`Stats.Dropped` 计数；`Runtime.Dropped()` 便于导出 metrics。
+- `Close` 后 emit 被拒绝并计入 `Stats.Rejected`；`Flush` 返回 `ErrClosed`；
+  `Stats/Snapshot/Query/LastError` 仍可读。
+- `EmitError` 不修改调用方 kv 切片，错误路径 0 alloc。
+- sink 写盘错误在 `Stats.WriteErrors` 与 `LastError()` 中暴露。
+
+示例：[`example/sdk-minimal`](../../../example/sdk-minimal)、
+[`example/sdk-http`](../../../example/sdk-http)、
+[`example/sdk-workers`](../../../example/sdk-workers)。
+
 
 环境变量：
 
@@ -58,14 +85,16 @@ srv := &http.Server{
 ## 与 tracekit 的关系
 
 `tracekitx` 只做配置、根 span、上下文与中间件封装；事件编码、ring、落盘和查询
-全部复用 `medivhc/tracekit`。热路径 `EmitRoot` 约 113–119ns、0 alloc
-（见 [`docs/benchmarks.md`](../../../docs/benchmarks.md)）。
+全部复用 `medivhc/tracekit`。热路径 `EmitRoot` 约 120–127ns、`EmitError` 约
+166–168ns，均 0 alloc（见 [`docs/benchmarks.md`](../../../docs/benchmarks.md)）。
 
 ## 测试
 
 ```bash
 go test ./sdk/go/tracekitx -v
+go test -race ./sdk/go/tracekitx
 ```
 
 覆盖：事件落盘与查询、根/子 span 归属、错误字段、环境变量（含 off/非法值）、
-HTTP 中间件状态码与 `X-Trace-ID`、nil/禁用 runtime、UTF-8 截断。
+HTTP 中间件状态码与 `X-Trace-ID`、nil/禁用 runtime、UTF-8 截断、16 路并发写入、
+ring 满丢弃计数、Close 竞态与关闭后拒绝。

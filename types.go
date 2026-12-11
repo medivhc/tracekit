@@ -8,9 +8,13 @@
 package tracekit
 
 import (
+	"errors"
 	"math"
 	"time"
 )
+
+// ErrClosed is returned by operations that require a live tracer after Close.
+var ErrClosed = errors.New("tracekit: closed")
 
 // Level is the severity of an event. Lower values are more verbose.
 type Level uint8
@@ -148,9 +152,11 @@ type Stats struct {
 	Truncated   uint64 // events whose kv payload did not fit into the slot
 	Written     uint64 // NDJSON lines successfully handed to the segment writer
 	WriteErrors uint64
+	Rejected    uint64 // Emit calls after Close (not accepted into the ring)
 	RingLen     int
 	Segments    uint64
 	Persist     bool
+	Closed      bool
 }
 
 // Config controls a Tracer. The zero value is usable: 64k events, memory only.

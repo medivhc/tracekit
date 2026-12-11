@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"crypto/rand"
 	"encoding/binary"
+	"fmt"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -50,6 +51,9 @@ type Tracer struct {
 	readPos   atomic.Uint64
 	dropped   atomic.Uint64
 	truncated atomic.Uint64
+	rejected  atomic.Uint64
+	inflight  atomic.Int64
+	closed    atomic.Bool
 
 	minLevel Level
 
@@ -84,6 +88,15 @@ var defaultTracer atomic.Pointer[Tracer]
 // Init again replaces the default pointer; the caller remains responsible for
 // closing the previous tracer. A non-empty Config.Dir enables persistence.
 func Init(cfg Config) (*Tracer, error) {
+	if cfg.Capacity < 0 {
+		return nil, fmt.Errorf("tracekit: negative capacity %d", cfg.Capacity)
+	}
+	if cfg.SegmentBytes < 0 {
+		return nil, fmt.Errorf("tracekit: negative segment size %d", cfg.SegmentBytes)
+	}
+	if cfg.FlushInterval < 0 {
+		return nil, fmt.Errorf("tracekit: negative flush interval %s", cfg.FlushInterval)
+	}
 	capacity := cfg.Capacity
 	if capacity <= 0 {
 		capacity = defaultCapacity
@@ -172,11 +185,21 @@ func (t *Tracer) emit(traceID, spanID, parentID uint64, level Level, name string
 	if t == nil || level < t.minLevel {
 		return
 	}
+	// Register as an in-flight writer so Close can wait for a consistent final
+	// ring state. The closed check must happen after the increment, otherwise
+	// an Emit could slip past Close's drain.
+	t.inflight.Add(1)
+	if t.closed.Load() {
+		t.inflight.Add(-1)
+		t.rejected.Add(1)
+		return
+	}
 	pos := t.writePos.Add(1) - 1
 	s := &t.slots[pos&t.mask]
 	if !s.mu.TryLock() {
 		// A reader currently owns this slot. Dropping the event is the only
 		// non-blocking choice; a background writer will catch up next tick.
+		t.inflight.Add(-1)
 		t.dropped.Add(1)
 		return
 	}
@@ -227,6 +250,7 @@ func (t *Tracer) emit(traceID, spanID, parentID uint64, level Level, name string
 		t.truncated.Add(1)
 	}
 	s.mu.Unlock()
+	t.inflight.Add(-1)
 }
 
 // Snapshot returns the events currently resident in the ring, oldest first. It
@@ -291,9 +315,11 @@ func (t *Tracer) Stats() Stats {
 		Truncated:   t.truncated.Load(),
 		Written:     t.written.Load(),
 		WriteErrors: t.writeErrors.Load(),
+		Rejected:    t.rejected.Load(),
 		RingLen:     int(ringLen),
 		Segments:    t.segments.Load(),
 		Persist:     t.dir != "",
+		Closed:      t.closed.Load(),
 	}
 }
 

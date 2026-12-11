@@ -98,6 +98,14 @@ func (t *Tracer) Stats() Stats
 
 `Snapshot` 逐槽 `TryLock`，遇到正在写入的槽直接跳过，不等待、不改变 `readPos`，因此不会消费 ring。
 
+关闭协议（T-04）：
+
+1. `Close` 先置 `closed` 水位，再停后台 goroutine；
+2. 等待 `inflight` writer 清零（水位后到达的 emit 不写 ring，只增加 `Stats.Rejected`）；
+3. 最后一次同步 drain + flush，关闭当前段；`Dir` 为空时跳过该步（无 sink）；
+4. `Close` 幂等；`Flush` 在关闭后返回 `ErrClosed`；`Stats/Snapshot/Query/LastError`
+   仍可读，便于进程退出前诊断。
+
 ## 3. 事件模型
 
 ### 3.1 内存事件
@@ -156,6 +164,9 @@ Snapshot().Len = C
 写入超过容量后保留的是**最新**的 `C` 条（丢最旧）。`Snapshot` 按绝对序号遍历，能自动跳过已覆盖的槽，输出保持时间顺序。
 
 > 注意：p99 极端情况下（生产者恰好撞上读者持锁）会丢“当前新事件”而非最旧事件，这是保证不阻塞的代价；该情况计入 `Dropped`。
+
+`Close` 之后到达的 emit 不属于 ring 丢包，单独计入 `Stats.Rejected`；`Stats.Closed`
+标识关闭状态，便于 metrics 区分“容量不足”和“关闭后误写”。
 
 ### 4.3 为什么零分配
 
@@ -292,6 +303,12 @@ go test -run '^$' -bench 'BenchmarkSDKEmit' -benchmem ./sdk/go/tracekitx
 - `TestSpanNestingAndContextPropagation`：根/子/孙 span 的 trace、parent、start/end 事件。
 - `TestEventJSONRoundTrip` / `TestParseIDAndTime`：wire 编解码与 CLI 参数解析。
 - `sdk/go/tracekitx`：环境变量、根/子 span、错误字段、HTTP 中间件、nil/禁用 runtime。
+- `TestEmitAfterCloseIsRejectedAndCounted` / `TestRuntimeCloseSemantics`：关闭后 emit 计入 `Rejected`，`Flush` 返回 `ErrClosed`，二次 `Close` 幂等。
+- `TestSinkWriteErrorSurfacesInStatsAndLastError`：删除段目录强制轮转失败，`WriteErrors/LastError/Close` 返回可观测错误，emit 不阻塞。
+- `TestCloseConcurrentWithWritersKeepsAccounting`：Close 与 8 writer 并发，校验 `Emitted + Rejected == 总尝试数`。
+- `TestRuntimeConcurrentWriters`：SDK 16×1000 并发写入，逐 worker 校验条数。
+- `TestRuntimeRingFullDropCount` / `TestEmitErrorDoesNotMutateCallerKV`：ring 满计数与错误字段合并不改调用方切片。
+- `example/sdk-{minimal,http,workers}`：三个最小 SDK 示例的确定性测试。
 - `TestPythonSDKInterop`：Python SDK 产出 → Go `Query` 的跨语言契约。
 - `example/fleet-integration`：fwdstack + certwarden 双链路事件与 HTTP 中间件 smoke。
 

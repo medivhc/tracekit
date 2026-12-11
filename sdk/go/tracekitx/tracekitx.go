@@ -30,6 +30,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"medivhc/tracekit"
@@ -43,6 +44,11 @@ type (
 	Field = tracekit.Field
 	Stats = tracekit.Stats
 	Event = tracekit.Event
+
+	// QueryFilter and KVFilter alias the read-side filter types so SDK users
+	// can query persisted segments without importing tracekit directly.
+	QueryFilter = tracekit.QueryFilter
+	KVFilter    = tracekit.KVFilter
 )
 
 // Levels mirror tracekit.
@@ -94,6 +100,7 @@ type Runtime struct {
 	service string
 
 	disabled  bool
+	closed    atomic.Bool
 	closeOnce sync.Once
 	closeErr  error
 }
@@ -227,9 +234,22 @@ func resolveDir(path string) string {
 	return filepath.Dir(path)
 }
 
-// Enabled reports whether the runtime has a live tracer.
-func (r *Runtime) Enabled() bool {
+// ready reports whether the runtime was initialized and not disabled. It stays
+// true after Close so observability calls (Stats/Snapshot/Query/LastError)
+// remain usable.
+func (r *Runtime) ready() bool {
 	return r != nil && r.tracer != nil && !r.disabled
+}
+
+// Enabled reports whether the runtime can still accept new spans/events. It
+// becomes false after Close; a nil or disabled runtime is also not enabled.
+func (r *Runtime) Enabled() bool {
+	return r.ready() && !r.closed.Load()
+}
+
+// Closed reports whether Close has started.
+func (r *Runtime) Closed() bool {
+	return r != nil && r.closed.Load()
 }
 
 // Root returns the process root span.
@@ -296,8 +316,9 @@ func (r *Runtime) EndContext(ctx context.Context) {
 }
 
 // Emit records an event under span. A zero span falls back to the root span.
+// After Close the event is rejected by the tracer and counted in Stats.Rejected.
 func (r *Runtime) Emit(span Span, level Level, event string, kv ...Field) {
-	if !r.Enabled() {
+	if !r.ready() {
 		return
 	}
 	if span.IsZero() {
@@ -320,7 +341,7 @@ func (r *Runtime) EmitSpan(span Span, level Level, event string, kv ...Field) {
 // EmitContext records an event attached to the span carried by ctx. When ctx
 // has no span the event is recorded on the root span instead.
 func (r *Runtime) EmitContext(ctx context.Context, level Level, event string, kv ...Field) {
-	if !r.Enabled() {
+	if !r.ready() {
 		return
 	}
 	if span, ok := tracekit.SpanFromContext(ctx); ok {
@@ -330,12 +351,26 @@ func (r *Runtime) EmitContext(ctx context.Context, level Level, event string, kv
 	r.EmitRoot(level, event, kv...)
 }
 
-// EmitError records an error-level event and appends a clipped error field.
+// EmitError records an error-level event and adds a clipped "error" field.
+// It never appends into the caller's kv slice: a small stack buffer is used for
+// the common case (fewer than eight caller fields), and a fresh slice otherwise.
 func (r *Runtime) EmitError(ctx context.Context, event string, err error, kv ...Field) {
-	if err != nil {
-		kv = append(kv, Str("error", Clip(err.Error(), 160)))
+	if err == nil {
+		r.EmitContext(ctx, LevelError, event, kv...)
+		return
 	}
-	r.EmitContext(ctx, LevelError, event, kv...)
+	field := Str("error", Clip(err.Error(), 160))
+	if len(kv) < 8 {
+		var buf [8]Field
+		n := copy(buf[:], kv)
+		buf[n] = field
+		r.EmitContext(ctx, LevelError, event, buf[:n+1]...)
+		return
+	}
+	merged := make([]Field, 0, len(kv)+1)
+	merged = append(merged, kv...)
+	merged = append(merged, field)
+	r.EmitContext(ctx, LevelError, event, merged...)
 }
 
 // TraceID returns the current context span's trace id as a 0x-prefixed hex
@@ -448,49 +483,85 @@ func (r *responseRecorder) Flush() {
 // Unwrap lets http.ResponseController reach the underlying writer.
 func (r *responseRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
-// Flush drains the ring into NDJSON. It is a no-op without persistence.
+// Flush drains the ring into NDJSON. It is a no-op without persistence and
+// returns tracekit.ErrClosed after Close.
 func (r *Runtime) Flush() error {
-	if !r.Enabled() {
+	if !r.ready() {
 		return nil
+	}
+	if r.closed.Load() {
+		return tracekit.ErrClosed
 	}
 	return r.tracer.Flush()
 }
 
-// Snapshot returns the events currently resident in the ring.
+// Snapshot returns the events currently resident in the ring. It remains
+// available after Close.
 func (r *Runtime) Snapshot() []Event {
-	if !r.Enabled() {
+	if !r.ready() {
 		return nil
 	}
 	return r.tracer.Snapshot()
 }
 
 // Query reads persisted segments, defaulting to the runtime's directory when
-// the filter names no files or directory.
+// the filter names no files or directory. It remains available after Close.
 func (r *Runtime) Query(f tracekit.QueryFilter) ([]Event, error) {
-	if !r.Enabled() {
+	if !r.ready() {
 		return nil, nil
 	}
 	return r.tracer.Query(f)
 }
 
-// Stats returns tracekit counters.
+// Stats returns tracekit counters, including Dropped/Rejected/Closed. It
+// remains available after Close.
 func (r *Runtime) Stats() Stats {
-	if !r.Enabled() {
+	if !r.ready() {
 		return Stats{}
 	}
 	return r.tracer.Stats()
 }
 
-// Close flushes pending events and closes the segment writer.
+// LastError returns the most recent sink write/flush error, if any.
+func (r *Runtime) LastError() error {
+	if !r.ready() {
+		return nil
+	}
+	return r.tracer.LastError()
+}
+
+// Dropped returns the number of events evicted before they could be retained.
+func (r *Runtime) Dropped() uint64 {
+	if !r.ready() {
+		return 0
+	}
+	return r.tracer.Stats().Dropped
+}
+
+// Rejected returns the number of Emit calls rejected after Close.
+func (r *Runtime) Rejected() uint64 {
+	if !r.ready() {
+		return 0
+	}
+	return r.tracer.Stats().Rejected
+}
+
+// Close flushes pending events and closes the segment writer. It is idempotent
+// and safe to call concurrently with Emit: the core tracer rejects and counts
+// any event that arrives after the close watermark.
 func (r *Runtime) Close() error {
 	if r == nil {
 		return nil
 	}
 	r.closeOnce.Do(func() {
-		if !r.Enabled() {
+		if !r.ready() {
+			// A disabled runtime has no tracer to close, but Close still marks
+			// it closed so Closed()/Enabled() stay consistent for callers.
+			r.closed.Store(true)
 			return
 		}
 		r.EmitRoot(LevelInfo, "trace.stop", Str("service", r.service))
+		r.closed.Store(true)
 		r.closeErr = r.tracer.Close()
 	})
 	return r.closeErr

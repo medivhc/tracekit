@@ -1,10 +1,12 @@
 package tracekit
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"sync"
 	"testing"
+	"time"
 )
 
 func newTracer(t *testing.T, cfg Config) *Tracer {
@@ -249,4 +251,105 @@ func TestDropCountWithConcurrentProducers(t *testing.T) {
 
 func parseIntAny(v any) (int, error) {
 	return strconv.Atoi(valueString(v))
+}
+
+func TestEmitAfterCloseIsRejectedAndCounted(t *testing.T) {
+	tr := newTracer(t, Config{Capacity: 64})
+	tr.Emit(LevelInfo, "before.close")
+	if err := tr.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	// Memory-only tracers have no sink: Close must not try to open a segment
+	// under the empty directory, increment Written or surface a write error.
+	if st := tr.Stats(); st.Written != 0 || st.WriteErrors != 0 {
+		t.Fatalf("memory-only Close wrote events: %+v", st)
+	}
+	if err := tr.LastError(); err != nil {
+		t.Fatalf("memory-only LastError = %v, want nil", err)
+	}
+	for i := 0; i < 3; i++ {
+		tr.Emit(LevelInfo, "after.close", Int("i", int64(i)))
+	}
+	st := tr.Stats()
+	if !st.Closed {
+		t.Fatal("Stats.Closed = false, want true")
+	}
+	if st.Emitted != 1 {
+		t.Fatalf("Emitted = %d, want 1", st.Emitted)
+	}
+	if st.Rejected != 3 {
+		t.Fatalf("Rejected = %d, want 3", st.Rejected)
+	}
+	if st.Dropped != 0 {
+		t.Fatalf("Dropped = %d, want 0", st.Dropped)
+	}
+	if evs := tr.Snapshot(); len(evs) != 1 || evs[0].Name != "before.close" {
+		t.Fatalf("Snapshot after close = %+v, want only before.close", evs)
+	}
+	if err := tr.Flush(); !errors.Is(err, ErrClosed) {
+		t.Fatalf("Flush after close = %v, want ErrClosed", err)
+	}
+	if err := tr.Close(); err != nil {
+		t.Fatalf("second Close: %v", err)
+	}
+}
+
+func TestCloseConcurrentWithWritersKeepsAccounting(t *testing.T) {
+	const goroutines = 8
+	const perG = 1000
+	tr := newTracer(t, Config{Capacity: 1 << 16})
+
+	start := make(chan struct{})
+	var ready, done sync.WaitGroup
+	var closeErr error
+	var closeOnce sync.Once
+	ready.Add(goroutines)
+	done.Add(goroutines)
+	for g := 0; g < goroutines; g++ {
+		go func(g int) {
+			defer done.Done()
+			ready.Done()
+			<-start
+			for i := 0; i < perG; i++ {
+				// Close from inside one writer after it has made progress, so
+				// the other writers are provably still emitting.
+				if g == 0 && i == 100 {
+					closeOnce.Do(func() { closeErr = tr.Close() })
+				}
+				tr.Emit(LevelInfo, "close.race", Int("g", int64(g)), Int("i", int64(i)))
+			}
+		}(g)
+	}
+	ready.Wait()
+	close(start)
+	done.Wait()
+	if closeErr != nil {
+		t.Fatalf("Close: %v", closeErr)
+	}
+
+	st := tr.Stats()
+	if st.Emitted+st.Rejected != goroutines*perG {
+		t.Fatalf("Emitted+Rejected = %d, want %d", st.Emitted+st.Rejected, goroutines*perG)
+	}
+	if st.Rejected == 0 {
+		t.Fatal("expected some events to be rejected after close")
+	}
+	// Capacity exceeds total attempts and there is no reader, so every accepted
+	// event must still be in the ring.
+	if got := len(tr.Snapshot()); got != int(st.Emitted) {
+		t.Fatalf("Snapshot len = %d, want Emitted %d", got, st.Emitted)
+	}
+}
+
+func TestInitRejectsNegativeConfig(t *testing.T) {
+	cases := []Config{
+		{Capacity: -1},
+		{SegmentBytes: -1},
+		{FlushInterval: -time.Second},
+	}
+	for _, cfg := range cases {
+		if _, err := Init(cfg); err == nil {
+			t.Fatalf("Init(%+v) = nil error, want validation error", cfg)
+		}
+	}
 }

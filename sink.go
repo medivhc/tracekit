@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"runtime"
 	"time"
 )
 
@@ -147,15 +148,31 @@ func (t *Tracer) flushBufLocked() {
 }
 
 // Flush synchronously drains the ring and flushes the segment writer. It is a
-// no-op when persistence is disabled.
+// no-op when persistence is disabled and returns ErrClosed after Close.
 func (t *Tracer) Flush() error {
-	if t == nil || t.dir == "" {
+	if t == nil {
 		return nil
 	}
 	t.flushMu.Lock()
 	defer t.flushMu.Unlock()
+	if t.closed.Load() {
+		return ErrClosed
+	}
+	if t.dir == "" {
+		return nil
+	}
 	t.drainAllLocked()
 	t.flushBufLocked()
+	return t.lastErr
+}
+
+// LastError returns the most recent sink write/flush error, if any.
+func (t *Tracer) LastError() error {
+	if t == nil {
+		return nil
+	}
+	t.flushMu.Lock()
+	defer t.flushMu.Unlock()
 	return t.lastErr
 }
 
@@ -166,25 +183,37 @@ func (t *Tracer) Close() error {
 		return nil
 	}
 	t.closeOnce.Do(func() {
+		// From this point on Emit is rejected and counted, Flush returns
+		// ErrClosed. Waiting for in-flight writers guarantees that no event is
+		// written to the ring after the final drain below.
+		t.closed.Store(true)
 		if t.stop != nil {
 			close(t.stop)
 			t.wg.Wait()
 		}
+		for t.inflight.Load() != 0 {
+			runtime.Gosched()
+		}
 		t.flushMu.Lock()
 		defer t.flushMu.Unlock()
-		t.drainAllLocked()
-		if t.buf != nil {
-			if err := t.buf.Flush(); err != nil {
-				t.writeErrors.Add(1)
-				t.lastErr = err
+		// A memory-only tracer (Dir == "") has no sink. Draining it would
+		// attempt to open a segment under the empty path and fail on systems
+		// where the working directory root is not writable.
+		if t.dir != "" {
+			t.drainAllLocked()
+			if t.buf != nil {
+				if err := t.buf.Flush(); err != nil {
+					t.writeErrors.Add(1)
+					t.lastErr = err
+				}
 			}
-		}
-		if t.file != nil {
-			if err := t.file.Close(); err != nil {
-				t.lastErr = err
+			if t.file != nil {
+				if err := t.file.Close(); err != nil {
+					t.lastErr = err
+				}
+				t.file = nil
+				t.buf = nil
 			}
-			t.file = nil
-			t.buf = nil
 		}
 		t.closeErr = t.lastErr
 	})
