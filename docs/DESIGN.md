@@ -1,0 +1,285 @@
+# tracekit 设计（v0.1 / T-01）
+
+> 状态：v0.1 实现完成，分支 `t01-core`。
+> 目标：舰队五个项目共用的高性能 trace/事件库；热路径零分配、非阻塞，内存 ring 常驻可查，NDJSON 分段落盘可回放。
+
+## 1. 目标与非目标
+
+**目标**
+
+- `Emit`/`EmitSpan` 热路径：不阻塞业务 goroutine、不分配堆内存。
+- 两级缓存：内存 ring（默认 65536 事件）+ NDJSON 分段文件。
+- 紧凑、机器可读的事件模型；span 支持跨包父子关系。
+- 单二进制查询 CLI：按时间、span、事件名、kv 过滤，输出 JSONL。
+- 仅 stdlib，单 module `medivhc/tracekit`。
+
+**非目标**
+
+- 不做 OpenTelemetry 兼容层；仅在接口上预留 exporter（本版本未实现）。
+- 不做采样、聚合、远程传输。
+- 不为人类阅读排版（无颜色、无表格输出）。
+- 不承诺 fsync 级崩溃持久性（见 §6.4）。
+
+## 2. 公开 API
+
+```go
+func Init(cfg Config) (*Tracer, error)
+func Default() *Tracer
+
+type Config struct {
+    Capacity      int           // ring 事件数，向上取 2 的幂；默认 65536
+    Dir           string        // 非空则启用 NDJSON 落盘；空 = 仅内存
+    SegmentBytes  int64         // 单段阈值；默认 8 MiB
+    FlushInterval time.Duration // 后台 drain/flush 周期；默认 100ms
+    MinLevel      Level         // 低于此级别直接丢弃；默认 LevelTrace
+}
+```
+
+`Init` 同时把 tracer 设为进程默认实例；包级函数在未 `Init` 时为空操作（no-op），不会 panic。
+
+### 2.1 事件写入
+
+```go
+func (t *Tracer) Emit(level Level, event string, kv ...Field)
+func (t *Tracer) EmitSpan(s Span, level Level, event string, kv ...Field)
+
+// 进程默认实例的等价形式
+func Emit(level Level, event string, kv ...Field)
+func EmitSpan(s Span, level Level, event string, kv ...Field)
+```
+
+`Level`：`LevelTrace < LevelDebug < LevelInfo < LevelWarn < LevelError < LevelFatal`。
+
+`Field` 不使用 `interface{}`，避免装箱：
+
+```go
+Str(key, value string) Field
+Int(key string, value int64) Field
+Uint(key string, value uint64) Field
+Bool(key string, value bool) Field
+Float(key string, value float64) Field
+Dur(key string, value time.Duration) Field // 以纳秒整数编码
+```
+
+### 2.2 Span 嵌套
+
+```go
+type Span struct {
+    TraceID  uint64
+    ID       uint64
+    ParentID uint64
+    StartNS  int64
+}
+
+func (t *Tracer) NewSpan(parent Span) Span
+func (t *Tracer) StartSpan(parent Span, name string) Span // 附带 span.start 事件
+func (t *Tracer) End(s Span)                              // 附带 span.end + dur 事件
+
+func (t *Tracer) StartSpanContext(ctx context.Context, name string) (context.Context, Span)
+func SpanFromContext(ctx context.Context) (Span, bool)
+func (t *Tracer) EndSpanContext(ctx context.Context)
+```
+
+`Span` 是小值类型，跨包直接传值或放 `context` 即可；父子关系通过 `TraceID`/`ParentID` 字段表达，不依赖进程内全局表。
+
+### 2.3 查询与生命周期
+
+```go
+func (t *Tracer) Snapshot() []Event          // 当前 ring 内容，旧→新
+func (t *Tracer) Query(f QueryFilter) ([]Event, error)
+func Query(f QueryFilter) ([]Event, error)   // 按文件/Dir 查询
+
+func (t *Tracer) Flush() error               // 同步 drain + flush
+func (t *Tracer) Close() error               // 停后台、drain、flush、关段
+
+func (t *Tracer) Stats() Stats
+```
+
+`Snapshot` 逐槽 `TryLock`，遇到正在写入的槽直接跳过，不等待、不改变 `readPos`，因此不会消费 ring。
+
+## 3. 事件模型
+
+### 3.1 内存事件
+
+每个事件逻辑字段：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `v` | int | schema 版本，当前 `1` |
+| `ts` | RFC3339Nano string | UTC 时间 |
+| `ts_ns` | int64 | Unix 纳秒，查询排序/过滤使用 |
+| `level` | string | `trace/debug/info/warn/error/fatal` |
+| `trace` | hex string | 32/64 位 id，`0x` 前缀；无 span 时为 `"0"` |
+| `span` | hex string | 当前 span id |
+| `parent` | hex string | 父 span id，根 span 为 `"0"` |
+| `event` | string | 事件名，建议 `模块.动作`，如 `queue.enqueue` |
+| `kv` | object | 结构化字段 |
+| `trunc_kv` / `trunc_name` | bool | 载荷截断标记，仅截断时出现 |
+
+NDJSON 行示例：
+
+```json
+{"v":1,"ts":"2026-12-12T02:30:00.123456789Z","ts_ns":1765506600123456789,"level":"info","trace":"0x9f2c01aa","span":"0x9f2c01ac","parent":"0x9f2c01ab","event":"queue.enqueue","kv":{"queue":"inbound","len":42,"sampled":false}}
+```
+
+### 3.2 定长槽与截断
+
+- 事件名最多 48 字节；kv 渲染后最多 256 字节。
+- kv 在 emit 时直接渲染为 JSON object body，写入槽内定长数组，不保留调用方字符串指针（因此调用方可以复用/释放自己的缓冲区）。
+- 若下一个字段放不下：整对 `k:v` 回滚，`trunc_kv=true`，`Stats().Truncated++`；不会产生半截 JSON。
+- 数字使用 `strconv.Append*` 写入栈上小数组；字符串转义逐字节检查剩余预算，绝不让 `append` 扩容。
+
+## 4. Ring buffer
+
+### 4.1 布局
+
+- `slots []ringSlot`，容量向上取 2 的幂，默认 65536；单槽约 360 B，64k 约 23 MiB。
+- `writePos atomic.Uint64`：生产者用 `Add(1)` 领取全局序号，槽下标 `pos & (capacity-1)`。
+- `readPos atomic.Uint64`：后台写盘（或显式 `Flush`）消费到的序号。
+- 每槽独立 `sync.Mutex`；生产者/读者均只用 `TryLock`，任何一方都不会等待。
+
+### 4.2 非阻塞与丢包计数
+
+`Dropped` 的口径是**已经进入 ring 但最终没能保留的事件数**，由两部分组成：
+
+1. **覆盖丢包**：`Emit` 领到 `pos` 时，若 `pos >= readPos + capacity`，说明该槽中的旧事件尚未被消费者读走，即将被覆盖，`Dropped++`。
+2. **竞争丢包**：槽 `TryLock` 失败（消费者正在读取），当前事件无法写入，`Dropped++`。
+
+`Emitted` 等于 `writePos`（通过级别过滤的事件才领取序号）。无消费者、单生产者、容量 `C`、写入 `N > C` 时，稳态满足：
+
+```
+Dropped = N - C
+Snapshot().Len = C
+```
+
+写入超过容量后保留的是**最新**的 `C` 条（丢最旧）。`Snapshot` 按绝对序号遍历，能自动跳过已覆盖的槽，输出保持时间顺序。
+
+> 注意：p99 极端情况下（生产者恰好撞上读者持锁）会丢“当前新事件”而非最旧事件，这是保证不阻塞的代价；该情况计入 `Dropped`。
+
+### 4.3 为什么零分配
+
+- 事件字段全部是定长数组/值类型，ring 在 `Init` 时一次性分配。
+- `Field` 是值类型，不含接口；variadic `[]Field` 不逃逸到堆（`testing.AllocsPerRun == 0` 验证）。
+- kv 编码只写入槽内已有数组，不 `append` 扩容、不 `fmt`、不 `time.Format`。
+- 时间戳只调用一次 `time.Now().UnixNano()`。
+
+## 5. Span 设计
+
+- 根 span：`NewSpan(Span{})` 分配新的 `TraceID` 和 `ID`。
+- 子 span：`NewSpan(parent)` 继承 `TraceID`，`ParentID = parent.ID`，分配新 `ID`。
+- `ID` 由 `crypto/rand` 生成的基值 + 原子计数器构成，进程内唯一、无需锁表。
+- 跨包传播有两种方式：
+  1. 值传递：把 `Span` 放进函数参数/结构体；
+  2. 上下文传递：`StartSpanContext` 写入 `context`，下游 `SpanFromContext` 读取。
+- `StartSpan` / `End` 会自动产生 `span.start`、`span.end`（`span.end` 带 `dur` 纳秒），业务事件用 `EmitSpan` 挂到当前 span。
+- 事件里的 `span` 表示事件所属 span，`parent` 表示其父 span；`trace` 标识整条链路。
+
+## 6. 落盘（NDJSON 分段）
+
+### 6.1 写入路径
+
+- `Init(Config{Dir: ...})` 启动一个后台 goroutine，每 `FlushInterval` 执行：`drain` ring → 渲染 NDJSON → 写 `bufio.Writer`（64 KiB）→ flush。
+- `drain` 从 `readPos` 顺序读取，遇到 `TryLock` 失败则本轮停止，下个周期重试；若发现 `writePos-readPos > capacity`，直接跳到 `writePos-capacity`，被覆盖事件已由 `Emit` 计入 `Dropped`。
+- 单条事件渲染在 `flushMu` 内完成；`Close` 会停止后台 goroutine，再同步 drain 一次，确保容量内的存量事件落盘。
+- `WriteErrors` 记录 I/O 错误；失败行不再重试（避免阻塞 ring 消费），并通过 `Stats` 暴露。
+
+### 6.2 分段与命名
+
+- 文件名：`tracekit-<runStartUnixNano>-<seq:06d>.ndjson`。
+- 写完一行后若 `segBytes + len(line) > SegmentBytes` 且当前段非空，则 flush、关闭、创建下一段。
+- 段文件不可变；查询按文件名排序即可获得写入顺序。
+
+### 6.3 并发
+
+- 生产者只碰 ring 与原子计数；`flushMu` 只保护文件/缓冲区，不进入 `Emit`。
+- 全部文件状态只在后台 goroutine 或 `Flush`/`Close` 中访问，后者通过 `flushMu` 串行化。
+
+### 6.4 持久性边界
+
+- `bufio.Flush` 只把数据交给内核，不调用 `fsync`。进程崩溃最多丢最后一个 flush 周期；机器断电可能丢更多。
+- 段文件按行追加；若进程在写一行中途崩溃，最后一行可能不完整。查询遇到坏行会返回带文件名/行号的错误（调用方可截断最后一行后重试）。
+
+## 7. 查询
+
+### 7.1 库 API
+
+```go
+type KVFilter struct{ Key, Value string }
+
+type QueryFilter struct {
+    Files []string      // 显式文件或目录
+    Dir   string        // 读取 Dir 下所有 *.ndjson
+    Trace, Span, Parent *uint64
+    Event string        // 精确名或 path.Match 通配（* ? [）
+    KV    []KVFilter
+    Since, Until time.Time // 闭区间
+    MinLevel *Level
+    Limit int
+}
+
+func Query(f QueryFilter) ([]Event, error)
+```
+
+- 文件按名字排序，事件按文件内顺序输出。
+- `KV` 比较使用解码后的字符串表示（`json.Number` 保留原始数字文本）。
+- `Limit` 达到即停止读取。
+
+### 7.2 CLI
+
+```bash
+go build -o /usr/local/bin/tracekit ./cmd/tracekit
+
+tracekit query --dir ./trace-data
+tracekit query --dir ./trace-data --event 'queue.*' --level warn
+tracekit query --file a.ndjson,b.ndjson --span 0x9f2c01ac
+tracekit query --dir ./trace-data --kv queue=inbound --since 2026-12-12T02:00:00Z
+tracekit query --dir ./trace-data --until 2026-12-12T03:00:00Z --limit 100
+tracekit stats --dir ./trace-data
+```
+
+- `--file` 可重复或逗号分隔；也可把文件作为位置参数。
+- `--span/--trace/--parent` 接受十进制或 `0x` 十六进制。
+- `--since/--until` 接受 RFC3339(Nano)、日期、Unix 秒/纳秒。
+- 输出恒为 JSONL，可直接接 `jq`/脚本。
+
+## 8. 性能
+
+测量环境：Linux，Intel i7-12700，Go 1.23.1。
+
+```bash
+GOPROXY=https://goproxy.cn,direct go test -run '^$' -bench 'BenchmarkEmit' -benchmem
+```
+
+| 基准 | 场景 | 结果 |
+|---|---|---|
+| `BenchmarkEmit` | 3 个 kv 字段，普通事件 | **约 110–115 ns/op，0 B/op，0 allocs/op** |
+| `BenchmarkEmitSpan` | 3 个 kv 字段，带 span | **约 115–120 ns/op，0 B/op，0 allocs/op** |
+
+满足硬指标：`< 200ns`、`testing.AllocsPerRun == 0`。基准中 ring 会自然环绕，覆盖了稳态丢包路径。
+
+## 9. 测试矩阵
+
+- `TestEmitZeroAlloc`：无字段/三字段/span 三种调用 `AllocsPerRun == 0`。
+- `TestRingOverflowDropsOldestAndCountsExactly`：容量 1024、写 3000，`Dropped == 1976`，快照 1024 条且为最新。
+- `TestDropCountWithConcurrentProducers`：4 生产者无消费者，校验丢包数下界 `total-capacity` 且不超过总事件数；同槽竞争可能额外丢新事件。
+- `TestConcurrentEmitStress`：8×4000 并发写入，事件归属逐 goroutine 校验。
+- `TestConcurrentSnapshotWithWriters`：读写并发，快照不越界；配合 `go test -race` 验证无数据竞争。
+- `TestNDJSONPersistRotateAndQuery`：500 事件、多段轮转、Close 后回放，校验 span/事件/kv/级别/时间窗/limit。
+- `TestNDJSONNoDropsWhenSinkKeepsUp`：消费者跟得上时 `Dropped == 0`。
+- `TestSpanNestingAndContextPropagation`：根/子/孙 span 的 trace、parent、start/end 事件。
+- `TestEventJSONRoundTrip` / `TestParseIDAndTime`：wire 编解码与 CLI 参数解析。
+
+验收命令：
+
+```bash
+GOPROXY=https://goproxy.cn,direct go build ./...
+GOPROXY=https://goproxy.cn,direct go vet ./...
+GOPROXY=https://goproxy.cn,direct go test ./...
+GOPROXY=https://goproxy.cn,direct go test -race ./...
+```
+
+## 10. 版本与演进
+
+- schema 版本写入每行的 `v` 字段；新增字段保持向后兼容，删除/改义需升 `v`。
+- 预留 exporter 接口位置：落盘消费端目前是内置 NDJSON writer，后续可在 `drain` 后接 fan-out exporter，不影响 ring/emit 契约。
+- `Dropped` 语义固定为“进入 ring 但未保留”；若未来引入采样，采样丢弃不计入 `Dropped`，应单列 `SampledOut`。

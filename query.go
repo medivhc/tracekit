@@ -1,0 +1,336 @@
+package tracekit
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// KVFilter matches a decoded kv pair by its string representation.
+type KVFilter struct {
+	Key   string
+	Value string
+}
+
+// QueryFilter selects events from NDJSON segment files. All fields are
+// optional; an empty filter returns every event in the selected files.
+type QueryFilter struct {
+	// Files lists explicit segment files (or directories) to read.
+	Files []string
+	// Dir reads every *.ndjson segment in Dir, in name order.
+	Dir string
+
+	Trace  *uint64
+	Span   *uint64
+	Parent *uint64
+
+	// Event is an exact name or a path.Match pattern (for example
+	// "span.*" or "*drop*").
+	Event string
+	KV    []KVFilter
+
+	Since time.Time
+	Until time.Time
+
+	MinLevel *Level
+	Limit    int
+}
+
+// Query reads NDJSON segments and returns matching events in file order.
+func Query(f QueryFilter) ([]Event, error) {
+	files, err := collectFiles(f.Files, f.Dir)
+	if err != nil {
+		return nil, err
+	}
+	var out []Event
+	for _, name := range files {
+		if f.Limit > 0 && len(out) >= f.Limit {
+			break
+		}
+		if err := readQueryFile(name, &f, &out); err != nil {
+			return nil, err
+		}
+	}
+	if f.Limit > 0 && len(out) > f.Limit {
+		out = out[:f.Limit]
+	}
+	return out, nil
+}
+
+// Query reads the tracer's own segment directory by default.
+func (t *Tracer) Query(f QueryFilter) ([]Event, error) {
+	if t != nil && f.Dir == "" && len(f.Files) == 0 {
+		f.Dir = t.dir
+	}
+	return Query(f)
+}
+
+func collectFiles(files []string, dir string) ([]string, error) {
+	seen := make(map[string]struct{})
+	var out []string
+	add := func(name string) {
+		if _, ok := seen[name]; ok {
+			return
+		}
+		seen[name] = struct{}{}
+		out = append(out, name)
+	}
+	addGlob := func(pattern string) error {
+		matches, err := filepath.Glob(pattern)
+		if err != nil {
+			return err
+		}
+		sort.Strings(matches)
+		for _, m := range matches {
+			add(m)
+		}
+		return nil
+	}
+	for _, f := range files {
+		info, err := os.Stat(f)
+		if err != nil {
+			return nil, err
+		}
+		if info.IsDir() {
+			if err := addGlob(filepath.Join(f, "*.ndjson")); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		add(f)
+	}
+	if dir != "" {
+		if err := addGlob(filepath.Join(dir, "*.ndjson")); err != nil {
+			return nil, err
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+type wireEvent struct {
+	Version   int             `json:"v"`
+	TS        string          `json:"ts"`
+	TSNS      int64           `json:"ts_ns"`
+	Level     string          `json:"level"`
+	Trace     string          `json:"trace"`
+	Span      string          `json:"span"`
+	Parent    string          `json:"parent"`
+	Event     string          `json:"event"`
+	KV        json.RawMessage `json:"kv"`
+	TruncKV   bool            `json:"trunc_kv"`
+	TruncName bool            `json:"trunc_name"`
+}
+
+func readQueryFile(name string, f *QueryFilter, out *[]Event) error {
+	fh, err := os.Open(name)
+	if err != nil {
+		return err
+	}
+	defer fh.Close()
+
+	scanner := bufio.NewScanner(fh)
+	scanner.Buffer(make([]byte, 64<<10), 1<<20)
+	line := 0
+	for scanner.Scan() {
+		line++
+		raw := scanner.Bytes()
+		if len(raw) == 0 {
+			continue
+		}
+		var w wireEvent
+		if err := json.Unmarshal(raw, &w); err != nil {
+			return fmt.Errorf("%s:%d: %w", name, line, err)
+		}
+		ev := w.toEvent()
+		if !f.match(ev) {
+			continue
+		}
+		*out = append(*out, ev)
+		if f.Limit > 0 && len(*out) >= f.Limit {
+			return nil
+		}
+	}
+	return scanner.Err()
+}
+
+func (w *wireEvent) toEvent() Event {
+	tsNS := w.TSNS
+	if tsNS == 0 && w.TS != "" {
+		if t, err := time.Parse(time.RFC3339Nano, w.TS); err == nil {
+			tsNS = t.UnixNano()
+		}
+	}
+	lvl, ok := ParseLevel(w.Level)
+	if !ok {
+		lvl = LevelInfo
+	}
+	ev := Event{
+		Version:   w.Version,
+		Time:      time.Unix(0, tsNS),
+		TimeNS:    tsNS,
+		Level:     lvl,
+		TraceID:   mustParseWireID(w.Trace),
+		SpanID:    mustParseWireID(w.Span),
+		ParentID:  mustParseWireID(w.Parent),
+		Name:      w.Event,
+		Truncated: w.TruncKV || w.TruncName,
+	}
+	if len(w.KV) > 0 {
+		dec := json.NewDecoder(bytes.NewReader(w.KV))
+		dec.UseNumber()
+		var m map[string]any
+		if err := dec.Decode(&m); err == nil {
+			ev.KV = m
+		}
+	}
+	return ev
+}
+
+func mustParseWireID(s string) uint64 {
+	id, _ := ParseID(s)
+	return id
+}
+
+// ParseID parses a decimal or 0x-prefixed hexadecimal id.
+func ParseID(s string) (uint64, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return 0, nil
+	}
+	base := 10
+	if strings.HasPrefix(s, "0x") || strings.HasPrefix(s, "0X") {
+		s = s[2:]
+		base = 16
+	}
+	v, err := strconv.ParseUint(s, base, 64)
+	if err != nil {
+		return 0, fmt.Errorf("invalid id %q: %w", s, err)
+	}
+	return v, nil
+}
+
+// ParseTime accepts RFC3339/RFC3339Nano, a date (2006-01-02), a Unix second
+// timestamp or a Unix nanosecond timestamp.
+func ParseTime(s string) (time.Time, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return time.Time{}, nil
+	}
+	for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02T15:04:05", "2006-01-02"} {
+		if t, err := time.ParseInLocation(layout, s, time.Local); err == nil {
+			return t, nil
+		}
+	}
+	if v, err := strconv.ParseInt(s, 10, 64); err == nil {
+		if v > 1e15 {
+			return time.Unix(0, v), nil
+		}
+		return time.Unix(v, 0), nil
+	}
+	return time.Time{}, fmt.Errorf("invalid time %q", s)
+}
+
+func (f *QueryFilter) match(ev Event) bool {
+	if !f.Since.IsZero() && ev.TimeNS < f.Since.UnixNano() {
+		return false
+	}
+	if !f.Until.IsZero() && ev.TimeNS > f.Until.UnixNano() {
+		return false
+	}
+	if f.MinLevel != nil && ev.Level < *f.MinLevel {
+		return false
+	}
+	if f.Trace != nil && ev.TraceID != *f.Trace {
+		return false
+	}
+	if f.Span != nil && ev.SpanID != *f.Span {
+		return false
+	}
+	if f.Parent != nil && ev.ParentID != *f.Parent {
+		return false
+	}
+	if f.Event != "" && !matchEvent(f.Event, ev.Name) {
+		return false
+	}
+	for _, kv := range f.KV {
+		v, ok := ev.KV[kv.Key]
+		if !ok || valueString(v) != kv.Value {
+			return false
+		}
+	}
+	return true
+}
+
+func matchEvent(pattern, name string) bool {
+	if strings.ContainsAny(pattern, "*?[") {
+		ok, err := path.Match(pattern, name)
+		return err == nil && ok
+	}
+	return pattern == name
+}
+
+func valueString(v any) string {
+	switch x := v.(type) {
+	case string:
+		return x
+	case json.Number:
+		return x.String()
+	case bool:
+		if x {
+			return "true"
+		}
+		return "false"
+	case nil:
+		return ""
+	default:
+		return fmt.Sprint(x)
+	}
+}
+
+// MarshalJSON renders Event in the same shape as an NDJSON segment line.
+func (e Event) MarshalJSON() ([]byte, error) {
+	type wire struct {
+		Version int            `json:"v"`
+		TS      string         `json:"ts"`
+		TSNS    int64          `json:"ts_ns"`
+		Level   string         `json:"level"`
+		Trace   string         `json:"trace"`
+		Span    string         `json:"span"`
+		Parent  string         `json:"parent"`
+		Event   string         `json:"event"`
+		KV      map[string]any `json:"kv,omitempty"`
+		Trunc   bool           `json:"trunc,omitempty"`
+	}
+	tsNS := e.TimeNS
+	if tsNS == 0 && !e.Time.IsZero() {
+		tsNS = e.Time.UnixNano()
+	}
+	return json.Marshal(wire{
+		Version: e.Version,
+		TS:      time.Unix(0, tsNS).UTC().Format(time.RFC3339Nano),
+		TSNS:    tsNS,
+		Level:   e.Level.String(),
+		Trace:   formatID(e.TraceID),
+		Span:    formatID(e.SpanID),
+		Parent:  formatID(e.ParentID),
+		Event:   e.Name,
+		KV:      e.KV,
+		Trunc:   e.Truncated,
+	})
+}
+
+func formatID(id uint64) string {
+	if id == 0 {
+		return "0"
+	}
+	return "0x" + strconv.FormatUint(id, 16)
+}
