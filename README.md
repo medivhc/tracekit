@@ -86,7 +86,8 @@ tracer.close()
 | [`example/fleet-integration`](example/fleet-integration) | fwdstack 数据面 + certwarden 控制面真实模板 |
 
 SDK 设计见 [`sdk/README.md`](sdk/README.md)、[`docs/t03-sdk.md`](docs/t03-sdk.md)
-与 [`docs/t04-sdk-robust.md`](docs/t04-sdk-robust.md)。
+与 [`docs/t04-sdk-robust.md`](docs/t04-sdk-robust.md)；Go SDK 的 v0.2 公开面与
+兼容策略见 [`docs/sdk-api-v0.2.md`](docs/sdk-api-v0.2.md)。
 
 查询：
 

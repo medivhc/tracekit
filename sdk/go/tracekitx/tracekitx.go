@@ -19,6 +19,17 @@
 // The environment variables are documented on InitFromEnv. With a Dir set,
 // events are persisted as rotating NDJSON segments readable by the tracekit
 // CLI and by the Python SDK in sdk/python.
+//
+// # API stability (v0.2)
+//
+// The exported surface is stable for the v0.2.x series: New, Init, InitFromEnv,
+// Config, Runtime and its methods, the Level/Field/Span/Stats/Event aliases,
+// ErrClosed, Version and the field constructors. Changes in v0.2.x are additive
+// and keep the NDJSON schema at v:1. A nil *Runtime and a disabled runtime are
+// no-ops; Start always returns a non-nil context; Close is idempotent and
+// rejects later emits with Stats.Rejected.
+//
+// See docs/sdk-api-v0.2.md for the full contract.
 package tracekitx
 
 import (
@@ -77,7 +88,8 @@ const DefaultDir = "./out"
 
 // Config controls the process tracer. The zero value is memory-only.
 type Config struct {
-	// Dir is the NDJSON segment directory. Empty keeps events in memory only.
+	// Dir is the NDJSON segment directory. Empty or "-" keeps events in
+	// memory only.
 	Dir string
 	// Capacity is the ring capacity in events. Zero uses tracekit's default.
 	Capacity int
@@ -92,7 +104,8 @@ type Config struct {
 }
 
 // Runtime owns the initialized tracer and the process root span. It is safe
-// for concurrent use; a nil *Runtime is a no-op.
+// for concurrent use; a nil *Runtime is a no-op. Runtime contains a mutex and
+// atomics and must not be copied after first use.
 type Runtime struct {
 	tracer  *tracekit.Tracer
 	root    Span
@@ -289,12 +302,14 @@ func (r *Runtime) Child(parent Span, name string) Span {
 }
 
 // Start starts a context-carried child span for cross-package propagation.
+// It always returns a non-nil context, including for nil ctx and disabled
+// runtimes, so callers can safely defer EndContext.
 func (r *Runtime) Start(ctx context.Context, name string) (context.Context, Span) {
-	if !r.Enabled() {
-		return ctx, Span{}
-	}
 	if ctx == nil {
 		ctx = context.Background()
+	}
+	if !r.Enabled() {
+		return ctx, Span{}
 	}
 	return r.tracer.StartSpanContext(ctx, name)
 }
@@ -311,6 +326,9 @@ func (r *Runtime) End(span Span) {
 func (r *Runtime) EndContext(ctx context.Context) {
 	if !r.Enabled() {
 		return
+	}
+	if ctx == nil {
+		ctx = context.Background()
 	}
 	r.tracer.EndSpanContext(ctx)
 }
@@ -344,6 +362,9 @@ func (r *Runtime) EmitContext(ctx context.Context, level Level, event string, kv
 	if !r.ready() {
 		return
 	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if span, ok := tracekit.SpanFromContext(ctx); ok {
 		r.Emit(span, level, event, kv...)
 		return
@@ -352,8 +373,9 @@ func (r *Runtime) EmitContext(ctx context.Context, level Level, event string, kv
 }
 
 // EmitError records an error-level event and adds a clipped "error" field.
-// It never appends into the caller's kv slice: a small stack buffer is used for
-// the common case (fewer than eight caller fields), and a fresh slice otherwise.
+// A nil error still emits the event, without an "error" field. It never appends
+// into the caller's kv slice: a small stack buffer is used for the common case
+// (fewer than eight caller fields), and a fresh slice otherwise.
 func (r *Runtime) EmitError(ctx context.Context, event string, err error, kv ...Field) {
 	if err == nil {
 		r.EmitContext(ctx, LevelError, event, kv...)
@@ -376,6 +398,9 @@ func (r *Runtime) EmitError(ctx context.Context, event string, err error, kv ...
 // TraceID returns the current context span's trace id as a 0x-prefixed hex
 // string, or "" when the context has no span.
 func TraceID(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
 	span, ok := tracekit.SpanFromContext(ctx)
 	if !ok || span.TraceID == 0 {
 		return ""

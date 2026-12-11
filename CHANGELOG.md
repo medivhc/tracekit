@@ -22,6 +22,12 @@ version and remains `1`.
   `--project`/`--json` 组合。
 - `tracekit version`（及 `--version`）：输出模块版本，当前 `0.2.0`。
 - `tracekit.Version` 常量，便于服务在启动事件中记录库版本。
+- Go SDK API 契约 `docs/sdk-api-v0.2.md`：固定 v0.2.x 公开面、nil/禁用/context/
+  关闭语义与兼容策略；`tracekitx.Version` 与模块版本一致。
+- `sdk/go/tracekitx/stability_test.go`：编译期签名断言 + nil context/非法配置/
+  版本回归测试。
+- 查询基准新增 `queries/s` 与 `events/s` 指标，并增加 `BenchmarkQueryLimit100`
+  与 QPS 文档（`docs/benchmarks.md`）。
 - 《五项目接入指南 v2》`docs/integration-guide-v2.md`：platoon / tun-cake /
   agent-runtime / fwdstack / certwarden 的推荐事件集、埋点位置、排障命令与
   验收清单。
@@ -33,6 +39,10 @@ version and remains `1`.
   `DefaultDir`（`./out`）和 `--project` 约定一致。
 - README 与设计文档补充 project 目录约定与 v0.2.0 入口。
 - `docs/DESIGN.md` 状态更新到 v0.2.0（SDK 已合入主线，不再指向临时分支）。
+- `example/sdk-workers` 打磨：参数校验、`-json` 输出、关闭状态与吞吐摘要、
+  独立 README；保持单/多 writer 计数确定性。
+- Go SDK `Start`/`EndContext`/`EmitContext` 统一 nil context 语义，`Start` 始终
+  返回非 nil context。
 
 ### Fixed
 
