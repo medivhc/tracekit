@@ -40,6 +40,11 @@ from ._schema import (
 DEFAULT_CAPACITY = 65536
 DEFAULT_SEGMENT_BYTES = 8 << 20
 DEFAULT_FLUSH_INTERVAL = 0.1
+VERSION = "0.2.0"
+
+
+class ErrClosed(RuntimeError):
+    """Raised by flush() after close(), mirroring tracekit.ErrClosed."""
 
 
 @dataclass
@@ -97,15 +102,30 @@ class Config:
                 raise ValueError("invalid %s_TRACE_LEVEL %r" % (env_prefix, get("_TRACE_LEVEL")))
             cfg.min_level = level
         if get("_TRACE_CAPACITY"):
-            cfg.capacity = max(0, int(get("_TRACE_CAPACITY")))
+            cfg.capacity = _parse_nonnegative_int(
+                get("_TRACE_CAPACITY"), env_prefix + "_TRACE_CAPACITY")
         if get("_TRACE_SEGMENT_BYTES"):
-            cfg.segment_bytes = max(0, int(get("_TRACE_SEGMENT_BYTES")))
+            cfg.segment_bytes = _parse_nonnegative_int(
+                get("_TRACE_SEGMENT_BYTES"), env_prefix + "_TRACE_SEGMENT_BYTES")
         if get("_TRACE_FLUSH"):
             cfg.flush_interval = parse_duration(get("_TRACE_FLUSH"))
+            if cfg.flush_interval <= 0:
+                raise ValueError("invalid %s_TRACE_FLUSH %r" %
+                                 (env_prefix, get("_TRACE_FLUSH")))
         for key, value in overrides.items():
             if value is not None:
                 setattr(cfg, key, value)
         return cfg
+
+
+def _parse_nonnegative_int(raw: str, name: str) -> int:
+    try:
+        value = int(raw)
+    except ValueError:
+        raise ValueError("invalid %s %r" % (name, raw))
+    if value < 0:
+        raise ValueError("invalid %s %r (must be >= 0)" % (name, raw))
+    return value
 
 
 def parse_duration(value: "str | float | int") -> float:
@@ -138,6 +158,8 @@ class Stats:
     segments: int = 0
     ring_len: int = 0
     persist: bool = False
+    rejected: int = 0
+    closed: bool = False
 
 
 class _Ring:
@@ -298,36 +320,55 @@ class Tracer:
 
     def __init__(self, config: Optional[Config] = None) -> None:
         self.config = config or Config()
+        self._validate_config()
         self._enabled = not self.config.disabled
         self._rng = random.Random()
         self._rng_lock = threading.Lock()
         self._stats_lock = threading.Lock()
         self._close_lock = threading.Lock()
         self._closed = False
+        self._closing = False
         self._emitted = 0
         self._dropped = 0
+        self._rejected = 0
         self._root = Span(0, 0, 0, now_ns())
         self._ring: Optional[_Ring] = None
         self._sink: Optional[_Sink] = None
         self._writer: Optional[_Writer] = None
+        self._dir = "" if self.config.dir in ("", "-") else self.config.dir
+        self._service = (self.config.service or "service").strip() or "service"
 
         if not self._enabled:
             return
 
         capacity = self.config.capacity or DEFAULT_CAPACITY
         self._ring = _Ring(capacity)
-        if self.config.dir:
-            self._sink = _Sink(self.config.dir, self.config.segment_bytes)
-            self._writer = _Writer(self._ring, self._sink, self.config.flush_interval)
+        if self._dir:
+            self._sink = _Sink(self._dir, self.config.segment_bytes)
+            self._writer = _Writer(
+                self._ring,
+                self._sink,
+                self.config.flush_interval or DEFAULT_FLUSH_INTERVAL,
+            )
             self._writer.start()
         self._root = Span(self._new_id(), self._new_id(), 0, now_ns())
+        # Match Go SDK Init: the process root span starts before trace.start.
+        self.emit_span(self._root, Level.INFO, "span.start", name=self._service)
         self.emit_root(
             Level.INFO,
             "trace.start",
-            service=self.config.service,
-            dir=self.config.dir,
-            persist=bool(self.config.dir),
+            service=self._service,
+            dir=self._dir,
+            persist=bool(self._dir),
         )
+
+    def _validate_config(self) -> None:
+        if self.config.capacity < 0:
+            raise ValueError("capacity must be >= 0, got %d" % self.config.capacity)
+        if self.config.segment_bytes < 0:
+            raise ValueError("segment_bytes must be >= 0, got %d" % self.config.segment_bytes)
+        if self.config.flush_interval < 0:
+            raise ValueError("flush_interval must be >= 0, got %s" % self.config.flush_interval)
 
     # -- identity ---------------------------------------------------------
 
@@ -370,28 +411,40 @@ class Tracer:
             yield span
         finally:
             self.emit_span(span, Level.INFO, "span.end",
-                           Dur("dur", (now_ns() - start) / 1e9), name=name)
+                           Dur("dur", (now_ns() - start) / 1e9))
             _current_span.reset(token)
 
     # -- emit -------------------------------------------------------------
 
     @property
     def enabled(self) -> bool:
-        return self._enabled and not self._closed
+        return self._enabled and not self._closed and not self._closing
 
     @property
     def root(self) -> Span:
         return self._root
 
     @property
+    def service(self) -> str:
+        return self._service
+
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
+    @property
     def dir(self) -> str:
-        return self.config.dir if self.enabled else ""
+        return self._dir if self._enabled else ""
 
     def _append(self, span: Span, level: Level, event: str,
                 fields: Iterable[Any]) -> None:
-        if not self.enabled:
+        if not self._enabled:
             return
         if int(level) < int(self.config.min_level):
+            return
+        if self._closed or self._closing:
+            with self._stats_lock:
+                self._rejected += 1
             return
         prepared = []
         for item in fields:
@@ -410,8 +463,6 @@ class Tracer:
 
     def emit(self, level: "Level | int | str", event: str, *fields: Any, **kv: Any) -> None:
         """Emit under the current context's span, or the process root span."""
-        if not self.enabled:
-            return
         span = _current_span.get() or self._root
         prepared = self._merge_fields(fields, kv)
         self._append(span, parse_level(level, default=Level.INFO), event, prepared)
@@ -425,8 +476,10 @@ class Tracer:
                   *fields: Any, **kv: Any) -> None:
         self.emit_span(self._root, level, event, *fields, **kv)
 
-    def emit_error(self, event: str, error: BaseException, *fields: Any, **kv: Any) -> None:
-        prepared = list(fields) + [Field("error", str(error)[:160])]
+    def emit_error(self, event: str, error: Optional[BaseException], *fields: Any, **kv: Any) -> None:
+        prepared = list(fields)
+        if error is not None:
+            prepared.append(Field("error", _clip(str(error), 160)))
         self.emit(Level.ERROR, event, *prepared, **kv)
 
     @staticmethod
@@ -447,16 +500,34 @@ class Tracer:
 
     # -- lifecycle --------------------------------------------------------
 
+    def end(self, span: Optional[Span]) -> None:
+        """End a span created by new_span/child/span, emitting span.end."""
+        if span is None or span.is_zero():
+            return
+        start = span.start_ns or now_ns()
+        self.emit_span(span, Level.INFO, "span.end",
+                       Dur("dur", (now_ns() - start) / 1e9))
+
     def flush(self) -> None:
-        """Drain the ring and flush the current segment."""
-        if not self.enabled or self._sink is None:
+        """Drain the ring and flush the current segment.
+
+        Raises ErrClosed after close() starts, matching tracekitx.Flush.
+        """
+        if not self._enabled:
+            return
+        if self._closed or self._closing:
+            raise ErrClosed("tracekit: closed")
+        self._flush_ring()
+
+    def _flush_ring(self) -> None:
+        if self._sink is None:
             return
         if self._ring is not None:
             self._ring.wait_idle(5.0)
         self._sink.flush()
 
     def snapshot(self) -> List[dict]:
-        if not self.enabled or self._ring is None:
+        if not self._enabled or self._ring is None:
             return []
         out = []
         for line in self._ring.snapshot():
@@ -473,7 +544,9 @@ class Tracer:
             capacity=self.config.capacity or DEFAULT_CAPACITY,
             emitted=self._emitted,
             dropped=self._dropped,
-            persist=bool(self.config.dir),
+            persist=bool(self._dir),
+            rejected=self._rejected,
+            closed=self._closed,
         )
         if self._ring is not None:
             stats.ring_len = len(self._ring.snapshot())
@@ -486,12 +559,15 @@ class Tracer:
     def close(self) -> None:
         """Flush pending events and stop the writer. Safe to call twice."""
         with self._close_lock:
-            if self._closed or not self._enabled:
+            if self._closed or self._closing or not self._enabled:
                 self._closed = True
                 return
             try:
-                self.emit_root(Level.INFO, "trace.stop", service=self.config.service)
-                self.flush()
+                self.emit_root(Level.INFO, "trace.stop", service=self._service)
+                # Close watermark: from here on new emits are rejected and
+                # counted. trace.stop above is intentionally still accepted.
+                self._closing = True
+                self._flush_ring()
             finally:
                 self._closed = True
                 if self._ring is not None:
@@ -501,6 +577,26 @@ class Tracer:
                 if self._sink is not None:
                     self._sink.flush()
                     self._sink.close()
+
+    # -- minimal Go-SDK-style level helpers --------------------------------
+
+    def trace(self, event: str, *fields: Any, **kv: Any) -> None:
+        self.emit(Level.TRACE, event, *fields, **kv)
+
+    def debug(self, event: str, *fields: Any, **kv: Any) -> None:
+        self.emit(Level.DEBUG, event, *fields, **kv)
+
+    def info(self, event: str, *fields: Any, **kv: Any) -> None:
+        self.emit(Level.INFO, event, *fields, **kv)
+
+    def warn(self, event: str, *fields: Any, **kv: Any) -> None:
+        self.emit(Level.WARN, event, *fields, **kv)
+
+    def error(self, event: str, *fields: Any, **kv: Any) -> None:
+        self.emit(Level.ERROR, event, *fields, **kv)
+
+    def fatal(self, event: str, *fields: Any, **kv: Any) -> None:
+        self.emit(Level.FATAL, event, *fields, **kv)
 
     def __enter__(self) -> "Tracer":
         return self
@@ -526,3 +622,18 @@ def load_events(directory: str) -> List[dict]:
         except OSError:
             continue
     return out
+
+
+def new(service: str = "service", directory: str = "./out") -> Tracer:
+    """Minimal constructor mirroring Go tracekitx.New(service, dir)."""
+    return Tracer(Config(service=service, dir=directory))
+
+
+def _clip(value: str, limit: int) -> str:
+    """Truncate to at most *limit* UTF-8 bytes without splitting a rune."""
+    if limit <= 0:
+        return ""
+    raw = value.encode("utf-8")
+    if len(raw) <= limit:
+        return value
+    return raw[:limit].decode("utf-8", "ignore")

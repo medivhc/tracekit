@@ -18,7 +18,7 @@ import argparse
 import sys
 import time
 
-from tracekit_embed import Config, Dur, Level, Str, Tracer
+from tracekit_embed import Config, Dur, Level, Str, Tracer, VERSION
 
 
 def renew(tracer: Tracer, domain: str, fail: bool) -> None:
@@ -53,7 +53,7 @@ def main(argv=None) -> int:
     try:
         tracer.emit(Level.INFO, "agent.start",
                     Str("domains", ",".join(domains)),
-                    Str("version", "0.1.0"))
+                    Str("version", VERSION))
         for index, domain in enumerate(domains):
             renew(tracer, domain, args.fail and index == len(domains) - 1)
     finally:

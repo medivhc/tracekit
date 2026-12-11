@@ -67,6 +67,36 @@ func TestPythonSDKInterop(t *testing.T) {
 	if start.TraceID != done.TraceID || start.SpanID != done.SpanID {
 		t.Fatalf("span correlation mismatch: start=%+v done=%+v", start, done)
 	}
+	end := byName["span.end"]
+	if end.TraceID != done.TraceID || end.SpanID != done.SpanID {
+		t.Fatalf("span end correlation mismatch: end=%+v done=%+v", end, done)
+	}
+	if _, ok := end.KV["dur"]; !ok {
+		t.Fatalf("span.end missing dur: %v", end.KV)
+	}
+	// Go tracekit.End writes only dur; Python must not add a name field.
+	if _, ok := end.KV["name"]; ok {
+		t.Fatalf("span.end should not contain name: %v", end.KV)
+	}
+	// Go SDK Init starts the process root span before trace.start. Make sure
+	// the Python SDK emits the same lifecycle event for the root.
+	traceStart := byName["trace.start"]
+	var rootStart *Event
+	for i := range evs {
+		if evs[i].Name != "span.start" {
+			continue
+		}
+		if name, _ := evs[i].KV["name"].(string); name == "python-fixture" {
+			rootStart = &evs[i]
+			break
+		}
+	}
+	if rootStart == nil {
+		t.Fatalf("root span.start missing; events = %v", namesOf(evs))
+	}
+	if rootStart.TraceID != traceStart.TraceID || rootStart.SpanID != traceStart.SpanID {
+		t.Fatalf("root span mismatch: start=%+v trace.start=%+v", *rootStart, traceStart)
+	}
 	errEv := byName["fixture.job.error"]
 	if errEv.Level != LevelError {
 		t.Fatalf("error level = %v", errEv.Level)

@@ -4,12 +4,13 @@
 `./out` 目录，并用同一个 `tracekit query/stats/tail` 查询。
 
 Go SDK 的公开面与兼容策略固定在 [`docs/sdk-api-v0.2.md`](../docs/sdk-api-v0.2.md)：
-v0.2.x 只做加法，`Version` 与模块版本一致（当前 `0.2.0`）。
+v0.2.x 只做加法，`Version` 与模块版本一致（当前 `0.2.0`）。Python SDK 与 Go
+的生命周期/关闭语义对齐见 [`docs/t06-python-sdk.md`](../docs/t06-python-sdk.md)。
 
 | SDK | 路径 | 适用 | 热路径 |
 | --- | --- | --- | --- |
 | Go | [`sdk/go/tracekitx`](go/tracekitx) | Go 服务/数据面 | 是（0 alloc，约 110–123ns/事件） |
-| Python | [`sdk/python`](python) | 控制面、脚本、批处理 | 否（约 8µs/事件） |
+| Python | [`sdk/python`](python) | 控制面、脚本、批处理 | 否（约 8µs/事件；v0.2 生命周期对齐） |
 
 ## 事件兼容性
 
