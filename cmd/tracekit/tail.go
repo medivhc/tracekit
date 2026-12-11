@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -10,12 +11,16 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"syscall"
 	"time"
 
 	"medivhc/tracekit"
 )
+
+// defaultProjectRoot is used when --project is given without --dir/--file.
+const defaultProjectRoot = "./out"
 
 func runTail(args []string, stdout, stderr io.Writer) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -34,10 +39,23 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 	fs.BoolVar(&follow, "follow", true, "keep following segment files")
 	fs.BoolVar(&follow, "f", true, "alias for --follow")
 	interval := fs.Duration("interval", 100*time.Millisecond, "poll interval")
+	var projects stringList
+	fs.Var(&projects, "project", "project subdirectory under --dir (repeatable/comma-separated)")
+	asJSON := fs.Bool("json", false, "emit normalized JSON with project attribution")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	o.files = append(o.files, fs.Args()...)
+
+	projectNames, projectSet, err := parseProjects(projects)
+	if err != nil {
+		return err
+	}
+	// `tracekit tail --project platoon` works without an explicit --dir by
+	// following the SDK default output root.
+	if len(projectNames) > 0 && o.dir == "" && len(o.files) == 0 {
+		o.dir = defaultProjectRoot
+	}
 
 	if o.last != "" {
 		return errors.New("--last is not supported by tail; use -n for a bounded snapshot")
@@ -46,6 +64,7 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 	if err != nil {
 		return err
 	}
+	tf := &tailFormatter{filter: &f, projects: projectSet, asJSON: *asJSON}
 	if *interval <= 0 {
 		return fmt.Errorf("--interval must be positive")
 	}
@@ -59,7 +78,7 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 	offsets := make(map[string]int64)
 	if *n > 0 {
 		ring := newLineRing(*n)
-		files, err := tailFiles(f)
+		files, err := tailFiles(f, projectNames)
 		if err != nil {
 			return err
 		}
@@ -69,13 +88,13 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 				return err
 			}
 			end, skipped, err := readChunk(name, 0, info.Size(), func(line []byte) {
-				ok, err := lineMatches(&f, line)
+				formatted, ok, err := tf.format(name, line)
 				if err != nil {
 					fmt.Fprintf(stderr, "tracekit tail: %s: %v\n", name, err)
 					return
 				}
 				if ok {
-					ring.add(line)
+					ring.add(formatted)
 				}
 			})
 			if skipped > 0 {
@@ -95,7 +114,7 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 			}
 		}
 	} else {
-		files, err := tailFiles(f)
+		files, err := tailFiles(f, projectNames)
 		if err != nil {
 			return err
 		}
@@ -121,7 +140,7 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 		case <-ctx.Done():
 			return nil
 		case <-ticker.C:
-			files, err := tailFiles(f)
+			files, err := tailFiles(f, projectNames)
 			if err != nil {
 				fmt.Fprintf(stderr, "tracekit tail: %v\n", err)
 				continue
@@ -142,8 +161,9 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 				if info.Size() == off {
 					continue
 				}
+				var writeErr error
 				end, skipped, err := readChunk(name, off, info.Size(), func(line []byte) {
-					ok, err := lineMatches(&f, line)
+					formatted, ok, err := tf.format(name, line)
 					if err != nil {
 						fmt.Fprintf(stderr, "tracekit tail: %s: %v\n", name, err)
 						return
@@ -151,9 +171,16 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 					if !ok {
 						return
 					}
-					out.Write(line)
-					out.WriteByte('\n')
+					if _, err := out.Write(formatted); err != nil && writeErr == nil {
+						writeErr = err
+					}
+					if err := out.WriteByte('\n'); err != nil && writeErr == nil {
+						writeErr = err
+					}
 				})
+				if writeErr != nil {
+					return writeErr
+				}
 				if end > off {
 					offsets[name] = end
 				}
@@ -273,17 +300,98 @@ func trimTailLine(line []byte) []byte {
 	return line
 }
 
-func lineMatches(f *tracekit.QueryFilter, line []byte) (bool, error) {
+// tailFormatter decodes each line once and returns the bytes to print.
+type tailFormatter struct {
+	filter   *tracekit.QueryFilter
+	projects map[string]struct{}
+	asJSON   bool
+}
+
+func (t *tailFormatter) format(name string, line []byte) ([]byte, bool, error) {
 	ev, err := tracekit.DecodeLine(line)
 	if err != nil {
-		return false, err
+		return nil, false, err
 	}
-	return tracekit.MatchEvent(*f, ev), nil
+	if !tracekit.MatchEvent(*t.filter, ev) {
+		return nil, false, nil
+	}
+	project := ""
+	if len(t.projects) > 0 {
+		project = projectOfFile(name)
+		if _, ok := t.projects[project]; !ok {
+			return nil, false, nil
+		}
+	}
+	if !t.asJSON {
+		return line, true, nil
+	}
+	out, err := annotateEvent(ev, project)
+	if err != nil {
+		return nil, false, err
+	}
+	return out, true, nil
+}
+
+// annotateEvent renders ev as its canonical NDJSON shape and injects the
+// project at the top level when known.
+func annotateEvent(ev tracekit.Event, project string) ([]byte, error) {
+	b, err := json.Marshal(ev)
+	if err != nil {
+		return nil, err
+	}
+	if project == "" {
+		return b, nil
+	}
+	key, err := json.Marshal("project")
+	if err != nil {
+		return nil, err
+	}
+	value, err := json.Marshal(project)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]byte, 0, len(b)+len(key)+len(value)+3)
+	out = append(out, '{')
+	out = append(out, key...)
+	out = append(out, ':')
+	out = append(out, value...)
+	if len(b) > 2 {
+		out = append(out, ',')
+	}
+	out = append(out, b[1:]...)
+	return out, nil
+}
+
+var projectNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+
+// parseProjects validates project names and returns them both as an ordered
+// slice (for discovery) and a set (for filtering).
+func parseProjects(names []string) ([]string, map[string]struct{}, error) {
+	out := make([]string, 0, len(names))
+	set := make(map[string]struct{}, len(names))
+	for _, name := range names {
+		if !projectNameRE.MatchString(name) {
+			return nil, nil, fmt.Errorf("invalid --project %q (want a single directory name)", name)
+		}
+		if _, dup := set[name]; dup {
+			continue
+		}
+		set[name] = struct{}{}
+		out = append(out, name)
+	}
+	return out, set, nil
+}
+
+// projectOfFile derives the project from the immediate parent directory.
+func projectOfFile(name string) string {
+	return filepath.Base(filepath.Dir(name))
 }
 
 // tailFiles is like tracekit.Files but tolerates sources that do not exist yet,
-// which is the normal case when tail starts before the service.
-func tailFiles(f tracekit.QueryFilter) ([]string, error) {
+// which is the normal case when tail starts before the service. With --project,
+// only <dir>/<project>/*.ndjson is discovered on every tick, so new projects
+// and new segments are picked up while following.
+func tailFiles(f tracekit.QueryFilter, projects []string) ([]string, error) {
 	seen := make(map[string]struct{})
 	var out []string
 	add := func(name string) {
@@ -317,9 +425,30 @@ func tailFiles(f tracekit.QueryFilter) ([]string, error) {
 		add(name)
 	}
 	if f.Dir != "" {
-		if err := addDir(f.Dir); err != nil {
-			return nil, err
+		if len(projects) == 0 {
+			if err := addDir(f.Dir); err != nil {
+				return nil, err
+			}
+		} else {
+			for _, p := range projects {
+				if err := addDir(filepath.Join(f.Dir, p)); err != nil {
+					return nil, err
+				}
+			}
 		}
+	}
+	if len(projects) > 0 {
+		set := make(map[string]struct{}, len(projects))
+		for _, p := range projects {
+			set[p] = struct{}{}
+		}
+		filtered := out[:0]
+		for _, name := range out {
+			if _, ok := set[projectOfFile(name)]; ok {
+				filtered = append(filtered, name)
+			}
+		}
+		out = filtered
 	}
 	sort.Strings(out)
 	return out, nil
