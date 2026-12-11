@@ -1,0 +1,528 @@
+"""Threaded, dependency-free Python implementation of the tracekit embed SDK.
+
+The writer mirrors the Go tracer's two-tier design at a smaller scale: a
+bounded in-memory ring (dropping oldest when full) plus a background writer
+that appends NDJSON segments. Both languages produce compatible files, so a
+Python service can be queried with the same ``tracekit`` CLI.
+"""
+
+from __future__ import annotations
+
+import contextvars
+import glob
+import json
+import os
+import random
+import threading
+import time
+from collections import deque
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import timedelta
+from typing import Any, Deque, Dict, Iterable, Iterator, List, Optional, Tuple
+
+from ._schema import (
+    Bool,
+    Dur,
+    Field,
+    Float,
+    Int,
+    Level,
+    Span,
+    Str,
+    encode_event,
+    new_id,
+    now_ns,
+    parse_level,
+    try_parse_level,
+)
+
+DEFAULT_CAPACITY = 65536
+DEFAULT_SEGMENT_BYTES = 8 << 20
+DEFAULT_FLUSH_INTERVAL = 0.1
+
+
+@dataclass
+class Config:
+    """Tracer configuration. ``dir`` empty means memory-only."""
+
+    dir: str = ""
+    capacity: int = DEFAULT_CAPACITY
+    segment_bytes: int = DEFAULT_SEGMENT_BYTES
+    flush_interval: float = DEFAULT_FLUSH_INTERVAL
+    min_level: Level = Level.TRACE
+    service: str = "service"
+    disabled: bool = False
+
+    @classmethod
+    def from_env(
+        cls,
+        prefix: str = "TRACEKIT",
+        service: Optional[str] = None,
+        **overrides: Any,
+    ) -> "Config":
+        """Build a configuration from ``<PREFIX>_TRACE*`` variables.
+
+        Mirrors sdk/go/tracekitx.InitFromEnv:
+
+            <PREFIX>_TRACE=off
+            <PREFIX>_TRACE_DIR / <PREFIX>_TRACE_PATH
+            <PREFIX>_TRACE_LEVEL
+            <PREFIX>_TRACE_CAPACITY
+            <PREFIX>_TRACE_SEGMENT_BYTES
+            <PREFIX>_TRACE_FLUSH (seconds or Go-style duration such as 100ms)
+            <PREFIX>_TRACE_SERVICE
+        """
+        env_prefix = (prefix or "TRACEKIT").strip().upper().rstrip("_")
+
+        def get(suffix: str) -> str:
+            return str(os.environ.get(env_prefix + suffix, "")).strip()
+
+        cfg = cls()
+        cfg.min_level = Level.INFO
+        cfg.service = service or get("_TRACE_SERVICE") or "service"
+        raw_off = get("_TRACE").lower()
+        cfg.disabled = raw_off in ("off", "0", "false", "no", "disabled")
+        if get("_TRACE_DIR"):
+            cfg.dir = get("_TRACE_DIR")
+        elif get("_TRACE_PATH"):
+            cfg.dir = _resolve_dir(get("_TRACE_PATH"))
+        else:
+            cfg.dir = "./out"
+        if cfg.dir == "-":
+            cfg.dir = ""
+        if get("_TRACE_LEVEL"):
+            level = try_parse_level(get("_TRACE_LEVEL"))
+            if level is None:
+                raise ValueError("invalid %s_TRACE_LEVEL %r" % (env_prefix, get("_TRACE_LEVEL")))
+            cfg.min_level = level
+        if get("_TRACE_CAPACITY"):
+            cfg.capacity = max(0, int(get("_TRACE_CAPACITY")))
+        if get("_TRACE_SEGMENT_BYTES"):
+            cfg.segment_bytes = max(0, int(get("_TRACE_SEGMENT_BYTES")))
+        if get("_TRACE_FLUSH"):
+            cfg.flush_interval = parse_duration(get("_TRACE_FLUSH"))
+        for key, value in overrides.items():
+            if value is not None:
+                setattr(cfg, key, value)
+        return cfg
+
+
+def parse_duration(value: "str | float | int") -> float:
+    """Parse seconds or a simple Go-style duration (``100ms``, ``1.5s``)."""
+    if isinstance(value, (int, float)):
+        return float(value)
+    text = str(value).strip().lower()
+    for suffix, scale in (("ns", 1e-9), ("us", 1e-6), ("µs", 1e-6),
+                          ("ms", 1e-3), ("s", 1.0), ("m", 60.0), ("h", 3600.0)):
+        if text.endswith(suffix):
+            return float(text[: -len(suffix)]) * scale
+    return float(text)
+
+
+def _resolve_dir(path: str) -> str:
+    if path == "-":
+        return ""
+    if os.path.isdir(path) or os.path.splitext(path)[1] == "":
+        return path
+    return os.path.dirname(path) or "."
+
+
+@dataclass
+class Stats:
+    capacity: int = 0
+    emitted: int = 0
+    dropped: int = 0
+    written: int = 0
+    write_errors: int = 0
+    segments: int = 0
+    ring_len: int = 0
+    persist: bool = False
+
+
+class _Ring:
+    """Bounded queue with condition-variable handoff to the writer."""
+
+    def __init__(self, capacity: int) -> None:
+        self.capacity = max(1, capacity)
+        self.items: Deque[str] = deque()
+        self.cond = threading.Condition()
+        self.closing = False
+        self.busy = False
+
+    def append(self, line: str) -> bool:
+        with self.cond:
+            if len(self.items) >= self.capacity:
+                self.items.popleft()
+                dropped = True
+            else:
+                dropped = False
+            self.items.append(line)
+            self.cond.notify_all()
+            return dropped
+
+    def wait_batch(self, timeout: float) -> Tuple[List[str], bool]:
+        with self.cond:
+            if not self.items and not self.closing:
+                self.cond.wait(timeout)
+            batch = list(self.items)
+            self.items.clear()
+            return batch, self.closing
+
+    def mark_busy(self, busy: bool) -> None:
+        with self.cond:
+            self.busy = busy
+            self.cond.notify_all()
+
+    def close(self) -> None:
+        with self.cond:
+            self.closing = True
+            self.cond.notify_all()
+
+    def wait_idle(self, timeout: float) -> bool:
+        deadline = time.monotonic() + timeout
+        with self.cond:
+            self.cond.notify_all()
+            while self.items or self.busy:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return False
+                self.cond.wait(remaining)
+            return True
+
+    def snapshot(self) -> List[str]:
+        with self.cond:
+            return list(self.items)
+
+
+class _Sink:
+    """Appends NDJSON lines to rotating segment files."""
+
+    def __init__(self, directory: str, segment_bytes: int) -> None:
+        self.dir = directory
+        self.segment_bytes = segment_bytes or DEFAULT_SEGMENT_BYTES
+        self._mu = threading.Lock()
+        self._file = None
+        self._seg_bytes = 0
+        self._seq = 0
+        self._start_ns = 0
+        self.written = 0
+        self.write_errors = 0
+        self.segments = 0
+        self.last_error: Optional[BaseException] = None
+        os.makedirs(directory, exist_ok=True)
+
+    def _open_locked(self) -> None:
+        if self._file is not None:
+            return
+        self._start_ns = time.time_ns()
+        self._seg_bytes = 0
+        self._seq += 1
+        name = "tracekit-%020d-%06d.ndjson" % (self._start_ns, self._seq)
+        self._file = open(os.path.join(self.dir, name), "w", encoding="utf-8", newline="\n")
+        self.segments += 1
+
+    def _close_locked(self) -> None:
+        if self._file is not None:
+            try:
+                self._file.flush()
+                self._file.close()
+            finally:
+                self._file = None
+
+    def write(self, lines: Iterable[str]) -> None:
+        with self._mu:
+            lines = list(lines)
+            written_before = self.written
+            try:
+                self._open_locked()
+                for line in lines:
+                    raw = line + "\n"
+                    size = len(raw.encode("utf-8"))
+                    if self._seg_bytes > 0 and self._seg_bytes + size > self.segment_bytes:
+                        self._close_locked()
+                        self._open_locked()
+                    if self._file is None:
+                        raise RuntimeError("segment file is not open")
+                    self._file.write(raw)
+                    self._seg_bytes += size
+                    self.written += 1
+                self._file.flush()
+            except BaseException as exc:  # keep the emit path non-fatal
+                self.write_errors += max(1, len(lines) - (self.written - written_before))
+                self.last_error = exc
+                self._close_locked()
+
+    def flush(self) -> None:
+        with self._mu:
+            if self._file is not None:
+                try:
+                    self._file.flush()
+                except BaseException as exc:
+                    self.write_errors += 1
+                    self.last_error = exc
+
+    def close(self) -> None:
+        with self._mu:
+            self._close_locked()
+
+
+class _Writer(threading.Thread):
+    def __init__(self, ring: _Ring, sink: _Sink, interval: float) -> None:
+        super().__init__(name="tracekit-writer", daemon=True)
+        self.ring = ring
+        self.sink = sink
+        self.interval = max(0.001, interval)
+
+    def run(self) -> None:
+        while True:
+            batch, closing = self.ring.wait_batch(self.interval)
+            if batch:
+                self.ring.mark_busy(True)
+                try:
+                    self.sink.write(batch)
+                finally:
+                    self.ring.mark_busy(False)
+            if closing and not batch:
+                break
+        self.sink.flush()
+
+
+_current_span: "contextvars.ContextVar[Optional[Span]]" = contextvars.ContextVar(
+    "tracekit_span", default=None
+)
+
+
+class Tracer:
+    """Process tracer. ``emit`` is safe to call from multiple threads."""
+
+    def __init__(self, config: Optional[Config] = None) -> None:
+        self.config = config or Config()
+        self._enabled = not self.config.disabled
+        self._rng = random.Random()
+        self._rng_lock = threading.Lock()
+        self._stats_lock = threading.Lock()
+        self._close_lock = threading.Lock()
+        self._closed = False
+        self._emitted = 0
+        self._dropped = 0
+        self._root = Span(0, 0, 0, now_ns())
+        self._ring: Optional[_Ring] = None
+        self._sink: Optional[_Sink] = None
+        self._writer: Optional[_Writer] = None
+
+        if not self._enabled:
+            return
+
+        capacity = self.config.capacity or DEFAULT_CAPACITY
+        self._ring = _Ring(capacity)
+        if self.config.dir:
+            self._sink = _Sink(self.config.dir, self.config.segment_bytes)
+            self._writer = _Writer(self._ring, self._sink, self.config.flush_interval)
+            self._writer.start()
+        self._root = Span(self._new_id(), self._new_id(), 0, now_ns())
+        self.emit_root(
+            Level.INFO,
+            "trace.start",
+            service=self.config.service,
+            dir=self.config.dir,
+            persist=bool(self.config.dir),
+        )
+
+    # -- identity ---------------------------------------------------------
+
+    def _new_id(self) -> int:
+        with self._rng_lock:
+            return new_id(self._rng)
+
+    def new_span(self, parent: Optional[Span] = None) -> Span:
+        """Create a span value without emitting anything or touching context."""
+        if not self.enabled:
+            return Span(0, 0, 0)
+        if parent is None or parent.is_zero():
+            parent = Span(0, 0, 0)
+        trace_id = parent.trace_id or self._new_id()
+        parent_id = parent.id
+        return Span(trace_id, self._new_id(), parent_id, now_ns())
+
+    def child(self, parent: Span, name: str) -> Span:
+        """Create a child span. A zero parent uses the process root span."""
+        if not self.enabled:
+            return Span(0, 0, 0)
+        if parent is None or parent.is_zero():
+            parent = self._root
+        span = self.new_span(parent)
+        self.emit_span(span, Level.INFO, "span.start", name=name)
+        return span
+
+    @contextmanager
+    def span(self, name: str, parent: Optional[Span] = None) -> Iterator[Span]:
+        """Context manager that starts a span and emits span.start/end."""
+        if not self.enabled:
+            yield Span(0, 0, 0)
+            return
+        base = parent if parent is not None else _current_span.get()
+        span = self.new_span(base)
+        token = _current_span.set(span)
+        self.emit_span(span, Level.INFO, "span.start", name=name)
+        start = span.start_ns or now_ns()
+        try:
+            yield span
+        finally:
+            self.emit_span(span, Level.INFO, "span.end",
+                           Dur("dur", (now_ns() - start) / 1e9), name=name)
+            _current_span.reset(token)
+
+    # -- emit -------------------------------------------------------------
+
+    @property
+    def enabled(self) -> bool:
+        return self._enabled and not self._closed
+
+    @property
+    def root(self) -> Span:
+        return self._root
+
+    @property
+    def dir(self) -> str:
+        return self.config.dir if self.enabled else ""
+
+    def _append(self, span: Span, level: Level, event: str,
+                fields: Iterable[Any]) -> None:
+        if not self.enabled:
+            return
+        if int(level) < int(self.config.min_level):
+            return
+        prepared = []
+        for item in fields:
+            if item is None:
+                continue
+            if not isinstance(item, Field):
+                raise TypeError("emit fields must be Field values: %r" % (item,))
+            prepared.append(item)
+        line = encode_event(span if not span.is_zero() else self._root,
+                            level, event, prepared)
+        with self._stats_lock:
+            self._emitted += 1
+        if self._ring is not None and self._ring.append(line):
+            with self._stats_lock:
+                self._dropped += 1
+
+    def emit(self, level: "Level | int | str", event: str, *fields: Any, **kv: Any) -> None:
+        """Emit under the current context's span, or the process root span."""
+        if not self.enabled:
+            return
+        span = _current_span.get() or self._root
+        prepared = self._merge_fields(fields, kv)
+        self._append(span, parse_level(level, default=Level.INFO), event, prepared)
+
+    def emit_span(self, span: Span, level: "Level | int | str", event: str,
+                  *fields: Any, **kv: Any) -> None:
+        prepared = self._merge_fields(fields, kv)
+        self._append(span, parse_level(level, default=Level.INFO), event, prepared)
+
+    def emit_root(self, level: "Level | int | str", event: str,
+                  *fields: Any, **kv: Any) -> None:
+        self.emit_span(self._root, level, event, *fields, **kv)
+
+    def emit_error(self, event: str, error: BaseException, *fields: Any, **kv: Any) -> None:
+        prepared = list(fields) + [Field("error", str(error)[:160])]
+        self.emit(Level.ERROR, event, *prepared, **kv)
+
+    @staticmethod
+    def _merge_fields(fields: Iterable[Any], kv: Dict[str, Any]) -> List[Any]:
+        prepared: List[Any] = list(fields)
+        for key, value in kv.items():
+            if isinstance(value, bool):
+                prepared.append(Bool(key, value))
+            elif isinstance(value, int):
+                prepared.append(Int(key, value))
+            elif isinstance(value, float):
+                prepared.append(Float(key, value))
+            elif isinstance(value, timedelta):
+                prepared.append(Dur(key, value))
+            elif value is not None:
+                prepared.append(Str(key, str(value)))
+        return prepared
+
+    # -- lifecycle --------------------------------------------------------
+
+    def flush(self) -> None:
+        """Drain the ring and flush the current segment."""
+        if not self.enabled or self._sink is None:
+            return
+        if self._ring is not None:
+            self._ring.wait_idle(5.0)
+        self._sink.flush()
+
+    def snapshot(self) -> List[dict]:
+        if not self.enabled or self._ring is None:
+            return []
+        out = []
+        for line in self._ring.snapshot():
+            try:
+                out.append(json.loads(line))
+            except ValueError:
+                continue
+        return out
+
+    def stats(self) -> Stats:
+        if not self._enabled:
+            return Stats()
+        stats = Stats(
+            capacity=self.config.capacity or DEFAULT_CAPACITY,
+            emitted=self._emitted,
+            dropped=self._dropped,
+            persist=bool(self.config.dir),
+        )
+        if self._ring is not None:
+            stats.ring_len = len(self._ring.snapshot())
+        if self._sink is not None:
+            stats.written = self._sink.written
+            stats.write_errors = self._sink.write_errors
+            stats.segments = self._sink.segments
+        return stats
+
+    def close(self) -> None:
+        """Flush pending events and stop the writer. Safe to call twice."""
+        with self._close_lock:
+            if self._closed or not self._enabled:
+                self._closed = True
+                return
+            try:
+                self.emit_root(Level.INFO, "trace.stop", service=self.config.service)
+                self.flush()
+            finally:
+                self._closed = True
+                if self._ring is not None:
+                    self._ring.close()
+                if self._writer is not None:
+                    self._writer.join(timeout=5.0)
+                if self._sink is not None:
+                    self._sink.flush()
+                    self._sink.close()
+
+    def __enter__(self) -> "Tracer":
+        return self
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        self.close()
+
+
+def load_events(directory: str) -> List[dict]:
+    """Read every ``*.ndjson`` segment in *directory*, in name order."""
+    out: List[dict] = []
+    for name in sorted(glob.glob(os.path.join(directory, "*.ndjson"))):
+        try:
+            with open(name, "r", encoding="utf-8") as fh:
+                for line in fh:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        out.append(json.loads(line))
+                    except ValueError:
+                        continue
+        except OSError:
+            continue
+    return out

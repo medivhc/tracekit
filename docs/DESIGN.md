@@ -1,6 +1,7 @@
 # tracekit 设计（v0.1 / T-01）
 
-> 状态：v0.1 实现完成，分支 `t01-core`。
+> 状态：v0.1 实现完成；T-01 核心、P1/P2 查询已合入 main，T-03 SDK 见 `t03-sdk` 分支。
+> SDK 与基准见 `sdk/README.md`、`docs/benchmarks.md`。
 > 目标：舰队五个项目共用的高性能 trace/事件库；热路径零分配、非阻塞，内存 ring 常驻可查，NDJSON 分段落盘可回放。
 
 ## 1. 目标与非目标
@@ -252,20 +253,32 @@ tracekit tail --dir ./trace-data -f -n 0 --level warn
 - `--skip-bad` 跳过损坏行；`tail -f` 跟随轮转，`-n` 控制回溯条数，`-f=false` 打印快照后退出。
 - 输出恒为 JSONL，可直接接 `jq`/脚本。
 
+### 7.3 多语言 SDK
+
+- Go：`sdk/go/tracekitx`。在 tracekit 之上提供环境变量配置（`<PREFIX>_TRACE*`）、进程根 span、nil-safe 的 `Emit/EmitError/Start/End`、`http.request.start/end` 中间件与 `X-Trace-ID`。热路径仍是 0 alloc。
+- Python：`sdk/python/tracekit_embed`。仅 stdlib，后台线程 + 有界 ring + 轮转 NDJSON；schema 与 Go 完全一致，`Dur` 编码为纳秒整数。
+- 跨语言契约：`TestPythonSDKInterop` 调用 `python3` 生成事件后用 Go `Query` 读回，校验字段、span 归属和 `--kv dur>=1ms`。
+- 真实接入模板：`example/fleet-integration` 复刻 fwdstack（采样/conntrack/NAT/queue drop）与 certwarden（ACME/保存/分发/重载/HTTP 中间件）。
+
 ## 8. 性能
 
-测量环境：Linux，Intel i7-12700，Go 1.23.1。
+测量环境：Linux，Intel i7-12700，Go 1.22.5 / Python 3.8.10，详见
+[`docs/benchmarks.md`](benchmarks.md)。
 
 ```bash
-GOPROXY=https://goproxy.cn,direct go test -run '^$' -bench 'BenchmarkEmit' -benchmem
+go test -run '^$' -bench 'Benchmark(Emit|EmitSpan)' -benchmem -count=3 .
+go test -run '^$' -bench 'BenchmarkSDKEmit' -benchmem ./sdk/go/tracekitx
 ```
 
 | 基准 | 场景 | 结果 |
 |---|---|---|
-| `BenchmarkEmit` | 3 个 kv 字段，普通事件 | **约 110–115 ns/op，0 B/op，0 allocs/op** |
-| `BenchmarkEmitSpan` | 3 个 kv 字段，带 span | **约 115–120 ns/op，0 B/op，0 allocs/op** |
+| `BenchmarkEmit` | 3 个 kv 字段，普通事件 | **104–112 ns/op，0 B/op，0 allocs/op** |
+| `BenchmarkEmitSpan` | 3 个 kv 字段，带 span | **106–115 ns/op，0 B/op，0 allocs/op** |
+| `BenchmarkSDKEmit` | `tracekitx` 包装层 | **113–119 ns/op，0 B/op，0 allocs/op** |
 
 满足硬指标：`< 200ns`、`testing.AllocsPerRun == 0`。基准中 ring 会自然环绕，覆盖了稳态丢包路径。
+查询（20k 事件）约 4.2–5.3µs/条、36–45 MB/s，主要成本是 JSON 解码；Python SDK
+为便利优先，约 8µs/事件。完整数据与复现命令见 `docs/benchmarks.md`。
 
 ## 9. 测试矩阵
 
@@ -278,6 +291,9 @@ GOPROXY=https://goproxy.cn,direct go test -run '^$' -bench 'BenchmarkEmit' -benc
 - `TestNDJSONNoDropsWhenSinkKeepsUp`：消费者跟得上时 `Dropped == 0`。
 - `TestSpanNestingAndContextPropagation`：根/子/孙 span 的 trace、parent、start/end 事件。
 - `TestEventJSONRoundTrip` / `TestParseIDAndTime`：wire 编解码与 CLI 参数解析。
+- `sdk/go/tracekitx`：环境变量、根/子 span、错误字段、HTTP 中间件、nil/禁用 runtime。
+- `TestPythonSDKInterop`：Python SDK 产出 → Go `Query` 的跨语言契约。
+- `example/fleet-integration`：fwdstack + certwarden 双链路事件与 HTTP 中间件 smoke。
 
 验收命令：
 

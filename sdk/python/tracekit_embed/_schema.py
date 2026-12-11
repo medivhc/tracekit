@@ -1,0 +1,185 @@
+"""Wire schema shared by the Python embed SDK.
+
+The on-disk format is the NDJSON event schema written by the Go tracer:
+
+    {"v":1,"ts":"...","ts_ns":...,"level":"info","trace":"0x...",
+     "span":"0x...","parent":"0x...","event":"module.action","kv":{...}}
+
+Keeping this module dependency-free makes it safe to vendor into a service.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import random
+import time
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from enum import IntEnum
+from typing import Any, Dict, Iterable, List, Optional
+
+
+class Level(IntEnum):
+    """Severity levels, ordered like the Go tracer."""
+
+    TRACE = 0
+    DEBUG = 1
+    INFO = 2
+    WARN = 3
+    ERROR = 4
+    FATAL = 5
+
+    @property
+    def wire(self) -> str:
+        return _LEVEL_NAMES[int(self)]
+
+
+_LEVEL_NAMES = ("trace", "debug", "info", "warn", "error", "fatal")
+
+
+def try_parse_level(value: "Level | str | int | None") -> Optional[Level]:
+    """Parse a level name or number, returning None when invalid."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, Level):
+        return value
+    if isinstance(value, int):
+        try:
+            return Level(value)
+        except ValueError:
+            return None
+    name = str(value).strip().lower()
+    aliases = {"warning": "warn", "err": "error", "critical": "fatal", "crit": "fatal"}
+    name = aliases.get(name, name)
+    try:
+        return Level(_LEVEL_NAMES.index(name))
+    except ValueError:
+        return None
+
+
+def parse_level(value: "Level | str | int | None", default: Level = Level.TRACE) -> Level:
+    """Parse a level name or number. Invalid values return *default*."""
+    parsed = try_parse_level(value)
+    return default if parsed is None else parsed
+
+
+@dataclass(frozen=True)
+class Field:
+    """One structured key/value pair."""
+
+    key: str
+    value: Any
+
+
+def Str(key: str, value: str) -> Field:
+    return Field(key, value)
+
+
+def Int(key: str, value: int) -> Field:
+    return Field(key, int(value))
+
+
+def Uint(key: str, value: int) -> Field:
+    return Field(key, int(value))
+
+
+def Bool(key: str, value: bool) -> Field:
+    return Field(key, bool(value))
+
+
+def Float(key: str, value: float) -> Field:
+    return Field(key, float(value))
+
+
+def Dur(key: str, value: float) -> Field:
+    """Build a duration field from seconds (float) or ``datetime.timedelta``.
+
+    The wire format stores durations as integer nanoseconds, matching
+    tracekit.Dur in Go.
+    """
+    if hasattr(value, "total_seconds"):
+        seconds = value.total_seconds()
+    else:
+        seconds = float(value)
+    return Field(key, int(round(seconds * 1_000_000_000)))
+
+
+@dataclass
+class Span:
+    """Identifies a unit of work; and is safe to pass across threads."""
+
+    trace_id: int
+    id: int
+    parent_id: int = 0
+    start_ns: int = 0
+
+    def is_zero(self) -> bool:
+        return self.id == 0
+
+
+def wire_id(value: int) -> str:
+    """Render an id as decimal zero or 0x-prefixed lowercase hex."""
+    if not value:
+        return "0"
+    return "0x%x" % (value & 0xFFFFFFFFFFFFFFFF)
+
+
+def now_ns() -> int:
+    return time.time_ns()
+
+
+def rfc3339_ns(ns: int) -> str:
+    """Format Unix nanoseconds as RFC3339 with a 9-digit fraction."""
+    seconds, nanos = divmod(int(ns), 1_000_000_000)
+    dt = datetime.fromtimestamp(seconds, timezone.utc)
+    return dt.strftime("%Y-%m-%dT%H:%M:%S") + ".%09dZ" % nanos
+
+
+def new_id(rng: random.Random) -> int:
+    value = rng.getrandbits(64)
+    return value or 1
+
+
+def _jsonable(value: Any) -> Any:
+    if isinstance(value, bool) or isinstance(value, (int, str)):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else str(value)
+    if value is None:
+        return None
+    return str(value)
+
+
+def encode_event(span: Span, level: Level, event: str, fields: Iterable[Field]) -> str:
+    """Render one event as a compact NDJSON line (without the newline)."""
+    ns = now_ns()
+    kv: Dict[str, Any] = {}
+    for field in fields:
+        kv[field.key] = _jsonable(field.value)
+    payload = {
+        "v": 1,
+        "ts": rfc3339_ns(ns),
+        "ts_ns": ns,
+        "level": level.wire,
+        "trace": wire_id(span.trace_id),
+        "span": wire_id(span.id),
+        "parent": wire_id(span.parent_id),
+        "event": event,
+        "kv": kv,
+    }
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+
+
+def decode_events(lines: Iterable[str]) -> List[dict]:
+    """Decode NDJSON lines, skipping blank and malformed ones."""
+    out: List[dict] = []
+    for line in lines:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            out.append(json.loads(line))
+        except ValueError:
+            continue
+    return out
