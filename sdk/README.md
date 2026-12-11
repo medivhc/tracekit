@@ -1,0 +1,46 @@
+# tracekit SDKs
+
+多语言接入层。两个 SDK 写出**完全相同**的 NDJSON 事件，可直接混用同一个
+`./out` 目录，并用同一个 `tracekit query/stats/tail` 查询。
+
+| SDK | 路径 | 适用 | 热路径 |
+| --- | --- | --- | --- |
+| Go | [`sdk/go/tracekitx`](go/tracekitx) | Go 服务/数据面 | 是（0 alloc，约 110ns/事件） |
+| Python | [`sdk/python`](python) | 控制面、脚本、批处理 | 否（约 8µs/事件） |
+
+## 事件兼容性
+
+两种语言都写出：
+
+```json
+{"v":1,"ts":"...","ts_ns":...,"level":"info","trace":"0x...","span":"0x...","parent":"0x...","event":"module.action","kv":{...}}
+```
+
+`Dur` 统一编码为整数纳秒；`trace/span/parent` 统一为十进制 `0` 或 `0x` 十六进制。
+Go 测试 `TestPythonSDKInterop` 会调用 `python3` 生成事件，再用 Go `Query`
+读回并校验字段、span 归属和 `--kv dur>=1ms`，作为跨语言契约测试。
+
+## 配置对齐
+
+Go `tracekitx.InitFromEnv(prefix, service)` 与 Python
+`Config.from_env(prefix, service)` 使用同一组变量：
+
+```text
+<PREFIX>_TRACE=off
+<PREFIX>_TRACE_DIR / <PREFIX>_TRACE_PATH
+<PREFIX>_TRACE_LEVEL
+<PREFIX>_TRACE_CAPACITY
+<PREFIX>_TRACE_SEGMENT_BYTES
+<PREFIX>_TRACE_FLUSH
+<PREFIX>_TRACE_SERVICE
+```
+
+## 真实接入示例
+
+[`example/fleet-integration`](../example/fleet-integration) 复刻 fwdstack 数据面与
+certwarden 控制面的接入方式（采样的包事件、conntrack/NAT、ACME 签发/重载、
+HTTP 中间件），是复制到新项目的模板。
+
+## 基准
+
+见 [`docs/benchmarks.md`](../docs/benchmarks.md)。

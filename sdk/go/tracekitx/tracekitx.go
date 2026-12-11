@@ -1,0 +1,513 @@
+// Package tracekitx is the embed SDK for Go services that use tracekit.
+//
+// It wraps tracekit.Init with the conventions shared by the fleet projects
+// (fwdstack, certwarden, ...): environment-driven configuration, a process
+// root span, nil-safe emit/span helpers, context propagation and an HTTP
+// middleware. A nil *Runtime is a no-op, so services can wire tracing before
+// it is configured or after it is disabled.
+//
+// Minimal use:
+//
+//	rt, err := tracekitx.InitFromEnv("MYAPP", "myapp")
+//	if err != nil {
+//		log.Fatal(err)
+//	}
+//	defer rt.Close()
+//
+//	rt.Emit(tracekitx.LevelInfo, "queue.enqueue", tracekitx.Str("queue", "inbound"))
+//
+// The environment variables are documented on InitFromEnv. With a Dir set,
+// events are persisted as rotating NDJSON segments readable by the tracekit
+// CLI and by the Python SDK in sdk/python.
+package tracekitx
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"medivhc/tracekit"
+)
+
+// Span, Level, Field, Stats and Event alias tracekit's value types so callers
+// can use the SDK without importing tracekit directly.
+type (
+	Span  = tracekit.Span
+	Level = tracekit.Level
+	Field = tracekit.Field
+	Stats = tracekit.Stats
+	Event = tracekit.Event
+)
+
+// Levels mirror tracekit.
+const (
+	LevelTrace = tracekit.LevelTrace
+	LevelDebug = tracekit.LevelDebug
+	LevelInfo  = tracekit.LevelInfo
+	LevelWarn  = tracekit.LevelWarn
+	LevelError = tracekit.LevelError
+	LevelFatal = tracekit.LevelFatal
+)
+
+// Field constructors mirror tracekit's allocation-free builders.
+func Str(key, value string) Field         { return tracekit.Str(key, value) }
+func Int(key string, value int64) Field   { return tracekit.Int(key, value) }
+func Uint(key string, value uint64) Field { return tracekit.Uint(key, value) }
+func Bool(key string, value bool) Field   { return tracekit.Bool(key, value) }
+func Float(key string, value float64) Field {
+	return tracekit.Float(key, value)
+}
+func Dur(key string, value time.Duration) Field { return tracekit.Dur(key, value) }
+
+// DefaultDir is the segment directory used when tracing is enabled without an
+// explicit Dir. It mirrors the ./out convention used by the fleet projects.
+const DefaultDir = "./out"
+
+// Config controls the process tracer. The zero value is memory-only.
+type Config struct {
+	// Dir is the NDJSON segment directory. Empty keeps events in memory only.
+	Dir string
+	// Capacity is the ring capacity in events. Zero uses tracekit's default.
+	Capacity int
+	// SegmentBytes is the approximate segment rotation threshold.
+	SegmentBytes int64
+	// FlushInterval is the background drain period.
+	FlushInterval time.Duration
+	// MinLevel filters events below this level.
+	MinLevel Level
+	// Service names the process root span. Default "service".
+	Service string
+}
+
+// Runtime owns the initialized tracer and the process root span. It is safe
+// for concurrent use; a nil *Runtime is a no-op.
+type Runtime struct {
+	tracer  *tracekit.Tracer
+	root    Span
+	dir     string
+	service string
+
+	disabled  bool
+	closeOnce sync.Once
+	closeErr  error
+}
+
+// Init creates a tracer, installs it as tracekit's process default and creates
+// a root span named after Config.Service. The caller must Close the runtime to
+// flush pending events.
+func Init(cfg Config) (*Runtime, error) {
+	service := strings.TrimSpace(cfg.Service)
+	if service == "" {
+		service = "service"
+	}
+	dir := strings.TrimSpace(cfg.Dir)
+	if dir == "-" {
+		dir = ""
+	}
+	tr, err := tracekit.Init(tracekit.Config{
+		Capacity:      cfg.Capacity,
+		Dir:           dir,
+		SegmentBytes:  cfg.SegmentBytes,
+		FlushInterval: cfg.FlushInterval,
+		MinLevel:      cfg.MinLevel,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("tracekitx: initialize: %w", err)
+	}
+	rt := &Runtime{
+		tracer:  tr,
+		root:    tr.StartSpan(tracekit.Span{}, service),
+		dir:     dir,
+		service: service,
+	}
+	rt.EmitRoot(LevelInfo, "trace.start",
+		Str("service", service),
+		Str("dir", dir),
+		Bool("persist", dir != ""),
+	)
+	return rt, nil
+}
+
+// InitFromEnv initializes the tracer from environment variables. prefix
+// selects the variable namespace; an empty prefix means TRACEKIT. For example
+// prefix "CERTWARDEN" reads:
+//
+//	CERTWARDEN_TRACE=off                disable tracing (also 0/false/no)
+//	CERTWARDEN_TRACE_DIR=./out          NDJSON segment directory
+//	CERTWARDEN_TRACE_PATH=./out/x.ndjson  file path; its parent is used
+//	CERTWARDEN_TRACE_LEVEL=info         trace|debug|info|warn|error|fatal
+//	CERTWARDEN_TRACE_CAPACITY=65536     ring capacity in events
+//	CERTWARDEN_TRACE_SEGMENT_BYTES=8388608
+//	CERTWARDEN_TRACE_FLUSH=100ms        drain interval
+//	CERTWARDEN_TRACE_SERVICE=certwarden root span name
+//
+// If neither DIR nor PATH is set the default is ./out, matching the fleet
+// projects. Set DIR=- for memory-only operation.
+func InitFromEnv(prefix, service string) (*Runtime, error) {
+	prefix = normalizePrefix(prefix)
+	get := func(suffix string) string {
+		return strings.TrimSpace(os.Getenv(prefix + suffix))
+	}
+	if traceDisabled(get("_TRACE")) {
+		return &Runtime{disabled: true}, nil
+	}
+	cfg := Config{Service: service, MinLevel: LevelInfo}
+	if cfg.Service == "" {
+		cfg.Service = get("_TRACE_SERVICE")
+	}
+	if dir := get("_TRACE_DIR"); dir != "" {
+		cfg.Dir = dir
+	} else if path := get("_TRACE_PATH"); path != "" {
+		cfg.Dir = resolveDir(path)
+	} else {
+		cfg.Dir = DefaultDir
+	}
+	if raw := get("_TRACE_LEVEL"); raw != "" {
+		level, ok := tracekit.ParseLevel(strings.ToLower(raw))
+		if !ok {
+			return nil, fmt.Errorf("tracekitx: invalid %s_TRACE_LEVEL %q", prefix, raw)
+		}
+		cfg.MinLevel = level
+	}
+	if raw := get("_TRACE_CAPACITY"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 {
+			return nil, fmt.Errorf("tracekitx: invalid %s_TRACE_CAPACITY %q", prefix, raw)
+		}
+		cfg.Capacity = n
+	}
+	if raw := get("_TRACE_SEGMENT_BYTES"); raw != "" {
+		n, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || n < 0 {
+			return nil, fmt.Errorf("tracekitx: invalid %s_TRACE_SEGMENT_BYTES %q", prefix, raw)
+		}
+		cfg.SegmentBytes = n
+	}
+	if raw := get("_TRACE_FLUSH"); raw != "" {
+		d, err := time.ParseDuration(raw)
+		if err != nil || d <= 0 {
+			return nil, fmt.Errorf("tracekitx: invalid %s_TRACE_FLUSH %q", prefix, raw)
+		}
+		cfg.FlushInterval = d
+	}
+	return Init(cfg)
+}
+
+func normalizePrefix(prefix string) string {
+	prefix = strings.ToUpper(strings.TrimSpace(prefix))
+	prefix = strings.TrimSuffix(prefix, "_")
+	if prefix == "" {
+		return "TRACEKIT"
+	}
+	return prefix
+}
+
+func traceDisabled(raw string) bool {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "off", "0", "false", "no", "disabled":
+		return true
+	}
+	return false
+}
+
+// resolveDir maps a configured NDJSON path to tracekit's segment directory.
+func resolveDir(path string) string {
+	if path == "-" {
+		return ""
+	}
+	if filepath.Ext(path) == "" {
+		return path
+	}
+	return filepath.Dir(path)
+}
+
+// Enabled reports whether the runtime has a live tracer.
+func (r *Runtime) Enabled() bool {
+	return r != nil && r.tracer != nil && !r.disabled
+}
+
+// Root returns the process root span.
+func (r *Runtime) Root() Span {
+	if r == nil {
+		return Span{}
+	}
+	return r.root
+}
+
+// Dir returns the configured segment directory ("" means memory-only).
+func (r *Runtime) Dir() string {
+	if r == nil {
+		return ""
+	}
+	return r.dir
+}
+
+// Service returns the root span name.
+func (r *Runtime) Service() string {
+	if r == nil {
+		return ""
+	}
+	return r.service
+}
+
+// Child starts a child span. A zero parent uses the process root span, so
+// every emitted event carries a non-zero trace id.
+func (r *Runtime) Child(parent Span, name string) Span {
+	if !r.Enabled() {
+		return Span{}
+	}
+	if parent.IsZero() {
+		parent = r.root
+	}
+	return r.tracer.StartSpan(parent, name)
+}
+
+// Start starts a context-carried child span for cross-package propagation.
+func (r *Runtime) Start(ctx context.Context, name string) (context.Context, Span) {
+	if !r.Enabled() {
+		return ctx, Span{}
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return r.tracer.StartSpanContext(ctx, name)
+}
+
+// End finishes a span and emits span.end.
+func (r *Runtime) End(span Span) {
+	if !r.Enabled() || span.IsZero() {
+		return
+	}
+	r.tracer.End(span)
+}
+
+// EndContext finishes the span carried by ctx.
+func (r *Runtime) EndContext(ctx context.Context) {
+	if !r.Enabled() {
+		return
+	}
+	r.tracer.EndSpanContext(ctx)
+}
+
+// Emit records an event under span. A zero span falls back to the root span.
+func (r *Runtime) Emit(span Span, level Level, event string, kv ...Field) {
+	if !r.Enabled() {
+		return
+	}
+	if span.IsZero() {
+		span = r.root
+	}
+	r.tracer.EmitSpan(span, level, event, kv...)
+}
+
+// EmitRoot records an event under the process root span.
+func (r *Runtime) EmitRoot(level Level, event string, kv ...Field) {
+	r.Emit(r.Root(), level, event, kv...)
+}
+
+// EmitSpan records an event under an explicit span. A zero span falls back to
+// the root span.
+func (r *Runtime) EmitSpan(span Span, level Level, event string, kv ...Field) {
+	r.Emit(span, level, event, kv...)
+}
+
+// EmitContext records an event attached to the span carried by ctx. When ctx
+// has no span the event is recorded on the root span instead.
+func (r *Runtime) EmitContext(ctx context.Context, level Level, event string, kv ...Field) {
+	if !r.Enabled() {
+		return
+	}
+	if span, ok := tracekit.SpanFromContext(ctx); ok {
+		r.Emit(span, level, event, kv...)
+		return
+	}
+	r.EmitRoot(level, event, kv...)
+}
+
+// EmitError records an error-level event and appends a clipped error field.
+func (r *Runtime) EmitError(ctx context.Context, event string, err error, kv ...Field) {
+	if err != nil {
+		kv = append(kv, Str("error", Clip(err.Error(), 160)))
+	}
+	r.EmitContext(ctx, LevelError, event, kv...)
+}
+
+// TraceID returns the current context span's trace id as a 0x-prefixed hex
+// string, or "" when the context has no span.
+func TraceID(ctx context.Context) string {
+	span, ok := tracekit.SpanFromContext(ctx)
+	if !ok || span.TraceID == 0 {
+		return ""
+	}
+	return "0x" + strconv.FormatUint(span.TraceID, 16)
+}
+
+// Middleware traces HTTP requests with http.request.start/end/panic events,
+// returns the trace id in X-Trace-ID and is a passthrough when tracing is not
+// enabled.
+func (r *Runtime) Middleware(next http.Handler) http.Handler {
+	if next == nil {
+		next = http.NotFoundHandler()
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if !r.Enabled() {
+			next.ServeHTTP(w, req)
+			return
+		}
+		ctx, _ := r.Start(req.Context(), "http.request")
+		defer r.EndContext(ctx)
+		if id := TraceID(ctx); id != "" {
+			w.Header().Set("X-Trace-ID", id)
+		}
+		rec := &responseRecorder{ResponseWriter: w}
+		start := time.Now()
+		method := req.Method
+		path := Clip(req.URL.Path, 120)
+		r.EmitContext(ctx, LevelInfo, "http.request.start",
+			Str("method", method),
+			Str("path", path),
+			Str("remote", Clip(req.RemoteAddr, 80)),
+		)
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				r.EmitContext(ctx, LevelError, "http.request.panic",
+					Str("method", method),
+					Str("path", path),
+					Str("panic", Clip(fmt.Sprint(recovered), 160)),
+				)
+				panic(recovered)
+			}
+			status := rec.status
+			if status == 0 {
+				status = http.StatusOK
+			}
+			level := LevelInfo
+			switch {
+			case status >= http.StatusInternalServerError:
+				level = LevelError
+			case status >= http.StatusBadRequest:
+				level = LevelWarn
+			}
+			r.EmitContext(ctx, level, "http.request.end",
+				Str("method", method),
+				Str("path", path),
+				Int("status", int64(status)),
+				Int("bytes", rec.bytes),
+				Dur("dur", time.Since(start)),
+			)
+		}()
+		next.ServeHTTP(rec, req)
+	})
+}
+
+// Middleware is the package-level form using tracekit's default tracer. It is
+// useful when the service initialized tracing through tracekit.Init directly.
+func Middleware(next http.Handler) http.Handler {
+	rt := &Runtime{tracer: tracekit.Default()}
+	return rt.Middleware(next)
+}
+
+type responseRecorder struct {
+	http.ResponseWriter
+	status int
+	bytes  int64
+	wrote  bool
+}
+
+func (r *responseRecorder) WriteHeader(code int) {
+	if r.wrote {
+		return
+	}
+	r.status = code
+	r.wrote = true
+	r.ResponseWriter.WriteHeader(code)
+}
+
+func (r *responseRecorder) Write(body []byte) (int, error) {
+	if !r.wrote {
+		r.WriteHeader(http.StatusOK)
+	}
+	n, err := r.ResponseWriter.Write(body)
+	r.bytes += int64(n)
+	return n, err
+}
+
+// Flush preserves streaming handlers.
+func (r *responseRecorder) Flush() {
+	if flusher, ok := r.ResponseWriter.(http.Flusher); ok {
+		flusher.Flush()
+	}
+}
+
+// Unwrap lets http.ResponseController reach the underlying writer.
+func (r *responseRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
+
+// Flush drains the ring into NDJSON. It is a no-op without persistence.
+func (r *Runtime) Flush() error {
+	if !r.Enabled() {
+		return nil
+	}
+	return r.tracer.Flush()
+}
+
+// Snapshot returns the events currently resident in the ring.
+func (r *Runtime) Snapshot() []Event {
+	if !r.Enabled() {
+		return nil
+	}
+	return r.tracer.Snapshot()
+}
+
+// Query reads persisted segments, defaulting to the runtime's directory when
+// the filter names no files or directory.
+func (r *Runtime) Query(f tracekit.QueryFilter) ([]Event, error) {
+	if !r.Enabled() {
+		return nil, nil
+	}
+	return r.tracer.Query(f)
+}
+
+// Stats returns tracekit counters.
+func (r *Runtime) Stats() Stats {
+	if !r.Enabled() {
+		return Stats{}
+	}
+	return r.tracer.Stats()
+}
+
+// Close flushes pending events and closes the segment writer.
+func (r *Runtime) Close() error {
+	if r == nil {
+		return nil
+	}
+	r.closeOnce.Do(func() {
+		if !r.Enabled() {
+			return
+		}
+		r.EmitRoot(LevelInfo, "trace.stop", Str("service", r.service))
+		r.closeErr = r.tracer.Close()
+	})
+	return r.closeErr
+}
+
+// Clip shortens s to at most n bytes without splitting a UTF-8 rune when the
+// cut lands inside one. The result is not marked; callers use it for
+// diagnostic fields such as paths and error text.
+func Clip(s string, n int) string {
+	if n <= 0 {
+		return ""
+	}
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && n < len(s) && s[n]&0xC0 == 0x80 {
+		n--
+	}
+	return s[:n]
+}

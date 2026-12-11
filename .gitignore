@@ -1,0 +1,12 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+
+# Local trace output / built binaries
+/out/
+/traces/
+/dist/
+*.test
+/tracekit

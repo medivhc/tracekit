@@ -34,6 +34,34 @@ tk.EmitSpan(span, tracekit.LevelInfo, "queue.enqueue",
 
 包级默认实例：`tracekit.Init(...)` 后可直接 `tracekit.Emit(...)` / `tracekit.StartSpanContext(...)`。
 
+## 接入 SDK（多语言）
+
+推荐服务通过 SDK 接入，而不是直接调底层 API：
+
+| SDK | 路径 | 用法 |
+| --- | --- | --- |
+| Go | [`sdk/go/tracekitx`](sdk/go/tracekitx) | `tracekitx.InitFromEnv("MYAPP", "myapp")`，带根 span、上下文、HTTP 中间件 |
+| Python | [`sdk/python`](sdk/python) | `Tracer(Config.from_env("MYAPP"))`，同 schema、同目录、同一 CLI 查询 |
+
+```go
+rt, err := tracekitx.InitFromEnv("MYAPP", "myapp")
+if err != nil { log.Fatal(err) }
+defer rt.Close()
+srv := &http.Server{Addr: ":8080", Handler: rt.Middleware(mux)}
+```
+
+```python
+tracer = Tracer(Config.from_env("MYAPP", service="myapp"))
+with tracer.span("job.run"):
+    tracer.emit(Level.INFO, "job.done", Dur("dur", 0.012))
+tracer.close()
+```
+
+两个 SDK 写出完全相同的 NDJSON；跨语言契约由 `TestPythonSDKInterop` 验证。
+真实接入模板见 [`example/fleet-integration`](example/fleet-integration)
+（fwdstack 数据面 + certwarden 控制面），详见 [`sdk/README.md`](sdk/README.md)
+与 [`docs/t03-sdk.md`](docs/t03-sdk.md)。
+
 查询：
 
 ```bash
@@ -52,7 +80,8 @@ tracekit tail  --dir /var/log/tracekit -f -n 0 --level warn
 [docs/p2-query-hardening.md](docs/p2-query-hardening.md)，可运行示例见
 [example/demo](example/demo)。
 
-设计细节、事件 schema、ring 丢包口径与性能数据见 [docs/DESIGN.md](docs/DESIGN.md)。
+设计细节、事件 schema、ring 丢包口径见 [docs/DESIGN.md](docs/DESIGN.md)；
+emit/查询/Python SDK 的实测数据见 [docs/benchmarks.md](docs/benchmarks.md)。
 
 ## 接入约定（舰队统一）
 
