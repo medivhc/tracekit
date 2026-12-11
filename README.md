@@ -38,6 +38,73 @@ tk.EmitSpan(span, tracekit.LevelInfo, "queue.enqueue",
 
 包级默认实例：`tracekit.Init(...)` 后可直接 `tracekit.Emit(...)` / `tracekit.StartSpanContext(...)`。
 
+## 接入三步（onboarding）
+
+## 接入三步
+
+### 第一步：进程启动时初始化一次
+
+```go
+tk, err := tracekit.Init(tracekit.Config{
+    Capacity:      65536,                    // ring 事件数，默认 64k
+    Dir:           "/var/log/tracekit",      // 空 = 仅内存
+    SegmentBytes:  8 << 20,                  // 单段约 8 MiB
+    FlushInterval: 100 * time.Millisecond,   // 后台落盘周期
+    MinLevel:      tracekit.LevelInfo,       // 低于 info 的不进 ring
+})
+if err != nil {
+    return err
+}
+defer tk.Close() // 停后台、drain ring、flush、关段
+```
+
+- 每个进程只初始化一次；包级函数会使用最近一次 `Init` 的默认实例。
+- 测试或库代码可用 `tracekit.Default()` 显式传 tracer，避免依赖全局状态。
+- `Dir` 为空时仍可用 `Snapshot()` 查内存 ring，只是不落盘。
+
+### 第二步：在模块边界埋三类以上关键事件
+
+```go
+// 普通事件：入队
+tk.Emit(tracekit.LevelInfo, "queue.enqueue",
+    tracekit.Str("queue", "inbound"),
+    tracekit.Int("len", 42),
+)
+
+// 请求级 span：跨包传 ctx 或 Span 值
+ctx, span := tk.StartSpanContext(ctx, "handle.request")
+defer tk.EndSpanContext(ctx)
+
+// 挂到 span 上的外部调用耗时
+start := time.Now()
+if err := callUpstream(ctx); err != nil {
+    tk.EmitSpan(span, tracekit.LevelError, "ext.call",
+        tracekit.Str("target", "upstream"),
+        tracekit.Dur("dur", time.Since(start)),
+        tracekit.Str("err", "upstream_unavailable"),
+    )
+}
+```
+
+最低要求（每个项目至少三类）：**模块边界（入队/出队/丢弃/重试）、错误路径、状态迁移或外部调用耗时**。
+`tun-cake` 等包处理热路径必须使用定长 `Field` 构造器，不要拼字符串、不要 `fmt.Sprintf`。
+
+### 第三步：CI 与线上排障闭环
+
+```bash
+# 项目 CI
+go vet ./...
+go test ./...
+
+# 事件覆盖 smoke test：触发一次关键路径，断言 Snapshot 中出现预期事件
+go test -run TraceSmoke ./...
+
+# 线上排障
+tracekit query --dir /var/log/tracekit --event 'queue.*' --level warn --since 2026-12-12T00:00:00Z
+tracekit stats --dir /var/log/tracekit --by event --top 20
+tracekit tail  --dir /var/log/tracekit -n 0 --level error
+```
+
 ## 接入 SDK（多语言）
 
 推荐服务通过 SDK 接入，而不是直接调底层 API：
