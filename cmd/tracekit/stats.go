@@ -1,0 +1,227 @@
+package main
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"sort"
+	"time"
+
+	"medivhc/tracekit"
+)
+
+type statsResult struct {
+	Segments     int              `json:"segments"`
+	Events       int64            `json:"events"`
+	Bytes        int64            `json:"bytes"`
+	Truncated    int64            `json:"truncated"`
+	FromNS       int64            `json:"from_ns"`
+	ToNS         int64            `json:"to_ns"`
+	Levels       map[string]int64 `json:"levels"`
+	EventsByName map[string]int64 `json:"events_by_name"`
+	By           string           `json:"by,omitempty"`
+	Groups       map[string]int64 `json:"groups,omitempty"`
+}
+
+func runStats(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("stats", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	var o filterOptions
+	addSourceFlags(fs, &o)
+	addFilterFlags(fs, &o)
+	by := fs.String("by", "", "group by level|event|span|trace|none")
+	top := fs.Int("top", 10, "limit event/group rows (0 = all)")
+	asJSON := fs.Bool("json", false, "emit one JSON object")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	o.files = append(o.files, fs.Args()...)
+
+	f, err := o.queryFilter()
+	if err != nil {
+		return err
+	}
+	switch *by {
+	case "", "level", "event", "span", "trace", "none":
+	default:
+		return fmt.Errorf("unknown --by %q (want level|event|span|trace|none)", *by)
+	}
+
+	files, err := tracekit.Files(f)
+	if err != nil {
+		return err
+	}
+	if len(files) == 0 {
+		return fmt.Errorf("no *.ndjson segments selected")
+	}
+
+	res := statsResult{
+		Segments:     len(files),
+		Levels:       make(map[string]int64),
+		EventsByName: make(map[string]int64),
+	}
+	for _, name := range files {
+		info, err := statFile(name)
+		if err != nil {
+			return err
+		}
+		res.Bytes += info
+	}
+	groups := make(map[string]int64)
+	err = tracekit.Scan(f, func(ev tracekit.Event) error {
+		res.Events++
+		res.Levels[ev.Level.String()]++
+		res.EventsByName[ev.Name]++
+		if ev.Truncated {
+			res.Truncated++
+		}
+		if ev.TimeNS != 0 {
+			if res.FromNS == 0 || ev.TimeNS < res.FromNS {
+				res.FromNS = ev.TimeNS
+			}
+			if ev.TimeNS > res.ToNS {
+				res.ToNS = ev.TimeNS
+			}
+		}
+		switch *by {
+		case "span":
+			groups[formatStatsID(ev.SpanID)]++
+		case "trace":
+			groups[formatStatsID(ev.TraceID)]++
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if *by == "span" || *by == "trace" {
+		res.By = *by
+		res.Groups = topGroups(groups, *top)
+	}
+	res.EventsByName = topGroups(res.EventsByName, *top)
+
+	if *asJSON {
+		enc := json.NewEncoder(stdout)
+		return enc.Encode(&res)
+	}
+	return printStats(stdout, &res, *by, *top)
+}
+
+func printStats(w io.Writer, res *statsResult, by string, top int) error {
+	if _, err := fmt.Fprintf(w, "segments\t%d\n", res.Segments); err != nil {
+		return err
+	}
+	fmt.Fprintf(w, "events\t%d\n", res.Events)
+	fmt.Fprintf(w, "bytes\t%d\n", res.Bytes)
+	fmt.Fprintf(w, "range\t%s\n", statsRange(res.FromNS, res.ToNS))
+	fmt.Fprintf(w, "truncated\t%d\n", res.Truncated)
+
+	if by == "" || by == "level" {
+		fmt.Fprintf(w, "level\t%s\n", formatCounts(res.Levels, 0, levelOrder))
+	}
+	if by == "" || by == "event" {
+		fmt.Fprintf(w, "event\t%s\n", formatCounts(res.EventsByName, top, keyOrder))
+	}
+	if res.Groups != nil {
+		fmt.Fprintf(w, "%s\t%s\n", res.By, formatCounts(res.Groups, top, keyOrder))
+	}
+	return nil
+}
+
+func statsRange(from, to int64) string {
+	if from == 0 && to == 0 {
+		return "-"
+	}
+	return time.Unix(0, from).UTC().Format(time.RFC3339Nano) + " .. " +
+		time.Unix(0, to).UTC().Format(time.RFC3339Nano)
+}
+
+// levelOrder keeps severity order in the human-readable summary.
+func levelOrder(key string) int {
+	switch key {
+	case "trace":
+		return 0
+	case "debug":
+		return 1
+	case "info":
+		return 2
+	case "warn":
+		return 3
+	case "error":
+		return 4
+	case "fatal":
+		return 5
+	}
+	return 6
+}
+
+func keyOrder(key string) int { return 0 }
+
+type countPair struct {
+	Key   string
+	Count int64
+}
+
+func sortCounts(m map[string]int64, order func(string) int) []countPair {
+	pairs := make([]countPair, 0, len(m))
+	for k, v := range m {
+		pairs = append(pairs, countPair{k, v})
+	}
+	sort.Slice(pairs, func(i, j int) bool {
+		if pairs[i].Count != pairs[j].Count {
+			return pairs[i].Count > pairs[j].Count
+		}
+		if oi, oj := order(pairs[i].Key), order(pairs[j].Key); oi != oj {
+			return oi < oj
+		}
+		return pairs[i].Key < pairs[j].Key
+	})
+	return pairs
+}
+
+func formatCounts(m map[string]int64, top int, order func(string) int) string {
+	pairs := sortCounts(m, order)
+	if top > 0 && len(pairs) > top {
+		pairs = pairs[:top]
+	}
+	out := ""
+	for i, p := range pairs {
+		if i > 0 {
+			out += " "
+		}
+		out += fmt.Sprintf("%s=%d", p.Key, p.Count)
+	}
+	if out == "" {
+		return "-"
+	}
+	return out
+}
+
+func topGroups(m map[string]int64, top int) map[string]int64 {
+	pairs := sortCounts(m, keyOrder)
+	if top > 0 && len(pairs) > top {
+		pairs = pairs[:top]
+	}
+	out := make(map[string]int64, len(pairs))
+	for _, p := range pairs {
+		out[p.Key] = p.Count
+	}
+	return out
+}
+
+func statFile(name string) (int64, error) {
+	info, err := os.Stat(name)
+	if err != nil {
+		return 0, err
+	}
+	return info.Size(), nil
+}
+
+func formatStatsID(id uint64) string {
+	if id == 0 {
+		return "0"
+	}
+	return fmt.Sprintf("0x%x", id)
+}

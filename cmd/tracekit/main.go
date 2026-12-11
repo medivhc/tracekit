@@ -9,8 +9,6 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"path/filepath"
-	"sort"
 	"strings"
 
 	"medivhc/tracekit"
@@ -28,8 +26,13 @@ func main() {
 			os.Exit(1)
 		}
 	case "stats":
-		if err := runStats(os.Args[2:]); err != nil {
+		if err := runStats(os.Args[2:], os.Stdout, os.Stderr); err != nil {
 			fmt.Fprintln(os.Stderr, "tracekit stats:", err)
+			os.Exit(1)
+		}
+	case "tail":
+		if err := runTail(os.Args[2:], os.Stdout, os.Stderr); err != nil {
+			fmt.Fprintln(os.Stderr, "tracekit tail:", err)
 			os.Exit(1)
 		}
 	case "-h", "--help", "help":
@@ -46,11 +49,12 @@ func usage() {
 
 Usage:
   tracekit query [flags] [segment.ndjson ...]
-  tracekit stats [--dir DIR]
+  tracekit stats [flags]
+  tracekit tail  [flags]
 
-Query flags:
+Selection flags (query/stats/tail):
   --dir DIR          read all *.ndjson segments in DIR (name order)
-  --file FILE        segment file, repeatable or comma-separated
+  --file FILE        segment file or directory, repeatable/comma-separated
   --trace ID         match trace id (decimal or 0x hex)
   --span ID          match span id
   --parent ID        match parent span id
@@ -59,8 +63,20 @@ Query flags:
   --since TIME       RFC3339, date, Unix seconds or nanoseconds
   --until TIME       inclusive upper bound
   --level LEVEL      minimum level: trace|debug|info|warn|error|fatal
+
+Query flags:
   --limit N          stop after N matches
-Output is always JSONL (one event per line).
+  Output is always JSONL (one event per line).
+
+Stats flags:
+  --by GROUP         group by level|event|span|trace|none
+  --top N            limit event/group rows (0 = all, default 10)
+  --json             emit one JSON object
+
+Tail flags:
+  -n N               initial matching lines to print (0 = only new events)
+  --follow           keep following (default true)
+  --interval D       poll interval (default 100ms)
 `)
 }
 
@@ -160,58 +176,4 @@ func optionalID(s string) (*uint64, error) {
 		return nil, err
 	}
 	return &v, nil
-}
-
-func runStats(args []string) error {
-	fs := flag.NewFlagSet("stats", flag.ContinueOnError)
-	fs.SetOutput(os.Stderr)
-	dir := fs.String("dir", ".", "segment directory")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	files, err := filepath.Glob(filepath.Join(*dir, "*.ndjson"))
-	if err != nil {
-		return err
-	}
-	if len(files) == 0 {
-		return fmt.Errorf("no *.ndjson segments in %s", *dir)
-	}
-	sort.Strings(files)
-	var totalBytes int64
-	var totalLines int64
-	for _, name := range files {
-		info, err := os.Stat(name)
-		if err != nil {
-			return err
-		}
-		lines, err := countLines(name)
-		if err != nil {
-			return err
-		}
-		totalBytes += info.Size()
-		totalLines += lines
-		fmt.Printf("%s\t%d lines\t%d bytes\n", filepath.Base(name), lines, info.Size())
-	}
-	fmt.Printf("total\t%d lines\t%d bytes\t%d segments\n", totalLines, totalBytes, len(files))
-	return nil
-}
-
-func countLines(name string) (int64, error) {
-	f, err := os.Open(name)
-	if err != nil {
-		return 0, err
-	}
-	defer f.Close()
-	scanner := bufio.NewScanner(f)
-	scanner.Buffer(make([]byte, 64<<10), 1<<20)
-	var n int64
-	for scanner.Scan() {
-		if len(scanner.Bytes()) > 0 {
-			n++
-		}
-	}
-	if err := scanner.Err(); err != nil {
-		return 0, err
-	}
-	return n, nil
 }
