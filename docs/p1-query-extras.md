@@ -7,6 +7,9 @@
 `cmd/tracekit/{filters,stats,tail}.go` 与 `cmd/tracekit/cli_test.go`、
 `example/demo/`。
 
+> P2（`docs/p2-query-hardening.md`）在此基础上补充了相对时间、`--last`、
+> `--kv` 操作符、`--skip-bad` 与 `tail -f` 别名。
+
 ## 1. 目标
 
 `query` 负责“按条件取出历史事件”，P1 补齐日常排障最常用的两个动作：

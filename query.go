@@ -1,7 +1,6 @@
 package tracekit
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -15,9 +14,18 @@ import (
 )
 
 // KVFilter matches a decoded kv pair by its string representation.
+//
+// Op is one of "", "=", "!=", "~", "!~", ">", ">=", "<", "<=", "exists" or
+// "!exists"; the empty string behaves like "=". "~" is a substring match.
+// Ordering operators parse both sides as numbers or Go durations; a
+// non-numeric field never matches them.
+//
+// Missing keys satisfy "!=", "!~" and "!exists"; every other operator requires
+// the key to be present.
 type KVFilter struct {
 	Key   string
 	Value string
+	Op    string
 }
 
 // QueryFilter selects events from NDJSON segment files. All fields are
@@ -42,25 +50,21 @@ type QueryFilter struct {
 
 	MinLevel *Level
 	Limit    int
+
+	// SkipBad ignores malformed lines instead of failing the whole query. It
+	// is useful for live segments where a writer crashed mid-line.
+	SkipBad bool
 }
 
 // Query reads NDJSON segments and returns matching events in file order.
 func Query(f QueryFilter) ([]Event, error) {
-	files, err := collectFiles(f.Files, f.Dir)
+	var out []Event
+	err := Scan(f, func(ev Event) error {
+		out = append(out, ev)
+		return nil
+	})
 	if err != nil {
 		return nil, err
-	}
-	var out []Event
-	for _, name := range files {
-		if f.Limit > 0 && len(out) >= f.Limit {
-			break
-		}
-		if err := readQueryFile(name, &f, &out); err != nil {
-			return nil, err
-		}
-	}
-	if f.Limit > 0 && len(out) > f.Limit {
-		out = out[:f.Limit]
 	}
 	return out, nil
 }
@@ -128,38 +132,6 @@ type wireEvent struct {
 	KV        json.RawMessage `json:"kv"`
 	TruncKV   bool            `json:"trunc_kv"`
 	TruncName bool            `json:"trunc_name"`
-}
-
-func readQueryFile(name string, f *QueryFilter, out *[]Event) error {
-	fh, err := os.Open(name)
-	if err != nil {
-		return err
-	}
-	defer fh.Close()
-
-	scanner := bufio.NewScanner(fh)
-	scanner.Buffer(make([]byte, 64<<10), 1<<20)
-	line := 0
-	for scanner.Scan() {
-		line++
-		raw := scanner.Bytes()
-		if len(raw) == 0 {
-			continue
-		}
-		var w wireEvent
-		if err := json.Unmarshal(raw, &w); err != nil {
-			return fmt.Errorf("%s:%d: %w", name, line, err)
-		}
-		ev := w.toEvent()
-		if !f.match(ev) {
-			continue
-		}
-		*out = append(*out, ev)
-		if f.Limit > 0 && len(*out) >= f.Limit {
-			return nil
-		}
-	}
-	return scanner.Err()
 }
 
 func (w *wireEvent) toEvent() Event {
@@ -262,12 +234,70 @@ func (f *QueryFilter) match(ev Event) bool {
 		return false
 	}
 	for _, kv := range f.KV {
-		v, ok := ev.KV[kv.Key]
-		if !ok || valueString(v) != kv.Value {
+		if !matchKV(ev.KV, kv) {
 			return false
 		}
 	}
 	return true
+}
+
+func matchKV(kv map[string]any, f KVFilter) bool {
+	v, ok := kv[f.Key]
+	switch f.Op {
+	case "exists":
+		return ok
+	case "!exists":
+		return !ok
+	case "!=":
+		return !ok || valueString(v) != f.Value
+	case "~":
+		return ok && strings.Contains(valueString(v), f.Value)
+	case "!~":
+		return !ok || !strings.Contains(valueString(v), f.Value)
+	case ">", ">=", "<", "<=":
+		return ok && compareKV(valueString(v), f.Value, f.Op)
+	default: // "", "="
+		return ok && valueString(v) == f.Value
+	}
+}
+
+func compareKV(got, want, op string) bool {
+	g, ok := parseKVNumber(got)
+	if !ok {
+		return false
+	}
+	w, ok := parseKVNumber(want)
+	if !ok {
+		return false
+	}
+	return compareFloat(g, w, op)
+}
+
+// parseKVNumber accepts plain numbers and Go durations. Durations are encoded
+// as integer nanoseconds by the event encoder, so "5ms" is comparable with a
+// Duration field stored as 5000000.
+func parseKVNumber(s string) (float64, bool) {
+	if v, err := strconv.ParseFloat(s, 64); err == nil {
+		return v, true
+	}
+	if d, err := time.ParseDuration(s); err == nil {
+		return float64(d), true
+	}
+	return 0, false
+}
+
+func compareFloat(a, b float64, op string) bool {
+	switch op {
+	case ">":
+		return a > b
+	case ">=":
+		return a >= b
+	case "<":
+		return a < b
+	case "<=":
+		return a <= b
+	}
+	return false
 }
 
 func matchEvent(pattern, name string) bool {
