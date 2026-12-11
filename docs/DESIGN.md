@@ -257,6 +257,8 @@ GOPROXY=https://goproxy.cn,direct go test -run '^$' -bench 'BenchmarkEmit' -benc
 
 满足硬指标：`< 200ns`、`testing.AllocsPerRun == 0`。基准中 ring 会自然环绕，覆盖了稳态丢包路径。
 
+T-02 补充了 ring 查询、NDJSON 查询与 flush 基准；完整机器环境、三轮原始数据和解读见 [benchmarks.md](benchmarks.md)。
+
 ## 9. 测试矩阵
 
 - `TestEmitZeroAlloc`：无字段/三字段/span 三种调用 `AllocsPerRun == 0`。
