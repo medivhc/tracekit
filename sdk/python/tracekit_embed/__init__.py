@@ -4,7 +4,7 @@ A dependency-free writer for the same NDJSON event schema as the Go tracer, so
 Python services can share the fleet trace pipeline and the ``tracekit`` query
 CLI.
 
-    from tracekit_embed import Tracer, Config, Level, Str, Dur, span
+    from tracekit_embed import Tracer, Config, Level, Str, Dur
 
     tracer = Tracer(Config(dir="./out", service="certwarden-agent"))
     try:
@@ -35,12 +35,22 @@ from ._schema import (
     try_parse_level,
     wire_id,
 )
-from ._tracer import Config, Stats, Tracer, load_events, parse_duration
+from ._tracer import (
+    VERSION,
+    Config,
+    ErrClosed,
+    Stats,
+    Tracer,
+    load_events,
+    new,
+    parse_duration,
+)
 
 __all__ = [
     "Bool",
     "Config",
     "Dur",
+    "ErrClosed",
     "Field",
     "Float",
     "Int",
@@ -50,9 +60,11 @@ __all__ = [
     "Str",
     "Tracer",
     "Uint",
+    "VERSION",
     "decode_events",
     "encode_event",
     "load_events",
+    "new",
     "parse_duration",
     "parse_level",
     "rfc3339_ns",
@@ -60,4 +72,4 @@ __all__ = [
     "wire_id",
 ]
 
-__version__ = "0.1.0"
+__version__ = VERSION

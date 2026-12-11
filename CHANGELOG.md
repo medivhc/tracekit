@@ -32,6 +32,10 @@ version and remains `1`.
   agent-runtime / fwdstack / certwarden 的推荐事件集、埋点位置、排障命令与
   验收清单。
 - `tail` 的项目过滤/JSON/级别测试，以及新段跟随回归测试。
+- Python SDK v0.2：`new(service, dir)`、`VERSION`/`__version__=0.2.0`、
+  `ErrClosed`、级别快捷方法，以及关闭后 `rejected` 计数。
+- Python 行为对齐测试 `sdk/python/tests/test_go_alignment.py`；Go 侧
+  `TestPythonSDKInterop` 增加根 span、`span.end` 关联与字段断言。
 
 ### Changed
 
@@ -43,6 +47,9 @@ version and remains `1`.
   独立 README；保持单/多 writer 计数确定性。
 - Go SDK `Start`/`EndContext`/`EmitContext` 统一 nil context 语义，`Start` 始终
   返回非 nil context。
+- Python SDK 生命周期与 Go v0.2 对齐：构造时先发根 `span.start` 再发
+  `trace.start`；`span.end` 只写 `dur`；关闭后 `emit` 计入 `rejected`，
+  `flush()` 抛 `ErrClosed`；非法容量/段大小/刷盘间隔在构造时抛 `ValueError`。
 
 ### Fixed
 

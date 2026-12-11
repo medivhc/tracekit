@@ -112,7 +112,7 @@ tracekit tail  --dir /var/log/tracekit -n 0 --level error
 | SDK | 路径 | 用法 |
 | --- | --- | --- |
 | Go | [`sdk/go/tracekitx`](sdk/go/tracekitx) | `tracekitx.InitFromEnv("MYAPP", "myapp")`，带根 span、上下文、HTTP 中间件 |
-| Python | [`sdk/python`](sdk/python) | `Tracer(Config.from_env("MYAPP"))`，同 schema、同目录、同一 CLI 查询 |
+| Python | [`sdk/python`](sdk/python) | `new("myapp", "./out")` / `Tracer(Config.from_env("MYAPP"))`，v0.2 生命周期与 Go 对齐 |
 
 最小 Go 接入（服务名 + 输出目录两参数）：
 
