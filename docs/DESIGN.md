@@ -296,6 +296,8 @@ go test -run '^$' -bench 'BenchmarkSDKEmit' -benchmem ./sdk/go/tracekitx
 主要成本是 JSON 解码。Python SDK 为便利优先，约 8µs/事件。完整数据与复现命令
 见 `docs/benchmarks.md`。
 
+T-02 补充了 ring 查询、NDJSON 查询与 flush 基准；完整机器环境、三轮原始数据和解读见 [benchmarks.md](benchmarks.md)。
+
 ## 9. 测试矩阵
 
 - `TestEmitZeroAlloc`：无字段/三字段/span 三种调用 `AllocsPerRun == 0`。
