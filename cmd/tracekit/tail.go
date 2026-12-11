@@ -2,8 +2,8 @@ package main
 
 import (
 	"bufio"
-	"bytes"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -30,13 +30,18 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 	addSourceFlags(fs, &o)
 	addFilterFlags(fs, &o)
 	n := fs.Int("n", 10, "initial matching lines to print (0 = none)")
-	follow := fs.Bool("follow", true, "keep following segment files")
+	follow := true
+	fs.BoolVar(&follow, "follow", true, "keep following segment files")
+	fs.BoolVar(&follow, "f", true, "alias for --follow")
 	interval := fs.Duration("interval", 100*time.Millisecond, "poll interval")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	o.files = append(o.files, fs.Args()...)
 
+	if o.last != "" {
+		return errors.New("--last is not supported by tail; use -n for a bounded snapshot")
+	}
 	f, err := o.queryFilter()
 	if err != nil {
 		return err
@@ -63,7 +68,7 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 			if err != nil {
 				return err
 			}
-			end, err := readChunk(name, 0, info.Size(), func(line []byte) {
+			end, skipped, err := readChunk(name, 0, info.Size(), func(line []byte) {
 				ok, err := lineMatches(&f, line)
 				if err != nil {
 					fmt.Fprintf(stderr, "tracekit tail: %s: %v\n", name, err)
@@ -73,6 +78,9 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 					ring.add(line)
 				}
 			})
+			if skipped > 0 {
+				fmt.Fprintf(stderr, "tracekit tail: %s: skipped %d oversized line(s)\n", name, skipped)
+			}
 			if err != nil {
 				return err
 			}
@@ -102,7 +110,7 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 	if err := out.Flush(); err != nil {
 		return err
 	}
-	if !*follow {
+	if !follow {
 		return nil
 	}
 
@@ -134,7 +142,7 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 				if info.Size() == off {
 					continue
 				}
-				end, err := readChunk(name, off, info.Size(), func(line []byte) {
+				end, skipped, err := readChunk(name, off, info.Size(), func(line []byte) {
 					ok, err := lineMatches(&f, line)
 					if err != nil {
 						fmt.Fprintf(stderr, "tracekit tail: %s: %v\n", name, err)
@@ -146,11 +154,16 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 					out.Write(line)
 					out.WriteByte('\n')
 				})
+				if end > off {
+					offsets[name] = end
+				}
+				if skipped > 0 {
+					fmt.Fprintf(stderr, "tracekit tail: %s: skipped %d oversized line(s)\n", name, skipped)
+				}
 				if err != nil {
 					fmt.Fprintf(stderr, "tracekit tail: %s: %v\n", name, err)
 					continue
 				}
-				offsets[name] = end
 			}
 			if err := out.Flush(); err != nil {
 				return err
@@ -159,42 +172,105 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 	}
 }
 
+// maxTailLineBytes matches the query scanner cap. A larger line is skipped
+// with a diagnostic instead of being held in memory forever.
+const maxTailLineBytes = 8 << 20
+
+var errLineTooLong = errors.New("line too long")
+
 // readChunk reads [offset, size) and calls fn for every complete line. A
 // trailing partial line (no newline yet) is left for the next call by
-// returning the offset immediately after the last newline.
-func readChunk(name string, offset, size int64, fn func(line []byte)) (int64, error) {
+// returning the offset immediately after the last complete line. Oversized
+// lines are skipped (counted in the returned int) and newOffset advances past
+// them so a bad line cannot stall the follower.
+func readChunk(name string, offset, size int64, fn func(line []byte)) (int64, int, error) {
 	if size <= offset {
-		return offset, nil
+		return offset, 0, nil
 	}
 	f, err := os.Open(name)
 	if err != nil {
-		return offset, err
+		return offset, 0, err
 	}
 	defer f.Close()
 	if _, err := f.Seek(offset, io.SeekStart); err != nil {
-		return offset, err
+		return offset, 0, err
 	}
-	data, err := io.ReadAll(io.LimitReader(f, size-offset))
-	if err != nil {
-		return offset, err
-	}
-	last := bytes.LastIndexByte(data, '\n')
-	if last < 0 {
-		return offset, nil
-	}
-	complete := data[:last+1]
-	for len(complete) > 0 {
-		i := bytes.IndexByte(complete, '\n')
-		line := complete[:i]
-		complete = complete[i+1:]
-		if len(line) > 0 && line[len(line)-1] == '\r' {
-			line = line[:len(line)-1]
+	r := bufio.NewReaderSize(io.LimitReader(f, size-offset), 64<<10)
+	consumed := int64(0)
+	skipped := 0
+	for {
+		line, complete, n, err := readLine(r, maxTailLineBytes)
+		if err != nil {
+			consumed += int64(n)
+			if errors.Is(err, io.EOF) {
+				return offset + consumed, skipped, nil
+			}
+			if errors.Is(err, errLineTooLong) {
+				// Drain the rest of the oversized line, bounded by size.
+				for {
+					frag, e := r.ReadSlice('\n')
+					consumed += int64(len(frag))
+					if e == nil {
+						break
+					}
+					if e == bufio.ErrBufferFull {
+						continue
+					}
+					if e == io.EOF {
+						break
+					}
+					return offset + consumed, skipped, e
+				}
+				skipped++
+				continue
+			}
+			return offset + consumed, skipped, err
 		}
+		if !complete {
+			// Partial final line: leave it unconsumed so the next tick sees
+			// the completed line.
+			return offset + consumed, skipped, nil
+		}
+		consumed += int64(n)
+		line = trimTailLine(line)
 		if len(line) > 0 {
 			fn(line)
 		}
 	}
-	return offset + int64(last+1), nil
+}
+
+func readLine(r *bufio.Reader, max int) (line []byte, complete bool, consumed int, err error) {
+	for {
+		frag, e := r.ReadSlice('\n')
+		consumed += len(frag)
+		if len(line)+len(frag) > max {
+			return nil, false, consumed, errLineTooLong
+		}
+		line = append(line, frag...)
+		switch e {
+		case nil:
+			return line, true, consumed, nil
+		case bufio.ErrBufferFull:
+			continue
+		case io.EOF:
+			if len(line) == 0 {
+				return nil, false, consumed, io.EOF
+			}
+			return line, false, consumed, nil
+		default:
+			return nil, false, consumed, e
+		}
+	}
+}
+
+func trimTailLine(line []byte) []byte {
+	if len(line) > 0 && line[len(line)-1] == '\n' {
+		line = line[:len(line)-1]
+	}
+	if len(line) > 0 && line[len(line)-1] == '\r' {
+		line = line[:len(line)-1]
+	}
+	return line
 }
 
 func lineMatches(f *tracekit.QueryFilter, line []byte) (bool, error) {

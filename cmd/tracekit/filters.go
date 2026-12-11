@@ -4,24 +4,27 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"strconv"
 	"strings"
+	"time"
 
 	"medivhc/tracekit"
 )
 
-// filterOptions holds the selection flags shared by stats and tail. query has
-// its own (slightly older) flag wiring; both produce a tracekit.QueryFilter.
+// filterOptions holds the selection flags shared by query, stats and tail.
 type filterOptions struct {
-	dir    string
-	files  stringList
-	trace  string
-	span   string
-	parent string
-	event  string
-	kvs    stringList
-	since  string
-	until  string
-	level  string
+	dir     string
+	files   stringList
+	trace   string
+	span    string
+	parent  string
+	event   string
+	kvs     stringList
+	since   string
+	until   string
+	level   string
+	last    string
+	skipBad bool
 }
 
 func addSourceFlags(fs *flag.FlagSet, o *filterOptions) {
@@ -34,17 +37,20 @@ func addFilterFlags(fs *flag.FlagSet, o *filterOptions) {
 	fs.StringVar(&o.span, "span", "", "span id")
 	fs.StringVar(&o.parent, "parent", "", "parent span id")
 	fs.StringVar(&o.event, "event", "", "event name or glob")
-	fs.Var(&o.kvs, "kv", "kv filter key=value (repeatable)")
-	fs.StringVar(&o.since, "since", "", "lower time bound (RFC3339/date/unix)")
+	fs.Var(&o.kvs, "kv", "kv filter (k=v, k!=v, k~substr, k>=n, k exists, repeatable)")
+	fs.StringVar(&o.since, "since", "", "lower time bound (RFC3339/date/unix/relative like 10m)")
 	fs.StringVar(&o.until, "until", "", "upper time bound")
+	fs.StringVar(&o.last, "last", "", "shorthand for --since now-D --until now")
 	fs.StringVar(&o.level, "level", "", "minimum level")
+	fs.BoolVar(&o.skipBad, "skip-bad", false, "skip malformed lines instead of failing")
 }
 
 func (o *filterOptions) queryFilter() (tracekit.QueryFilter, error) {
 	f := tracekit.QueryFilter{
-		Dir:   o.dir,
-		Files: o.files,
-		Event: o.event,
+		Dir:     o.dir,
+		Files:   o.files,
+		Event:   o.event,
+		SkipBad: o.skipBad,
 	}
 	var err error
 	if f.Trace, err = optionalID(o.trace); err != nil {
@@ -56,11 +62,23 @@ func (o *filterOptions) queryFilter() (tracekit.QueryFilter, error) {
 	if f.Parent, err = optionalID(o.parent); err != nil {
 		return f, fmt.Errorf("--parent: %w", err)
 	}
-	if f.Since, err = tracekit.ParseTime(o.since); err != nil {
+	if f.Since, err = parseCLITime(o.since); err != nil {
 		return f, fmt.Errorf("--since: %w", err)
 	}
-	if f.Until, err = tracekit.ParseTime(o.until); err != nil {
+	if f.Until, err = parseCLITime(o.until); err != nil {
 		return f, fmt.Errorf("--until: %w", err)
+	}
+	if o.last != "" {
+		if o.since != "" {
+			return f, errors.New("--last and --since are mutually exclusive")
+		}
+		back, err := parseAgo(o.last)
+		if err != nil {
+			return f, fmt.Errorf("--last: %w", err)
+		}
+		now := time.Now()
+		f.Since = now.Add(-back)
+		f.Until = now
 	}
 	if !f.Since.IsZero() && !f.Until.IsZero() && f.Since.After(f.Until) {
 		return f, errors.New("--since is after --until")
@@ -73,14 +91,109 @@ func (o *filterOptions) queryFilter() (tracekit.QueryFilter, error) {
 		f.MinLevel = &lvl
 	}
 	for _, kv := range o.kvs {
-		k, v, ok := strings.Cut(kv, "=")
-		if !ok || k == "" {
-			return f, fmt.Errorf("invalid --kv %q (want key=value)", kv)
+		kf, err := parseKVFilter(kv)
+		if err != nil {
+			return f, fmt.Errorf("--kv %q: %w", kv, err)
 		}
-		f.KV = append(f.KV, tracekit.KVFilter{Key: k, Value: v})
+		f.KV = append(f.KV, kf)
 	}
 	if f.Dir == "" && len(f.Files) == 0 {
 		return f, errors.New("provide --dir or at least one --file")
 	}
 	return f, nil
+}
+
+// parseCLITime accepts absolute forms understood by tracekit.ParseTime plus
+// relative durations ("10m", "1h30m") and the keywords now/today/yesterday.
+// Relative durations mean "that long ago", so --since 5m is the last 5
+// minutes.
+func parseCLITime(s string) (time.Time, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return time.Time{}, nil
+	}
+	now := time.Now()
+	switch strings.ToLower(s) {
+	case "now":
+		return now, nil
+	case "today":
+		return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()), nil
+	case "yesterday":
+		return time.Date(now.Year(), now.Month(), now.Day()-1, 0, 0, 0, 0, now.Location()), nil
+	}
+	if d, err := time.ParseDuration(s); err == nil {
+		if d < 0 {
+			return time.Time{}, fmt.Errorf("relative time %q must be positive (use %s)", s, -d)
+		}
+		return now.Add(-d), nil
+	}
+	return tracekit.ParseTime(s)
+}
+
+func parseAgo(s string) (time.Duration, error) {
+	s = strings.TrimSpace(s)
+	if d, err := time.ParseDuration(s); err == nil {
+		if d < 0 {
+			return 0, errors.New("duration must be positive")
+		}
+		return d, nil
+	}
+	if v, err := strconv.ParseFloat(s, 64); err == nil {
+		if v < 0 {
+			return 0, errors.New("duration must be positive")
+		}
+		return time.Duration(v * float64(time.Second)), nil
+	}
+	return 0, fmt.Errorf("invalid duration %q", s)
+}
+
+// parseKVFilter parses the --kv grammar:
+//
+//	key            key exists
+//	!key           key does not exist
+//	key=value      exact string match (also key==value)
+//	key!=value     not equal; missing keys count as not equal
+//	key~substr     substring match
+//	key!~substr    substring is absent
+//	key>n key>=n key<n key<=n
+//	               numeric/duration comparison; non-numeric fields do not match
+func parseKVFilter(s string) (tracekit.KVFilter, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return tracekit.KVFilter{}, errors.New("empty filter")
+	}
+	if strings.HasPrefix(s, "!") && !strings.ContainsAny(s[1:], "=~<>!") {
+		key := strings.TrimSpace(s[1:])
+		if key == "" {
+			return tracekit.KVFilter{}, errors.New("missing key before !")
+		}
+		return tracekit.KVFilter{Key: key, Op: "!exists"}, nil
+	}
+
+	type opDef struct{ sym, op string }
+	ops := []opDef{
+		{"!=", "!="}, {"!~", "!~"}, {">=", ">="}, {"<=", "<="},
+		{"~", "~"}, {">", ">"}, {"<", "<"}, {"=", "="},
+	}
+	idx, sym, op := -1, "", ""
+	for _, d := range ops {
+		if i := strings.Index(s, d.sym); i >= 0 && (idx == -1 || i < idx) {
+			idx, sym, op = i, d.sym, d.op
+		}
+	}
+	if idx == -1 {
+		return tracekit.KVFilter{Key: s, Op: "exists"}, nil
+	}
+	key := strings.TrimSpace(s[:idx])
+	value := s[idx+len(sym):]
+	if key == "" {
+		return tracekit.KVFilter{}, fmt.Errorf("missing key before %q", sym)
+	}
+	if op == "=" {
+		op = ""
+	}
+	if (op == "~" || op == "!~") && value == "" {
+		return tracekit.KVFilter{}, errors.New("substring filter needs a value")
+	}
+	return tracekit.KVFilter{Key: key, Value: value, Op: op}, nil
 }

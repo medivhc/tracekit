@@ -5,9 +5,9 @@ package main
 import (
 	"bufio"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -21,7 +21,7 @@ func main() {
 	}
 	switch os.Args[1] {
 	case "query":
-		if err := runQuery(os.Args[2:]); err != nil {
+		if err := runQuery(os.Args[2:], os.Stdout, os.Stderr); err != nil {
 			fmt.Fprintln(os.Stderr, "tracekit query:", err)
 			os.Exit(1)
 		}
@@ -59,10 +59,13 @@ Selection flags (query/stats/tail):
   --span ID          match span id
   --parent ID        match parent span id
   --event NAME       exact event name or glob (e.g. "span.*", "*drop*")
-  --kv k=v           match decoded kv pair, repeatable
-  --since TIME       RFC3339, date, Unix seconds or nanoseconds
+  --kv FILTER        field filter, repeatable:
+                       k=v | k!=v | k~substr | k!~substr | k>=n | k exists
+  --since TIME       RFC3339, date, Unix, or relative (10m, 1h30m)
   --until TIME       inclusive upper bound
+  --last D           shorthand for --since now-D --until now
   --level LEVEL      minimum level: trace|debug|info|warn|error|fatal
+  --skip-bad         skip malformed lines instead of failing
 
 Query flags:
   --limit N          stop after N matches
@@ -74,8 +77,8 @@ Stats flags:
   --json             emit one JSON object
 
 Tail flags:
+  -f, --follow       keep following (default true; -f=false for a snapshot)
   -n N               initial matching lines to print (0 = only new events)
-  --follow           keep following (default true)
   --interval D       poll interval (default 100ms)
 `)
 }
@@ -94,70 +97,29 @@ func (s *stringList) Set(v string) error {
 	return nil
 }
 
-func runQuery(args []string) error {
+func runQuery(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("query", flag.ContinueOnError)
-	fs.SetOutput(os.Stderr)
-	dir := fs.String("dir", "", "segment directory")
-	var files stringList
-	fs.Var(&files, "file", "segment file (repeatable/comma-separated)")
-	trace := fs.String("trace", "", "trace id")
-	span := fs.String("span", "", "span id")
-	parent := fs.String("parent", "", "parent span id")
-	event := fs.String("event", "", "event name or glob")
-	var kvs stringList
-	fs.Var(&kvs, "kv", "kv filter key=value (repeatable)")
-	since := fs.String("since", "", "lower time bound")
-	until := fs.String("until", "", "upper time bound")
-	level := fs.String("level", "", "minimum level")
+	fs.SetOutput(stderr)
+	var o filterOptions
+	addSourceFlags(fs, &o)
+	addFilterFlags(fs, &o)
 	limit := fs.Int("limit", 0, "maximum matches")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	files = append(files, fs.Args()...)
+	o.files = append(o.files, fs.Args()...)
 
-	f := tracekit.QueryFilter{Dir: *dir, Files: files, Event: *event, Limit: *limit}
-	var err error
-	if f.Trace, err = optionalID(*trace); err != nil {
-		return fmt.Errorf("--trace: %w", err)
+	f, err := o.queryFilter()
+	if err != nil {
+		return err
 	}
-	if f.Span, err = optionalID(*span); err != nil {
-		return fmt.Errorf("--span: %w", err)
-	}
-	if f.Parent, err = optionalID(*parent); err != nil {
-		return fmt.Errorf("--parent: %w", err)
-	}
-	if f.Since, err = tracekit.ParseTime(*since); err != nil {
-		return fmt.Errorf("--since: %w", err)
-	}
-	if f.Until, err = tracekit.ParseTime(*until); err != nil {
-		return fmt.Errorf("--until: %w", err)
-	}
-	if !f.Since.IsZero() && !f.Until.IsZero() && f.Since.After(f.Until) {
-		return errors.New("--since is after --until")
-	}
-	if *level != "" {
-		lvl, ok := tracekit.ParseLevel(strings.ToLower(*level))
-		if !ok {
-			return fmt.Errorf("unknown level %q", *level)
-		}
-		f.MinLevel = &lvl
-	}
-	for _, kv := range kvs {
-		k, v, ok := strings.Cut(kv, "=")
-		if !ok || k == "" {
-			return fmt.Errorf("invalid --kv %q (want key=value)", kv)
-		}
-		f.KV = append(f.KV, tracekit.KVFilter{Key: k, Value: v})
-	}
-	if *dir == "" && len(files) == 0 {
-		return errors.New("provide --dir or at least one --file")
-	}
+	f.Limit = *limit
 
 	events, err := tracekit.Query(f)
 	if err != nil {
 		return err
 	}
-	w := bufio.NewWriterSize(os.Stdout, 64<<10)
+	w := bufio.NewWriterSize(stdout, 64<<10)
 	enc := json.NewEncoder(w)
 	for i := range events {
 		if err := enc.Encode(&events[i]); err != nil {

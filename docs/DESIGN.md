@@ -197,14 +197,17 @@ Snapshot().Len = C
 ### 6.4 持久性边界
 
 - `bufio.Flush` 只把数据交给内核，不调用 `fsync`。进程崩溃最多丢最后一个 flush 周期；机器断电可能丢更多。
-- 段文件按行追加；若进程在写一行中途崩溃，最后一行可能不完整。查询遇到坏行会返回带文件名/行号的错误（调用方可截断最后一行后重试）。
+- 段文件按行追加；若进程在写一行中途崩溃，最后一行可能不完整。查询会忽略“没有换行符的末行”（看作仍在写入），其余坏行默认返回带文件名/行号的错误；`--skip-bad` 可跳过。单行上限 8 MiB，超过视为损坏。
 
 ## 7. 查询
 
 ### 7.1 库 API
 
 ```go
-type KVFilter struct{ Key, Value string }
+type KVFilter struct {
+    Key, Value string
+    Op string // "", "=", "!=", "~", "!~", ">", ">=", "<", "<=", "exists", "!exists"
+}
 
 type QueryFilter struct {
     Files []string      // 显式文件或目录
@@ -215,14 +218,18 @@ type QueryFilter struct {
     Since, Until time.Time // 闭区间
     MinLevel *Level
     Limit int
+    SkipBad bool        // 跳过坏行而不是整次查询失败
 }
 
 func Query(f QueryFilter) ([]Event, error)
+func Scan(f QueryFilter, fn func(Event) error) error
 ```
 
 - 文件按名字排序，事件按文件内顺序输出。
-- `KV` 比较使用解码后的字符串表示（`json.Number` 保留原始数字文本）。
-- `Limit` 达到即停止读取。
+- `KV` 比较使用解码后的字符串表示（`json.Number` 保留原始数字文本）；`~` 为子串，排序操作符按数字/duration 比较，非数值不匹配。
+- 缺失字段满足 `!=`、`!~`、`!exists`；其余操作符要求字段存在。
+- `Limit` 达到即停止读取；跨文件累计。
+- 无换行符的末行视为写入中并忽略；坏行默认报错，`SkipBad` 跳过；单行上限 8 MiB。
 
 ### 7.2 CLI
 
@@ -235,11 +242,14 @@ tracekit query --file a.ndjson,b.ndjson --span 0x9f2c01ac
 tracekit query --dir ./trace-data --kv queue=inbound --since 2026-12-12T02:00:00Z
 tracekit query --dir ./trace-data --until 2026-12-12T03:00:00Z --limit 100
 tracekit stats --dir ./trace-data
+tracekit tail --dir ./trace-data -f -n 0 --level warn
 ```
 
 - `--file` 可重复或逗号分隔；也可把文件作为位置参数。
 - `--span/--trace/--parent` 接受十进制或 `0x` 十六进制。
-- `--since/--until` 接受 RFC3339(Nano)、日期、Unix 秒/纳秒。
+- `--since/--until` 接受 RFC3339(Nano)、日期、Unix 秒/纳秒、相对时长（`10m`）以及 `now/today/yesterday`；`--last D` 等价于最近 D。
+- `--kv` 支持 `k=v`、`k!=v`、`k~substr`、`k!~substr`、`k>=n` 及存在性 `k`/`!k`；可重复（AND）。
+- `--skip-bad` 跳过损坏行；`tail -f` 跟随轮转，`-n` 控制回溯条数，`-f=false` 打印快照后退出。
 - 输出恒为 JSONL，可直接接 `jq`/脚本。
 
 ## 8. 性能
