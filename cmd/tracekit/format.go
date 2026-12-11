@@ -1,0 +1,111 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"medivhc/tracekit"
+)
+
+const (
+	textTimeLayout = "2006-01-02T15:04:05.000Z"
+	textKVIndent   = "    "
+	textKVWidth    = 100
+)
+
+// writeEventText renders one event for humans: a fixed-width header followed
+// by an indented, sorted key=value block. Values are quoted only when the raw
+// form would be ambiguous.
+func writeEventText(w io.Writer, ev *tracekit.Event) error {
+	ts := time.Unix(0, ev.TimeNS).UTC().Format(textTimeLayout)
+	level := strings.ToUpper(ev.Level.String())
+	if _, err := fmt.Fprintf(w, "%s  %-5s  %-30s  trace=%s span=%s",
+		ts, level, ev.Name, formatID(ev.TraceID), formatID(ev.SpanID)); err != nil {
+		return err
+	}
+	if ev.ParentID != 0 {
+		if _, err := fmt.Fprintf(w, " parent=%s", formatID(ev.ParentID)); err != nil {
+			return err
+		}
+	}
+	if ev.Truncated {
+		if _, err := io.WriteString(w, " truncated=true"); err != nil {
+			return err
+		}
+	}
+	if _, err := io.WriteString(w, "\n"); err != nil {
+		return err
+	}
+	if len(ev.KV) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(ev.KV))
+	for k := range ev.KV {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	cur := textKVIndent
+	for i, k := range keys {
+		tok := k + "=" + formatKVValue(ev.KV[k])
+		sep := ""
+		if i > 0 && len(cur) > len(textKVIndent) {
+			sep = " "
+		}
+		if i > 0 && len(cur)+len(sep)+len(tok) > textKVWidth {
+			if _, err := io.WriteString(w, cur+"\n"); err != nil {
+				return err
+			}
+			cur, sep = textKVIndent, ""
+		}
+		cur += sep + tok
+	}
+	_, err := io.WriteString(w, cur+"\n")
+	return err
+}
+
+// formatID renders ids exactly like the NDJSON wire format.
+func formatID(id uint64) string {
+	if id == 0 {
+		return "0"
+	}
+	return "0x" + strconv.FormatUint(id, 16)
+}
+
+func formatKVValue(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return "null"
+	case string:
+		return quoteIfAmbiguous(x)
+	case bool:
+		return strconv.FormatBool(x)
+	case json.Number:
+		return x.String()
+	case float64:
+		return strconv.FormatFloat(x, 'g', -1, 64)
+	case int64:
+		return strconv.FormatInt(x, 10)
+	case uint64:
+		return strconv.FormatUint(x, 10)
+	default:
+		if b, err := json.Marshal(x); err == nil {
+			return string(b)
+		}
+		return fmt.Sprint(x)
+	}
+}
+
+// quoteIfAmbiguous keeps simple values bare (path=/a, queue=inbound) and quotes
+// anything containing separators or whitespace so the line stays parseable by
+// eye and by shell tools.
+func quoteIfAmbiguous(s string) string {
+	if s == "" || strings.ContainsAny(s, " \t\r\n\"'=\\") {
+		return strconv.Quote(s)
+	}
+	return s
+}

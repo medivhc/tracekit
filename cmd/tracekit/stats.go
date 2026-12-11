@@ -34,8 +34,10 @@ func runStats(args []string, stdout, stderr io.Writer) error {
 	by := fs.String("by", "", "group by level|event|span|trace|none")
 	top := fs.Int("top", 10, "limit event/group rows (0 = all)")
 	asJSON := fs.Bool("json", false, "emit one JSON object")
-	if err := fs.Parse(args); err != nil {
+	if stop, err := parseSubcommand(fs, args); err != nil {
 		return err
+	} else if stop {
+		return nil
 	}
 	o.files = append(o.files, fs.Args()...)
 

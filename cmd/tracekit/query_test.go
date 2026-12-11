@@ -16,7 +16,7 @@ func queryLines(t *testing.T, dir string, extra ...string) ([]string, string, er
 	t.Helper()
 	args := append([]string{"--dir", dir}, extra...)
 	var out, errOut bytes.Buffer
-	err := runQuery(args, &out, &errOut)
+	err := runQuery(args, strings.NewReader(""), &out, &errOut)
 	return nonEmptyLines(out.String()), errOut.String(), err
 }
 

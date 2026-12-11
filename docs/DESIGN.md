@@ -253,16 +253,20 @@ tracekit query --dir ./trace-data --event 'queue.*' --level warn
 tracekit query --file a.ndjson,b.ndjson --span 0x9f2c01ac
 tracekit query --dir ./trace-data --kv queue=inbound --since 2026-12-12T02:00:00Z
 tracekit query --dir ./trace-data --until 2026-12-12T03:00:00Z --limit 100
+tracekit query --dir ./trace-data --last 10m --format text
+cat seg.ndjson | tracekit query - --event 'queue.*'
 tracekit stats --dir ./trace-data
 tracekit tail --dir ./trace-data -f -n 0 --level warn
 ```
 
 - `--file` 可重复或逗号分隔；也可把文件作为位置参数。
+- `--file -`（或位置参数 `-`）从 stdin 读 NDJSON，必须作为唯一输入源；`-` 可以写在过滤参数之前。
 - `--span/--trace/--parent` 接受十进制或 `0x` 十六进制。
 - `--since/--until` 接受 RFC3339(Nano)、日期、Unix 秒/纳秒、相对时长（`10m`）以及 `now/today/yesterday`；`--last D` 等价于最近 D。
 - `--kv` 支持 `k=v`、`k!=v`、`k~substr`、`k!~substr`、`k>=n` 及存在性 `k`/`!k`；可重复（AND）。
 - `--skip-bad` 跳过损坏行；`tail -f` 跟随轮转，`-n` 控制回溯条数，`-f=false` 打印快照后退出。
-- 输出恒为 JSONL，可直接接 `jq`/脚本。
+- `--format jsonl`（默认）输出一行一事件，可直接接 `jq`/脚本或再次作为 `query -` 的输入；`--format text` 输出人类可读表头与缩进 kv（字符串按需加引号、kv 按 key 排序）。
+- stdin 的 EOF 是确定的：管道最后一行没有换行也会被解析；文件输入仍忽略写入中的半行。
 
 ### 7.3 多语言 SDK
 
