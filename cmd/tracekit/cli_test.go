@@ -228,3 +228,139 @@ func (s *syncBuffer) String() string {
 	defer s.mu.Unlock()
 	return s.b.String()
 }
+
+func TestTailProjectJSONAndLevel(t *testing.T) {
+	root := t.TempDir()
+	writeSeg(t, filepath.Join(root, "platoon"), "tracekit-1.ndjson",
+		testLine(1000, "info", "platoon.worker.start", `"worker":1`, 1, 1),
+		testLine(2000, "warn", "platoon.task.retry", `"task":7`, 1, 2),
+	)
+	writeSeg(t, filepath.Join(root, "fwdstack"), "tracekit-1.ndjson",
+		testLine(3000, "error", "net.drop", `"ifindex":3`, 2, 3),
+	)
+
+	var out, errOut bytes.Buffer
+	if err := runTailContext(context.Background(), []string{
+		"--dir", root, "--project", "platoon", "--level", "warn",
+		"--json", "--follow=false", "-n", "10",
+	}, &out, &errOut); err != nil {
+		t.Fatalf("runTail: %v (%s)", err, errOut.String())
+	}
+	lines := nonEmptyLines(out.String())
+	if len(lines) != 1 {
+		t.Fatalf("lines = %d, want 1:\n%s", len(lines), out.String())
+	}
+	var got struct {
+		Project string         `json:"project"`
+		Event   string         `json:"event"`
+		Level   string         `json:"level"`
+		Version int            `json:"v"`
+		KV      map[string]any `json:"kv"`
+	}
+	if err := json.Unmarshal([]byte(lines[0]), &got); err != nil {
+		t.Fatalf("decode tail JSON: %v\n%s", err, lines[0])
+	}
+	if got.Project != "platoon" {
+		t.Fatalf("project = %q, want platoon", got.Project)
+	}
+	if got.Event != "platoon.task.retry" || got.Level != "warn" || got.Version != 1 {
+		t.Fatalf("unexpected event: %+v", got)
+	}
+	if v, ok := got.KV["task"].(float64); !ok || v != 7 {
+		t.Fatalf("kv.task = %v, want 7", got.KV["task"])
+	}
+	if strings.Contains(out.String(), "net.drop") {
+		t.Fatalf("fwdstack event leaked:\n%s", out.String())
+	}
+}
+
+func TestTailProjectFiltersExplicitFiles(t *testing.T) {
+	root := t.TempDir()
+	keep := writeSeg(t, filepath.Join(root, "platoon"), "tracekit-1.ndjson",
+		testLine(1000, "info", "platoon.keep", ``, 1, 1))
+	drop := writeSeg(t, filepath.Join(root, "fwdstack"), "tracekit-1.ndjson",
+		testLine(2000, "info", "fwdstack.drop", ``, 2, 2))
+
+	var out, errOut bytes.Buffer
+	if err := runTailContext(context.Background(), []string{
+		"--file", keep, "--file", drop, "--project", "platoon",
+		"--follow=false", "-n", "10",
+	}, &out, &errOut); err != nil {
+		t.Fatalf("runTail: %v (%s)", err, errOut.String())
+	}
+	lines := nonEmptyLines(out.String())
+	if len(lines) != 1 || !strings.Contains(lines[0], `"event":"platoon.keep"`) {
+		t.Fatalf("unexpected lines: %v", lines)
+	}
+}
+
+func TestTailProjectFollowsNewSegments(t *testing.T) {
+	root := t.TempDir()
+	projectDir := filepath.Join(root, "platoon")
+	writeSeg(t, projectDir, "tracekit-1.ndjson",
+		testLine(1000, "info", "platoon.ready", ``, 1, 1))
+
+	var out syncBuffer
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- runTailContext(ctx, []string{
+			"--dir", root, "--project", "platoon", "-n", "1", "--interval", "10ms",
+		}, &out, io.Discard)
+	}()
+	// Wait for the initial scan before creating a new segment, otherwise the
+	// file is treated as pre-existing and -n bounds the initial output.
+	waitFor(t, 2*time.Second, func() bool {
+		return strings.Contains(out.String(), `"event":"platoon.ready"`)
+	})
+	writeSeg(t, projectDir, "tracekit-2.ndjson",
+		testLine(2000, "info", "platoon.live", ``, 1, 2))
+	waitFor(t, 2*time.Second, func() bool {
+		return strings.Contains(out.String(), `"event":"platoon.live"`)
+	})
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("runTailContext: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("tail did not stop after cancel")
+	}
+}
+
+func TestTailProjectValidation(t *testing.T) {
+	root := t.TempDir()
+	for _, project := range []string{"../evil", "a/b", `a\\b`, ".hidden"} {
+		var out, errOut bytes.Buffer
+		err := runTailContext(context.Background(), []string{
+			"--dir", root, "--project", project, "--follow=false", "-n", "0",
+		}, &out, &errOut)
+		if err == nil || !strings.Contains(err.Error(), "invalid --project") {
+			t.Fatalf("--project %q error = %v, want invalid project", project, err)
+		}
+	}
+}
+
+func TestTailJSONWithoutProject(t *testing.T) {
+	dir := t.TempDir()
+	writeSeg(t, dir, "tracekit-1.ndjson",
+		testLine(1000, "info", "root.event", `"n":1`, 1, 1))
+
+	var out, errOut bytes.Buffer
+	if err := runTailContext(context.Background(), []string{
+		"--dir", dir, "--json", "--follow=false", "-n", "10",
+	}, &out, &errOut); err != nil {
+		t.Fatalf("runTail: %v (%s)", err, errOut.String())
+	}
+	var got map[string]any
+	if err := json.Unmarshal([]byte(strings.TrimSpace(out.String())), &got); err != nil {
+		t.Fatalf("decode tail JSON: %v\n%s", err, out.String())
+	}
+	if _, ok := got["project"]; ok {
+		t.Fatalf("project should be omitted without --project: %s", out.String())
+	}
+	if got["event"] != "root.event" || got["v"] != float64(1) {
+		t.Fatalf("unexpected event: %v", got)
+	}
+}

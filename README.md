@@ -2,6 +2,10 @@
 
 **舰队统一高性能 trace/日志库（Go）。** 所有项目（platoon/tun-cake/agent-runtime/fwdstack/certwarden）共用的问题定位设施。
 
+> 当前版本：**v0.2.0**（`tracekit version`）。生态接入见
+> [`docs/integration-guide-v2.md`](docs/integration-guide-v2.md)，变更见
+> [`CHANGELOG.md`](CHANGELOG.md)。
+
 ## 设计原则
 
 1. **机器可读，不为人读优化**：事件是紧凑结构（单行 JSON/二进制流），检索靠 jq/脚本/查询工具，不排版、不加颜色
@@ -93,16 +97,24 @@ tracekit query --dir /var/log/tracekit --span 0x9f2c01ac --kv queue=inbound
 tracekit query --dir /var/log/tracekit --last 10m --kv 'status>=500'
 tracekit stats --dir /var/log/tracekit --by event --top 10
 tracekit tail  --dir /var/log/tracekit -f -n 0 --level warn
+tracekit tail  --dir /var/log/tracekit --project fwdstack --level warn --json
+tracekit version
 ```
+
+推荐的落盘布局是 `<trace-root>/<project>/*.ndjson`（例如
+`/var/log/tracekit/fwdstack/`），这样 `tail --project` 可以直接按项目排障。
 
 `query` 支持时间范围（`--since/--until/--last`）、字段操作符
 （`--kv k=v / k!=v / k~substr / k>=n`）；`stats` 汇总级别/事件名/时间范围，
-`tail` 跟随分段轮转。完整参数见
+`tail` 跟随分段轮转；`--project` 按项目目录过滤，`--json` 输出带
+`"project"` 归属的规范化 JSON。完整参数见
 [docs/p1-query-extras.md](docs/p1-query-extras.md) 与
 [docs/p2-query-hardening.md](docs/p2-query-hardening.md)，可运行示例见
 [example/demo](example/demo)。
 
 设计细节、事件 schema、ring 丢包口径见 [docs/DESIGN.md](docs/DESIGN.md)；
+五项目接入（推荐事件集/埋点/验收）见
+[docs/integration-guide-v2.md](docs/integration-guide-v2.md)；
 emit/查询/Python SDK 的实测数据见 [docs/benchmarks.md](docs/benchmarks.md)。
 
 ## 健壮性与关闭语义

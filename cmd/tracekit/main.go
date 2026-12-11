@@ -35,6 +35,11 @@ func main() {
 			fmt.Fprintln(os.Stderr, "tracekit tail:", err)
 			os.Exit(1)
 		}
+	case "version", "--version", "-version":
+		if err := runVersion(os.Args[2:], os.Stdout, os.Stderr); err != nil {
+			fmt.Fprintln(os.Stderr, "tracekit version:", err)
+			os.Exit(1)
+		}
 	case "-h", "--help", "help":
 		usage()
 	default:
@@ -48,9 +53,10 @@ func usage() {
 	fmt.Fprint(os.Stderr, `tracekit - fleet trace query tool
 
 Usage:
-  tracekit query [flags] [segment.ndjson ...]
-  tracekit stats [flags]
-  tracekit tail  [flags]
+  tracekit query   [flags] [segment.ndjson ...]
+  tracekit stats   [flags]
+  tracekit tail    [flags]
+  tracekit version
 
 Selection flags (query/stats/tail):
   --dir DIR          read all *.ndjson segments in DIR (name order)
@@ -80,7 +86,19 @@ Tail flags:
   -f, --follow       keep following (default true; -f=false for a snapshot)
   -n N               initial matching lines to print (0 = only new events)
   --interval D       poll interval (default 100ms)
+  --project NAME     project subdirectory under --dir, repeatable/comma-separated
+                     (reads <dir>/<project>/*.ndjson; default dir ./out)
+  --json             canonical JSON output with "project" attribution
+  --level LEVEL      minimum level (same semantics as query/stats)
 `)
+}
+
+func runVersion(args []string, stdout, stderr io.Writer) error {
+	if len(args) != 0 {
+		return fmt.Errorf("unexpected arguments %q", strings.Join(args, " "))
+	}
+	_, err := fmt.Fprintf(stdout, "tracekit %s\n", tracekit.Version)
+	return err
 }
 
 type stringList []string
