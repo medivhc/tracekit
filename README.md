@@ -216,7 +216,9 @@ zcat old.ndjson.gz | tracekit query - --since 2026-12-01 --format text
 设计细节、事件 schema、ring 丢包口径见 [docs/DESIGN.md](docs/DESIGN.md)；
 五项目接入（推荐事件集/埋点/验收）见
 [docs/integration-guide-v2.md](docs/integration-guide-v2.md)；
-emit/查询/Python SDK 的实测数据见 [docs/benchmarks.md](docs/benchmarks.md)。
+emit/查询/Python SDK 的实测数据见 [docs/benchmarks.md](docs/benchmarks.md)；
+query CLI 的 10 MB/100 MB 端到端耗时与 RSS 可用
+`go run ./bench/cli -count 7` 复现。
 
 ## 健壮性与关闭语义
 
