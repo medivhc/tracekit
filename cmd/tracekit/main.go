@@ -41,6 +41,11 @@ func main() {
 			fmt.Fprintln(os.Stderr, "tracekit version:", err)
 			os.Exit(1)
 		}
+	case "bridge":
+		if err := runBridge(os.Args[2:], os.Stdout, os.Stderr); err != nil {
+			fmt.Fprintln(os.Stderr, "tracekit bridge:", err)
+			os.Exit(1)
+		}
 	case "-h", "--help", "help":
 		usage()
 	default:
@@ -57,6 +62,7 @@ Usage:
   tracekit query   [flags] [segment.ndjson ...]
   tracekit stats   [flags]
   tracekit tail    [flags]
+  tracekit bridge sync|query|stats|info [flags]
   tracekit version
 
 Selection flags (query/stats/tail):

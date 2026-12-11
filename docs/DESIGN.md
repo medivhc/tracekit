@@ -12,7 +12,9 @@
 - 两级缓存：内存 ring（默认 65536 事件）+ NDJSON 分段文件。
 - 紧凑、机器可读的事件模型；span 支持跨包父子关系。
 - 单二进制查询 CLI：按时间、span、事件名、kv 过滤，输出 JSONL。
-- 仅 stdlib，单 module `medivhc/tracekit`。
+- 核心库与 SDK 仅 stdlib，单 module `medivhc/tracekit`；可选 `bridge` 包使用
+  纯 Go SQLite 驱动（`modernc.org/sqlite`，无 cgo），只影响 `bridge`/CLI 的
+  构建，嵌入 tracekit 的服务不引入该依赖。
 
 **非目标**
 
@@ -275,6 +277,28 @@ tracekit tail --dir ./trace-data -f -n 0 --level warn
 - 跨语言契约：`TestPythonSDKInterop` 调用 `python3` 生成事件后用 Go `Query` 读回，校验字段、span 归属和 `--kv dur>=1ms`。
 - 真实接入模板：`example/fleet-integration` 复刻 fwdstack（采样/conntrack/NAT/queue drop）与 certwarden（ACME/保存/分发/重载/HTTP 中间件）。
 
+### 7.4 SQLite 历史桥（P5）
+
+NDJSON 分段适合实时 tail，但跨天历史与带索引的即席查询需要数据库。`bridge`
+包把分段增量落入 SQLite（`medivhc/tracekit/bridge`），CLI 入口为
+`tracekit bridge sync|query|stats|info`。
+
+- **幂等增量**：每个源文件在 `ingest_state` 里记录字节偏移；偏移与事件在同一个
+  事务提交，进程崩溃后从最后提交处继续，不重复、不丢失完整行。
+- **只消费完整行**：末尾无换行的半行留到下一轮；`UNIQUE(source, line_offset)`
+  兜底重复插入；文件变短视为轮转/截断，删除该源旧行后从 0 重放。
+- **schema**：`events(ts_ns, level, level_name, trace, span, parent, event, kv,
+  raw, source, line_offset, line_no, ingested_ns)`，`raw` 保留原始行；按
+  `ts_ns`、`(level, ts_ns)`、`(event, ts_ns)`、`trace`、`span` 建索引。
+- **查询语义一致**：SQL 先做时间/级别/id 预过滤，再用 `tracekit.MatchEvent`
+  做 event glob 与 kv 过滤，因此与 NDJSON 路径完全一致；结果按 `ts_ns, id` 排序。
+- **并发**：WAL + `busy_timeout=5000`，单写者（bridge）与多读者（query）可同时
+  工作；`SetMaxOpenConns(1)` 让 ingest 串行化。
+- **依赖例外**：SQLite 无 stdlib 实现，使用纯 Go 的 `modernc.org/sqlite`。这是
+  D1 的明确例外，仅 `bridge` 与 `cmd/tracekit` 引用；库/SDK 的导入图仍为 stdlib。
+
+使用、schema、运维与限制见 [`docs/p5-bridge.md`](p5-bridge.md)。
+
 ## 8. 性能
 
 测量环境：Linux，Intel i7-12700，Go 1.23.1 / Python 3.8.10，详见
@@ -318,6 +342,8 @@ T-02 补充了 ring 查询、NDJSON 查询与 flush 基准；完整机器环境�
 - `example/sdk-{minimal,http,workers}`：三个最小 SDK 示例的确定性测试。
 - `TestPythonSDKInterop`：Python SDK 产出 → Go `Query` 的跨语言契约。
 - `example/fleet-integration`：fwdstack + certwarden 双链路事件与 HTTP 中间件 smoke。
+- `bridge`：幂等/增量/半行等待/坏行与超长行/截断重放/`--from end`/过滤语义/统计。
+- `cmd/tracekit` bridge：sync→query/stats/info、`--watch` 跟随追加、参数校验。
 
 验收命令：
 

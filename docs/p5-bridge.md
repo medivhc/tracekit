@@ -1,0 +1,226 @@
+# P5 · NDJSON → SQLite 历史桥
+
+> 分支：`p5-bridge`　基线：`main`（T-01..T-04 + P1/P2）
+
+NDJSON 分段适合 `tail -f` 实时观察，但跨天保留、按级别/事件/时间做即席查询
+需要索引。本任务新增 `bridge` 包与 `tracekit bridge` 子命令，把分段**增量、
+幂等**地落入 SQLite，同时保持查询语义与 NDJSON 路径完全一致。
+
+## 1. 交付物
+
+| 交付 | 位置 | 说明 |
+| --- | --- | --- |
+| ingest/query 实现 | [`bridge/store.go`](../bridge/store.go) | offset 事务、schema、批量插入、历史查询 |
+| CLI | [`cmd/tracekit/bridge.go`](../cmd/tracekit/bridge.go) | `sync / query / stats / info` |
+| 测试 | [`bridge/store_test.go`](../bridge/store_test.go)、[`cmd/tracekit/bridge_test.go`](../cmd/tracekit/bridge_test.go) | 幂等、半行、坏行、截断、过滤、watch |
+| 基准 | [`bridge/bench_test.go`](../bridge/bench_test.go) | 冷 ingest、全量/过滤查询 |
+| 数据 | [`docs/benchmarks.md`](benchmarks.md) §4 | 实测吞吐、磁盘占用 |
+
+## 2. 为什么是 SQLite
+
+- 单文件、零运维、WAL 支持“一写多读”，适合边 ingest 边查询。
+- 有 `INTEGER` 时间戳与多列索引，历史查询不需要每次全量扫 NDJSON。
+- 纯 Go 驱动 `modernc.org/sqlite`（无 cgo），交叉编译与静态二进制不受影响。
+
+**依赖例外（D1）**：tracekit 的核心库与 SDK 仍只依赖 stdlib；只有 `bridge`
+与 `cmd/tracekit` 引用 SQLite 驱动。按 Go 的模块图裁剪，嵌入 tracekit 的服务
+不会被拉入该依赖；`go.mod` 中它是唯一直接依赖，理由记录于此。
+
+## 3. 使用
+
+```bash
+go build -o tracekit ./cmd/tracekit
+```
+
+### 3.1 一次性补齐
+
+```bash
+tracekit bridge sync --db ./trace.db --dir /var/log/tracekit
+```
+
+输出每个源文件的增量结果：
+
+```text
+/var/log/tracekit/tracekit-01797021533474562776-000000.ndjson \
+  inserted=74 duplicates=0 skipped=0 oversized=0 offset=17925 new_bytes=17925 truncated=false
+```
+
+- `inserted`：本次真正写入的行；`duplicates`：`UNIQUE` 兜底命中的行。
+- `skipped`：坏 JSON / 空行；`oversized`：超过 8 MiB 的行。
+- `offset`：该源已确认的字节偏移；`truncated`：检测到文件变短并重放。
+- `--json` 输出 `bridge.SyncResult`（每文件一行）；`--quiet` 只打印有变化的文件。
+
+### 3.2 持续跟随（sidecar）
+
+```bash
+tracekit bridge sync --db /var/lib/tracekit/trace.db \
+  --dir /var/log/tracekit --watch --interval 250ms --quiet
+```
+
+systemd 示例：
+
+```ini
+[Unit]
+Description=tracekit NDJSON -> SQLite bridge
+After=network.target
+
+[Service]
+ExecStart=/usr/local/bin/tracekit bridge sync \
+  --db /var/lib/tracekit/trace.db --dir /var/log/tracekit --watch --quiet
+Restart=always
+RestartSec=2s
+
+[Install]
+WantedBy=multi-user.target
+```
+
+`--watch` 每轮重新 glob `*.ndjson`：新建分段自动加入，文件增长按 offset 续读，
+不依赖 inotify。
+
+### 3.3 只关心新数据
+
+```bash
+tracekit bridge sync --db ./trace.db --dir ./out --from end --watch
+```
+
+`--from end` 只对**首次出现**的源生效（做一次补历史后切到 `--watch` 时也可用）。
+已有 offset 的源继续从上次位置读。
+
+### 3.4 查询与统计
+
+```bash
+tracekit bridge query --db ./trace.db --last 2h --event 'fwd.*' --kv 'len>=64'
+tracekit bridge query --db ./trace.db --trace 0x9f2c01ac --limit 50
+tracekit bridge query --db ./trace.db --level error --raw      # 原始 NDJSON 行
+tracekit bridge stats --db ./trace.db --by event --top 10
+tracekit bridge stats --db ./trace.db --json --by level
+tracekit bridge info  --db ./trace.db                          # 每个源文件的状态
+```
+
+过滤参数与 `tracekit query` 完全一致：`--trace/--span/--parent/--event/--kv/
+--since/--until/--last/--level`，见 [p1](p1-query-extras.md) 与
+[p2](p2-query-hardening.md)。`--raw` 输出原始行，其它情况输出重新编码的 JSONL。
+
+## 4. 数据模型
+
+```sql
+CREATE TABLE events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts_ns INTEGER NOT NULL,
+  level INTEGER NOT NULL,
+  level_name TEXT NOT NULL,
+  trace TEXT NOT NULL,          -- 0x.. 或 "0"
+  span TEXT NOT NULL,
+  parent TEXT NOT NULL,
+  event TEXT NOT NULL,
+  kv TEXT NOT NULL,             -- JSON 文本
+  raw TEXT NOT NULL,            -- 原始 NDJSON 行
+  source TEXT NOT NULL,         -- 绝对路径
+  line_offset INTEGER NOT NULL, -- 行首字节偏移
+  line_no INTEGER NOT NULL,
+  ingested_ns INTEGER NOT NULL,
+  UNIQUE(source, line_offset)
+);
+CREATE INDEX events_ts ON events(ts_ns);
+CREATE INDEX events_level_ts ON events(level, ts_ns);
+CREATE INDEX events_event_ts ON events(event, ts_ns);
+CREATE INDEX events_trace ON events(trace);
+CREATE INDEX events_span ON events(span);
+
+CREATE TABLE ingest_state (
+  source TEXT PRIMARY KEY,
+  offset INTEGER NOT NULL,
+  size INTEGER NOT NULL,
+  line_no INTEGER NOT NULL,
+  updated_ns INTEGER NOT NULL
+);
+```
+
+`PRAGMA user_version = 1`；打开时若发现更高版本会拒绝运行，避免旧二进制写坏新库。
+WAL、`busy_timeout=5000`、`synchronous=NORMAL`、`foreign_keys=ON` 在 `Open`
+时设置，`SetMaxOpenConns(1)` 让 ingest 串行化。
+
+## 5. ingest 语义
+
+1. **只消费完整行**：读取到 EOF 但没有换行时，不推进持久化 offset，等下一轮。
+   live writer 写一半的行不会被解码。
+2. **偏移与数据同事务**：每批事件 `INSERT` 与 `ingest_state` 更新在同一个
+   SQLite 事务提交。崩溃最多丢弃当前批，不会出现“offset 前进但事件没落库”。
+3. **幂等**：`UNIQUE(source, line_offset)` + `INSERT OR IGNORE`；重复 sync 为
+   0 插入，`duplicates` 可观测。
+4. **轮转即新源**：分段文件名不同即不同 source，各自维护 offset；删除旧文件
+   不会影响其它源。
+5. **截断检测**：若当前文件大小小于已记录 offset，视为文件被替换/截断，删除该
+   source 的旧行并从 0 重放（`truncated=true`）。
+6. **坏行不阻塞**：非法 JSON 计入 `skipped`，超长行计入 `oversized`，两者都推进
+   offset，避免永久卡在同一行；`--skip-bad` 对桥不适用（桥始终跳过）。
+7. **原子可见性**：查询只看到已提交批次；WAL 允许查询进程在 ingest 时读取。
+
+## 6. 查询语义
+
+`Store.Query` 分两步：
+
+1. SQL 预过滤：`ts_ns` 范围、`level >= ?`、`trace/span/parent` 精确匹配，
+   `ORDER BY ts_ns, id`；
+2. 解码 `raw` 后调用 `tracekit.MatchEvent`，应用 event glob 与全部 `--kv`
+   操作符（`!=`、`~`、数值/时长比较、存在性）。
+
+因此与 NDJSON 查询的行为一致：时间边界含端点、`Limit` 在命中后停止、缺失字段
+的 `!=`/`!~` 语义相同。差异只有两点：
+
+- 输出顺序固定为 `ts_ns, id`（NDJSON 是文件内顺序，跨文件按文件名）；
+- 只包含成功解码并入库的行（坏行在 ingest 阶段已丢弃）。
+
+## 7. 运维
+
+- **备份**：`sqlite3 trace.db ".backup '/backup/trace.db'"` 或在只读时刻执行
+  `VACUUM INTO '/backup/trace-YYYYMMDD.db'`；不要在 ingest 时直接 `cp`（WAL）。
+- **保留策略**：按时间删除后 `VACUUM`，`ingest_state` 不动，因此历史文件不会
+  被重新灌回：
+
+  ```sql
+  DELETE FROM events WHERE ts_ns < (unixepoch('now') - 30*86400) * 1000000000;
+  VACUUM;
+  ```
+
+  只增不删时，磁盘约 **557 B/事件**（含 raw、kv 副本与 5 个索引）。
+- **清理已删除分段**：`info` 会保留历史 source 行；可手工清理：
+
+  ```sql
+  DELETE FROM ingest_state WHERE source NOT IN (SELECT DISTINCT source FROM events);
+  ```
+
+- **并发**：同一数据库只跑一个 `sync` 进程；多个 `query/stats` 可并行。
+  SQLite 不适合 NFS/网络盘，桥目录应放本地盘。
+- **权限**：数据库目录需对 bridge 用户可写；分段目录只需读。
+
+## 8. 性能
+
+20k 条（5.9 MiB）冷 ingest 约 0.56–0.57 s（≈35k events/s）；读回全部约 4.3 µs/条；
+带 `level>=warn` 索引预过滤时 2k 命中约 12 ms。完整表格、batch 调优与磁盘占用见
+[`docs/benchmarks.md`](benchmarks.md) §4。
+
+## 9. 测试
+
+| 测试 | 覆盖 |
+| --- | --- |
+| `TestSyncIdempotentAndIncremental` | 重复 sync、追加、关闭重开后的 offset |
+| `TestSyncWaitsForCompleteLine` | 半行等待换行后再入库 |
+| `TestSyncSkipsBadAndOversizedLines` | 坏 JSON、超长行、不重试 |
+| `TestSyncTruncationResetsSource` | 文件变短重放 |
+| `TestSyncDirAndSeekEnd` | 目录 glob、忽略非 ndjson、`--from end` |
+| `TestQueryFiltersMatchNDJSONSemantics` | level/event/glob/kv/since/limit/顺序/raw |
+| `TestStats` / `TestOpenCreatesParentDir` | 聚合与自动建目录 |
+| `TestBridgeSyncQueryStatsInfo` | CLI 全链路 |
+| `TestBridgeWatchFollowsAppends` | `--watch` 跟随追加并可取消 |
+| `TestBridgeRequiresFlags` | 缺参数/未知子命令报错 |
+
+## 10. 限制与后续
+
+- 不压缩 `raw`；如磁盘敏感，可只保留 `raw` 而不存 `kv` 文本（需要改 schema v2）。
+- `kv` 过滤在 Go 侧执行，未下推为 SQLite JSON1 表达式；索引只覆盖时间/级别/
+  事件名/span/trace。
+- 单写者模型，不支持多 bridge 进程写同一库；跨机汇总留给后续 exporter/远端库。
+- 不做去重合并：同一条事件若出现在两个分段（例如手工复制文件），会按 source
+  各存一份。
+- schema 升级目前只有 v1，未来变更需写迁移并提升 `user_version`。
