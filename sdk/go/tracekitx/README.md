@@ -1,7 +1,10 @@
 # tracekitx — Go embed SDK
 
 `medivhc/tracekit` 的 Go 接入层，沉淀 fwdstack / certwarden 的
-`internal/trace`、`internal/tracing` 模式：
+`internal/trace`、`internal/tracing` 模式。当前版本 **v0.2.0**。
+
+> API 稳定性契约：见 [`docs/sdk-api-v0.2.md`](../../../docs/sdk-api-v0.2.md)。
+> v0.2.x 只做加法，签名由 `stability_test.go` 编译期固定。
 
 - 环境变量配置 + 进程根 span；
 - nil-safe 的 `Emit`/`EmitError`/`Child`/`Start`/`End`；
@@ -40,6 +43,17 @@ rt.EmitContext(ctx, tracekitx.LevelInfo, "queue.enqueue",
     tracekitx.Dur("wait", time.Millisecond))
 _ = span
 ```
+
+## v0.2 语义
+
+- `Version` 与 `tracekit.Version` 一致（当前 `0.2.0`）；`New`/`Init`/
+  `InitFromEnv` 是稳定入口。
+- 任意 `*Runtime` 方法对 nil 指针安全；`InitFromEnv` 的 `off` 返回禁用 runtime。
+- `Start(nil, ...)`、`EmitContext(nil, ...)`、`EndContext(nil)`、`TraceID(nil)`
+  有定义且不 panic；`Start` 始终返回非 nil context。
+- `Close` 幂等；关闭后 emit 只计入 `Rejected`，`Flush` 返回 `ErrClosed`，
+  `Stats/Snapshot/Query/LastError` 仍可读。
+- `EmitError` 对 nil error 仍写事件但不追加 `error` 字段。
 
 ## 健壮性
 
@@ -85,8 +99,9 @@ srv := &http.Server{
 ## 与 tracekit 的关系
 
 `tracekitx` 只做配置、根 span、上下文与中间件封装；事件编码、ring、落盘和查询
-全部复用 `medivhc/tracekit`。热路径 `EmitRoot` 约 120–127ns、`EmitError` 约
-166–168ns，均 0 alloc（见 [`docs/benchmarks.md`](../../../docs/benchmarks.md)）。
+全部复用 `medivhc/tracekit`。v0.2.0 热路径 `EmitRoot` 约 110–123ns、
+`EmitError` 约 147–159ns，均 0 alloc（见
+[`docs/benchmarks.md`](../../../docs/benchmarks.md)）。
 
 ## 测试
 
@@ -96,5 +111,5 @@ go test -race ./sdk/go/tracekitx
 ```
 
 覆盖：事件落盘与查询、根/子 span 归属、错误字段、环境变量（含 off/非法值）、
-HTTP 中间件状态码与 `X-Trace-ID`、nil/禁用 runtime、UTF-8 截断、16 路并发写入、
-ring 满丢弃计数、Close 竞态与关闭后拒绝。
+HTTP 中间件状态码与 `X-Trace-ID`、nil/禁用 runtime、nil context、非法配置、
+UTF-8 截断、16 路并发写入、ring 满丢弃计数、Close 竞态与关闭后拒绝。

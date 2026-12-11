@@ -1,6 +1,6 @@
-# tracekit 设计（v0.1 / T-01）
+# tracekit 设计（v0.2 / T-01）
 
-> 状态：v0.1 实现完成；T-01 核心、P1/P2 查询已合入 main，T-03 SDK 见 `t03-sdk` 分支。
+> 状态：v0.2.0；T-01 核心、P1/P2 查询、T-03 SDK、T-04 健壮性、T-05 生态接入均已合入主线。
 > SDK 与基准见 `sdk/README.md`、`docs/benchmarks.md`。
 > 目标：舰队五个项目共用的高性能 trace/事件库；热路径零分配、非阻塞，内存 ring 常驻可查，NDJSON 分段落盘可回放。
 
@@ -273,7 +273,7 @@ tracekit tail --dir ./trace-data -f -n 0 --level warn
 
 ## 8. 性能
 
-测量环境：Linux，Intel i7-12700，Go 1.22.5 / Python 3.8.10，详见
+测量环境：Linux，Intel i7-12700，Go 1.23.1 / Python 3.8.10，详见
 [`docs/benchmarks.md`](benchmarks.md)。
 
 ```bash
@@ -283,13 +283,14 @@ go test -run '^$' -bench 'BenchmarkSDKEmit' -benchmem ./sdk/go/tracekitx
 
 | 基准 | 场景 | 结果 |
 |---|---|---|
-| `BenchmarkEmit` | 3 个 kv 字段，普通事件 | **104–112 ns/op，0 B/op，0 allocs/op** |
-| `BenchmarkEmitSpan` | 3 个 kv 字段，带 span | **106–115 ns/op，0 B/op，0 allocs/op** |
-| `BenchmarkSDKEmit` | `tracekitx` 包装层 | **113–119 ns/op，0 B/op，0 allocs/op** |
+| `BenchmarkEmit` | 3 个 kv 字段，普通事件 | **108.8–113.6 ns/op，0 B/op，0 allocs/op** |
+| `BenchmarkEmitSpan` | 3 个 kv 字段，带 span | **111.4–127.4 ns/op，0 B/op，0 allocs/op** |
+| `BenchmarkSDKEmit` | `tracekitx` 包装层 | **110.5–122.5 ns/op，0 B/op，0 allocs/op** |
 
 满足硬指标：`< 200ns`、`testing.AllocsPerRun == 0`。基准中 ring 会自然环绕，覆盖了稳态丢包路径。
-查询（20k 事件）约 4.2–5.3µs/条、36–45 MB/s，主要成本是 JSON 解码；Python SDK
-为便利优先，约 8µs/事件。完整数据与复现命令见 `docs/benchmarks.md`。
+查询（20k 事件）约 4.1–4.9µs/条、38–46 MB/s，全量 Query 约 10–12 QPS；
+主要成本是 JSON 解码。Python SDK 为便利优先，约 8µs/事件。完整数据与复现命令
+见 `docs/benchmarks.md`。
 
 ## 9. 测试矩阵
 

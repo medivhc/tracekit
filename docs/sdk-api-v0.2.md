@@ -1,0 +1,134 @@
+# tracekitx API 契约（v0.2）
+
+> 模块：`medivhc/tracekit` · 包：`medivhc/tracekit/sdk/go/tracekitx`
+> 适用：v0.2.x（当前 `Version = "0.2.0"`）
+> 关联：[Go SDK README](../sdk/go/tracekitx/README.md)、[接入指南 v2](integration-guide-v2.md)
+
+本文固定 Go embed SDK 的公开面与行为语义。v0.2.x 内的变更只做加法；破坏性
+变更必须进入下一个 minor，并至少保留一个 minor 的弃用期。
+
+## 1. 稳定公开面
+
+### 入口
+
+| 符号 | 签名 | 语义 |
+| --- | --- | --- |
+| `New` | `func(service, dir string) (*Runtime, error)` | 最小入口；`dir=""`/`"-"` 仅内存 |
+| `Init` | `func(Config) (*Runtime, error)` | 显式配置；负值返回错误 |
+| `InitFromEnv` | `func(prefix, service string) (*Runtime, error)` | `<PREFIX>_TRACE*` 配置；`off` 返回禁用 runtime |
+
+### 配置与值类型
+
+| 符号 | 说明 |
+| --- | --- |
+| `Config{Dir, Capacity, SegmentBytes, FlushInterval, MinLevel, Service}` | 零值可用（64k ring、仅内存） |
+| `Span` / `Level` / `Field` / `Stats` / `Event` | 复用 `tracekit` 的值类型别名 |
+| `QueryFilter` / `KVFilter` | 读侧过滤类型别名 |
+| `LevelTrace..LevelFatal` | 与核心级别一致 |
+| `Str/Int/Uint/Bool/Float/Dur` | 零分配字段构造器 |
+| `Clip` | 按 UTF-8 边界截断诊断字符串 |
+| `TraceID` | 从 context 取 `0x` trace id；无 span 返回 `""` |
+| `ErrClosed` | `Flush` 在关闭后返回的哨兵错误 |
+| `Version` | SDK/模块版本，当前 `0.2.0` |
+
+### Runtime 方法
+
+| 方法 | 稳定保证 |
+| --- | --- |
+| `Enabled()` | 初始化且未 Close/未禁用时为 true |
+| `Closed()` | Close 开始后为 true |
+| `Root()` / `Dir()` / `Service()` | 只读；nil runtime 返回零值 |
+| `Child(parent, name)` | 零 parent 落到进程根 span；禁用/关闭后返回零 span |
+| `Start(ctx, name)` | 总是返回非 nil context；禁用/关闭后 span 为零 |
+| `End(span)` / `EndContext(ctx)` | 零 span/无 span/nil ctx 都是 no-op |
+| `Emit/EmitRoot/EmitSpan/EmitContext` | 多 goroutine 安全；零 span 回落根 span；关闭后只计 `Rejected` |
+| `EmitError(ctx, event, err, kv...)` | 追加 `error`（截断 160B）；`err=nil` 不追加；不改调用方 kv |
+| `Middleware(next)` | `http.request.start/end/panic` + `X-Trace-ID`；nil handler → 404 |
+| `Flush()` | 无落盘时 no-op；关闭后返回 `ErrClosed` |
+| `Snapshot()` | 返回 ring 当前内容；关闭后仍可读 |
+| `Query(filter)` | 未给 Dir/Files 时默认本 runtime 的目录；关闭后仍可读 |
+| `Stats()` | 含 `Dropped/Rejected/WriteErrors/Closed`；关闭后仍可读 |
+| `LastError()` / `Dropped()` / `Rejected()` | 诊断与 metrics 快捷方式 |
+| `Close()` | 幂等；先写 `trace.stop`，再关闭核心 tracer |
+
+## 2. 行为契约
+
+### 2.1 nil 与禁用
+
+- `var rt *Runtime` 的所有方法安全：emit/span 是 no-op，`Close()` 返回 nil，
+  `Enabled()` 为 false。
+- `InitFromEnv` 读到 `<PREFIX>_TRACE=off` 时返回 `disabled` runtime：
+  `Enabled()=false`，不创建文件，不产生事件；其余方法同样安全。
+- `Start(nil, name)`、`EmitContext(nil, ...)`、`EndContext(nil)`、`TraceID(nil)`
+  均有定义，不 panic。
+
+### 2.2 并发与分配
+
+- 任意数量 goroutine 可同时调用 emit/span/统计方法；实现不持全局锁。
+- `EmitRoot`/`Emit`/`EmitSpan`/`EmitContext`、`EmitError`（<8 个调用方字段）
+  在热路径 0 alloc；`EmitError` 不向调用方切片 append。
+- ring 满时丢最旧并累计 `Stats.Dropped`；emit 不阻塞、不返回错误。
+- `Start`/`Child`/`End` 会分配 span/事件所需的最小内存；不承诺 0 alloc。
+
+### 2.3 关闭
+
+```text
+Close:
+  1. 写 trace.stop（一次）
+  2. 置关闭水位
+  3. 等待 in-flight emit
+  4. drain + flush + 关闭段
+```
+
+- `Close` 可重复调用，返回同一个错误；可与 emit 并发。
+- 关闭后 emit 不写 ring，只增加 `Stats.Rejected`。
+- `Flush` 在关闭后返回 `ErrClosed`；`Snapshot/Query/Stats/LastError` 仍可用。
+- `Stats.Closed` 在关闭后为 true。
+
+### 2.4 环境变量
+
+`InitFromEnv(prefix, service)` 读取：
+
+```text
+<PREFIX>_TRACE=off
+<PREFIX>_TRACE_DIR / <PREFIX>_TRACE_PATH
+<PREFIX>_TRACE_LEVEL
+<PREFIX>_TRACE_CAPACITY
+<PREFIX>_TRACE_SEGMENT_BYTES
+<PREFIX>_TRACE_FLUSH
+<PREFIX>_TRACE_SERVICE
+```
+
+- `service` 参数非空时优先于 `_TRACE_SERVICE`。
+- `DIR` 优先于 `PATH`；`PATH` 取父目录。
+- 非法数值/级别/时长返回错误，不静默降级。
+- 未配置 `DIR`/`PATH` 时默认 `./out`。
+
+### 2.5 事件兼容
+
+- SDK 不改变核心编码：NDJSON schema 仍为 `v:1`。
+- 新增事件名/字段属于加法；读取方必须忽略未知 kv 字段。
+- Go/Python SDK 写同一 schema，跨语言契约由 `TestPythonSDKInterop` 覆盖。
+
+## 3. 兼容策略
+
+| 变更 | 版本 |
+| --- | --- |
+| 新增方法/字段/常量、内部优化、错误文本修正 | patch/minor（0.2.x） |
+| 新增构造入口、可选配置 | minor（0.3.0） |
+| 修改签名/删除符号/改变默认语义 | 下一个 minor，先弃用 ≥1 个 minor |
+| NDJSON 字段/语义变更 | 必须提升事件 schema `v`，不能静默改 |
+
+弃用方式：在 Go doc 中标注 `Deprecated:`，保留至少一个 minor；测试继续覆盖
+旧入口，直到正式移除。
+
+## 4. 验证
+
+```bash
+go test ./sdk/go/tracekitx
+go test -race ./sdk/go/tracekitx
+go test -run 'TestVersionMatchesModule|TestInitRejectsNegativeConfig|TestContextContract' ./sdk/go/tracekitx -v
+```
+
+`stability_test.go` 用编译期函数类型断言固定上述签名；删除或改签名会直接
+编译失败。`docs/benchmarks.md` 记录该版本的 0-alloc 与 ns/op 基线。

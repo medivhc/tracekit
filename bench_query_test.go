@@ -48,6 +48,7 @@ func BenchmarkScan(b *testing.B) {
 			b.Fatalf("events = %d", n)
 		}
 	}
+	reportScanMetrics(b, benchEventCount)
 }
 
 func BenchmarkScanFiltered(b *testing.B) {
@@ -66,6 +67,7 @@ func BenchmarkScanFiltered(b *testing.B) {
 			b.Fatalf("matched = %d", n)
 		}
 	}
+	reportScanMetrics(b, benchEventCount)
 }
 
 func BenchmarkQuery(b *testing.B) {
@@ -83,4 +85,48 @@ func BenchmarkQuery(b *testing.B) {
 			b.Fatalf("events = %d", len(evs))
 		}
 	}
+	reportScanMetrics(b, benchEventCount)
+	reportQueryQPS(b)
+}
+
+// BenchmarkQueryLimit100 measures the common diagnostic query where the caller
+// only needs the first 100 matches. It still pays for decoding until the limit
+// is reached, but avoids retaining the full result set.
+func BenchmarkQueryLimit100(b *testing.B) {
+	dir, _ := benchSegment(b)
+	f := QueryFilter{Dir: dir, Limit: 100}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		evs, err := Query(f)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if len(evs) != 100 {
+			b.Fatalf("events = %d", len(evs))
+		}
+	}
+	reportQueryQPS(b)
+}
+
+// reportScanMetrics adds throughput alongside ns/op. Scan always inspects all
+// events, so events/s is the right denominator for both filtered and unfiltered
+// runs.
+func reportScanMetrics(b *testing.B, events int) {
+	secs := b.Elapsed().Seconds()
+	if secs <= 0 {
+		return
+	}
+	b.ReportMetric(float64(events*b.N)/secs, "events/s")
+}
+
+// reportQueryQPS adds whole-query throughput. Full scans also report events/s
+// via reportScanMetrics; limited queries intentionally skip it because they do
+// not inspect the whole segment.
+func reportQueryQPS(b *testing.B) {
+	secs := b.Elapsed().Seconds()
+	if secs <= 0 {
+		return
+	}
+	b.ReportMetric(float64(b.N)/secs, "queries/s")
 }
