@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -204,10 +205,57 @@ func TestQueryStdinCannotMixSources(t *testing.T) {
 	}
 }
 
+func TestQueryEmptyDirIsValid(t *testing.T) {
+	out, _, err := runQueryString(t, []string{"--dir", t.TempDir()}, "")
+	if err != nil {
+		t.Fatalf("empty dir: %v", err)
+	}
+	if out != "" {
+		t.Fatalf("empty dir output = %q", out)
+	}
+}
+
+func TestQueryLogfmtFormat(t *testing.T) {
+	dir := t.TempDir()
+	writeSeg(t, dir, "tracekit-1.ndjson",
+		withParent(1700000000123456789, "error", "queue.drop",
+			`"len":7,"queue":"inbound","note":"a b"`, 0xab, 0xcd, 0xef),
+		withParent(1700000001000000000, "info", "ping", ``, 1, 2, 0),
+	)
+
+	out, errOut, err := runQueryString(t, []string{"--dir", dir, "--format", "logfmt"}, "")
+	if err != nil {
+		t.Fatalf("runQuery: %v (%s)", err, errOut)
+	}
+	want := "ts=2023-11-14T22:13:20.123456789Z level=error event=queue.drop " +
+		"trace=0xab span=0xcd parent=0xef len=7 note=\"a b\" queue=inbound\n" +
+		"ts=2023-11-14T22:13:21Z level=info event=ping trace=0x1 span=0x2\n"
+	if out != want {
+		t.Fatalf("logfmt output:\n%q\nwant:\n%q", out, want)
+	}
+}
+
+func TestQueryLogfmtTypeAndKeyQuoting(t *testing.T) {
+	dir := t.TempDir()
+	writeSeg(t, dir, "tracekit-1.ndjson",
+		testLine(1700000000000000000, "warn", "quoted event",
+			`"a b":"x=y","ok":true,"n":null`, 1, 2))
+	out, _, err := runQueryString(t, []string{"--dir", dir, "--format", "logfmt"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "ts=2023-11-14T22:13:20Z level=warn event=\"quoted event\" " +
+		"trace=0x1 span=0x2 \"a b\"=\"x=y\" n=null ok=true\n"
+	if out != want {
+		t.Fatalf("logfmt quoting:\n%q\nwant:\n%q", out, want)
+	}
+}
+
 func TestQueryFormatValidation(t *testing.T) {
 	if _, _, err := runQueryString(t, []string{"--format", "yaml"}, ""); err == nil {
 		t.Fatal("--format yaml accepted, want error")
-	} else if !strings.Contains(err.Error(), "jsonl") || !strings.Contains(err.Error(), "text") {
+	} else if !strings.Contains(err.Error(), "jsonl") || !strings.Contains(err.Error(), "text") ||
+		!strings.Contains(err.Error(), "logfmt") {
 		t.Fatalf("format error = %v", err)
 	}
 }
@@ -222,15 +270,77 @@ func TestQueryStdinEmpty(t *testing.T) {
 	}
 }
 
-func TestQueryHelpIsNotAnError(t *testing.T) {
-	var out, errOut bytes.Buffer
-	if err := runQuery([]string{"--help"}, strings.NewReader(""), &out, &errOut); err != nil {
+func TestQueryHelpAndExamples(t *testing.T) {
+	out, errOut, err := runQueryString(t, []string{"--help"}, "")
+	if err != nil {
 		t.Fatalf("--help returned error: %v", err)
 	}
-	if !strings.Contains(errOut.String(), "-format") {
-		t.Fatalf("help output = %q, want flag list", errOut.String())
+	for _, want := range []string{"Usage:", "Filters", "Examples:", "--format", "logfmt", "--examples"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("help missing %q:\n%s", want, out)
+		}
 	}
-	if out.Len() != 0 {
-		t.Fatalf("help wrote events: %q", out.String())
+	if errOut != "" {
+		t.Fatalf("help wrote stderr: %q", errOut)
+	}
+
+	out, errOut, err = runQueryString(t, []string{"--examples"}, "")
+	if err != nil {
+		t.Fatalf("--examples returned error: %v", err)
+	}
+	for _, want := range []string{"tracekit query examples", "--format text", "--format logfmt", "stdin"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("examples missing %q:\n%s", want, out)
+		}
+	}
+	if errOut != "" {
+		t.Fatalf("examples wrote stderr: %q", errOut)
+	}
+}
+
+func TestQueryUnknownFlagSuggestion(t *testing.T) {
+	out, errOut, err := runQueryString(t, []string{"--formt", "text"}, "")
+	if err == nil {
+		t.Fatal("unknown flag accepted")
+	}
+	for _, want := range []string{"unknown flag --formt", "did you mean --format?", "tracekit query --help"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("error %q missing %q", err, want)
+		}
+	}
+	if out != "" || errOut != "" {
+		t.Fatalf("unknown flag wrote output: out=%q err=%q", out, errOut)
+	}
+}
+
+func TestQueryActionableErrors(t *testing.T) {
+	dir := t.TempDir()
+	seg := writeSeg(t, dir, "tracekit-1.ndjson", testLine(1, "info", "a", ``, 1, 1))
+	missing := filepath.Join(t.TempDir(), "missing.ndjson")
+	cases := []struct {
+		name string
+		args []string
+		want []string
+	}{
+		{"no source", nil, []string{"--dir", "--file"}},
+		{"missing dir", []string{"--dir", filepath.Join(t.TempDir(), "nope")}, []string{"--dir", "no such file"}},
+		{"dir is file", []string{"--dir", seg}, []string{"--dir", "not a directory"}},
+		{"missing file", []string{"--file", missing}, []string{"--file", "no such file"}},
+		{"bad glob", []string{"--dir", dir, "--event", "a["}, []string{"--event", "invalid glob"}},
+		{"bad level", []string{"--dir", dir, "--level", "nope"}, []string{"unknown level", "error", "fatal"}},
+		{"last and until", []string{"--dir", dir, "--last", "5m", "--until", "now"}, []string{"--last", "--until"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, err := runQueryString(t, tc.args, "")
+			if err == nil {
+				t.Fatalf("runQuery(%v) accepted, want error", tc.args)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(err.Error(), want) {
+					t.Fatalf("error %q missing %q", err, want)
+				}
+			}
+		})
 	}
 }

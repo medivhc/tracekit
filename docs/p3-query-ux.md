@@ -39,9 +39,9 @@ tracekit query --dir ./out --last 10m                 # == --since now-10m --unt
 ```
 
 支持 RFC3339(Nano)、日期、Unix 秒/纳秒、相对时长与 `now/today/yesterday`；
-`--last` 与 `--since` 互斥。负的相对时间会报错，不会静默跑到未来。
+`--last` 与 `--since/--until` 互斥。负的相对时间会报错，不会静默跑到未来。
 
-## 3. 输出：NDJSON（默认）与 text
+## 3. 输出：NDJSON（默认）、text 与 logfmt
 
 ### 3.1 `--format jsonl`（默认）
 
@@ -71,7 +71,17 @@ tracekit query --dir ./out --last 10m                 # == --since now-10m --unt
   Go 风格引号（`note="a b"`）。数字保留原始文本，bool 为 `true/false`。
 - 没有 kv 的事件只占一行，便于 `grep`/`wc -l`。
 
-text 只改变展示，不改变过滤与排序；需要继续处理时用默认 JSONL。
+### 3.3 `--format logfmt`
+
+```text
+ts=2026-12-12T02:00:00.123Z level=warn event=queue.drop trace=0xab span=0xcd len=7 queue=inbound
+```
+
+固定字段顺序为 `ts level event trace span [parent] [truncated]`，随后是排序后的
+kv；一行一个事件，适合 `grep`/`awk`/`cut`。字符串按需加引号，时间使用
+RFC3339Nano（UTC）。
+
+三种格式只改变展示，不改变过滤与排序；需要继续处理时用默认 JSONL。
 
 ## 4. stdin：把 query 放进管道
 
@@ -125,6 +135,7 @@ tracekit query: stdin:1: invalid character 'o' in literal null (expecting 'u')
 | `TestQueryTextFormatWrapsLongKV` | 100 列换行与缩进 |
 | `TestQueryTextFormatNoKV` | 无 kv 时单行 |
 | `TestQueryDefaultFormatIsJSONL` | 默认格式与 `json`/`ndjson` 别名 |
+| `TestQueryLogfmtFormat` | 单行字段顺序、parent、排序与引号 |
 | `TestQueryStdinFiltersAndLimit` | stdin + event/kv/level/limit、无尾换行、`--file -` |
 | `TestQueryStdinTimeWindow` | stdin 上 `--since/--until` |
 | `TestQueryStdinSkipBadAndPartialLine` | 坏行报错/跳过、text 输出 |
