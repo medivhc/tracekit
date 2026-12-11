@@ -5,7 +5,7 @@
 
 | SDK | 路径 | 适用 | 热路径 |
 | --- | --- | --- | --- |
-| Go | [`sdk/go/tracekitx`](go/tracekitx) | Go 服务/数据面 | 是（0 alloc，约 110ns/事件） |
+| Go | [`sdk/go/tracekitx`](go/tracekitx) | Go 服务/数据面 | 是（0 alloc，约 111–127ns/事件） |
 | Python | [`sdk/python`](python) | 控制面、脚本、批处理 | 否（约 8µs/事件） |
 
 ## 事件兼容性
@@ -40,6 +40,14 @@ Go `tracekitx.InitFromEnv(prefix, service)` 与 Python
 [`example/fleet-integration`](../example/fleet-integration) 复刻 fwdstack 数据面与
 certwarden 控制面的接入方式（采样的包事件、conntrack/NAT、ACME 签发/重载、
 HTTP 中间件），是复制到新项目的模板。
+
+最小 Go SDK 的三个递进示例：
+
+| 示例 | 演示 |
+| --- | --- |
+| [`example/sdk-minimal`](../example/sdk-minimal) | `New` + 生命周期/业务事件 |
+| [`example/sdk-http`](../example/sdk-http) | HTTP 中间件 + context span + 错误路径 |
+| [`example/sdk-workers`](../example/sdk-workers) | 并发写入 + ring 满 + 关闭后拒绝 |
 
 ## 基准
 

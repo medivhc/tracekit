@@ -43,6 +43,19 @@ tk.EmitSpan(span, tracekit.LevelInfo, "queue.enqueue",
 | Go | [`sdk/go/tracekitx`](sdk/go/tracekitx) | `tracekitx.InitFromEnv("MYAPP", "myapp")`，带根 span、上下文、HTTP 中间件 |
 | Python | [`sdk/python`](sdk/python) | `Tracer(Config.from_env("MYAPP"))`，同 schema、同目录、同一 CLI 查询 |
 
+最小 Go 接入（服务名 + 输出目录两参数）：
+
+```go
+rt, err := tracekitx.New("myapp", "./out")
+if err != nil { return err }
+defer rt.Close()
+
+rt.Info("queue.enqueue", tracekitx.Str("queue", "inbound"), tracekitx.Int("len", 42))
+rt.Warn("queue.retry", tracekitx.Int("attempt", 1))
+```
+
+需要环境变量或细调时用 `InitFromEnv` / `Init`：
+
 ```go
 rt, err := tracekitx.InitFromEnv("MYAPP", "myapp")
 if err != nil { log.Fatal(err) }
@@ -58,9 +71,18 @@ tracer.close()
 ```
 
 两个 SDK 写出完全相同的 NDJSON；跨语言契约由 `TestPythonSDKInterop` 验证。
-真实接入模板见 [`example/fleet-integration`](example/fleet-integration)
-（fwdstack 数据面 + certwarden 控制面），详见 [`sdk/README.md`](sdk/README.md)
-与 [`docs/t03-sdk.md`](docs/t03-sdk.md)。
+
+可直接运行的示例：
+
+| 示例 | 演示 |
+| --- | --- |
+| [`example/sdk-minimal`](example/sdk-minimal) | 最小生命周期与业务事件 |
+| [`example/sdk-http`](example/sdk-http) | HTTP 中间件 + context span + 错误路径 |
+| [`example/sdk-workers`](example/sdk-workers) | 多 goroutine 写入 + ring 满 + 关闭后拒绝 |
+| [`example/fleet-integration`](example/fleet-integration) | fwdstack 数据面 + certwarden 控制面真实模板 |
+
+SDK 设计见 [`sdk/README.md`](sdk/README.md)、[`docs/t03-sdk.md`](docs/t03-sdk.md)
+与 [`docs/t04-sdk-robust.md`](docs/t04-sdk-robust.md)。
 
 查询：
 
@@ -82,6 +104,26 @@ tracekit tail  --dir /var/log/tracekit -f -n 0 --level warn
 
 设计细节、事件 schema、ring 丢包口径见 [docs/DESIGN.md](docs/DESIGN.md)；
 emit/查询/Python SDK 的实测数据见 [docs/benchmarks.md](docs/benchmarks.md)。
+
+## 健壮性与关闭语义
+
+- **多写入端**：`Emit` 对任意数量 goroutine 并发安全；序号原子领取 + 槽锁，
+  不持有全局锁，不阻塞业务。
+- **ring 写满**：丢最旧、不阻塞，`Stats.Dropped` 精确计数；无消费者时
+  `Dropped == Emitted - Capacity`（单 writer、无槽竞争）。
+- **关闭竞态**：`Close` 设置关闭水位并等待 in-flight writer，之后到达的 emit
+  只增加 `Stats.Rejected`，不写 ring、不 panic；`Close` 幂等。
+- **错误返回**：`Flush` 在关闭后返回 `ErrClosed`；sink 写盘错误累计到
+  `Stats.WriteErrors`，可用 `LastError()` / `Flush()` 取出。
+- **关闭后只读**：`Stats` / `Snapshot` / `Query` / `LastError` 仍可调用，用于
+  进程退出前的最后诊断。
+
+```go
+st := rt.Stats()
+slog.Info("tracekit", "emitted", st.Emitted, "dropped", st.Dropped,
+    "rejected", st.Rejected, "ring", st.RingLen, "write_errors", st.WriteErrors)
+if err := rt.Close(); err != nil { slog.Error("tracekit close", "err", err) }
+```
 
 ## 接入约定（舰队统一）
 

@@ -1,6 +1,7 @@
 package tracekit
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -128,5 +129,54 @@ func TestNDJSONNoDropsWhenSinkKeepsUp(t *testing.T) {
 func TestQueryMissingFileFails(t *testing.T) {
 	if _, err := Query(QueryFilter{Files: []string{"/does/not/exist.ndjson"}}); err == nil {
 		t.Fatal("expected error for missing file")
+	}
+}
+
+func TestSinkWriteErrorSurfacesInStatsAndLastError(t *testing.T) {
+	dir := t.TempDir()
+	segDir := filepath.Join(dir, "segments")
+	tr := newTracer(t, Config{
+		Dir:           segDir,
+		Capacity:      256,
+		SegmentBytes:  1,
+		FlushInterval: time.Hour,
+	})
+
+	for i := 0; i < 10; i++ {
+		tr.Emit(LevelInfo, "before.error", Int("i", int64(i)))
+	}
+	if err := tr.Flush(); err != nil {
+		t.Fatalf("first Flush: %v", err)
+	}
+	if tr.LastError() != nil {
+		t.Fatalf("LastError after healthy flush = %v", tr.LastError())
+	}
+
+	// Removing the segment directory makes rotation/open fail on the next
+	// flush. The hot path must keep accepting events and report the error via
+	// counters instead of blocking or panicking.
+	if err := os.RemoveAll(segDir); err != nil {
+		t.Fatalf("RemoveAll: %v", err)
+	}
+	for i := 0; i < 10; i++ {
+		tr.Emit(LevelInfo, "after.error", Int("i", int64(i)))
+	}
+	if err := tr.Flush(); err != nil {
+		// Flush returns the sticky lastErr; either the stale or the new error
+		// is acceptable as long as it is non-nil.
+		t.Logf("Flush after removing dir: %v", err)
+	}
+	st := tr.Stats()
+	if st.WriteErrors == 0 {
+		t.Fatal("WriteErrors = 0, want > 0")
+	}
+	if st.Written != 10 {
+		t.Fatalf("Written = %d, want 10", st.Written)
+	}
+	if err := tr.LastError(); err == nil {
+		t.Fatal("LastError = nil, want sink error")
+	}
+	if err := tr.Close(); err == nil {
+		t.Fatal("Close = nil, want sticky sink error")
 	}
 }
