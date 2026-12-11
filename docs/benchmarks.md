@@ -96,7 +96,40 @@ done
 - 有界 ring + 后台 writer 保证 emit 不等待磁盘；ring 满丢最旧并计入 `stats().dropped`。
 - 写出的 NDJSON 与 Go 完全兼容，已由 `TestPythonSDKInterop` 跨语言验证。
 
-## 4. 复现与注意事项
+## 4. SQLite 历史桥（P5）
+
+数据：20,000 条事件（约 5.9 MiB，10% warn），batch=512，文件型数据库（非 tmpfs）。
+`BenchmarkSync` 每次迭代新建数据库并冷启动 ingest；查询基准复用已 ingest 的库。
+
+```bash
+go test -run '^$' -bench 'Benchmark(Sync|BridgeQuery)' -benchmem -benchtime=5x -count=3 ./bridge/
+```
+
+| 基准 | 场景 | 结果 |
+| --- | --- | --- |
+| `BenchmarkSync` | 20k 条冷 ingest | **0.56–0.57 s**（≈35k events/s，6.1 MB/s；偶发 1.8 s 为 WAL checkpoint/磁盘抖动） |
+| `BenchmarkBridgeQueryAll` | 读回全部 20k 条 | **82–89 ms**（≈4.3 µs/条，51.7 MB/op） |
+| `BenchmarkBridgeQueryFiltered` | `level>=warn` + `event=bench.*`（2k 命中） | **12.0–12.4 ms**（≈0.6 µs/条） |
+
+CLI 端到端（100k 条 / 19.4 MiB，warm page cache）：
+
+| `--batch` | 耗时 | 吞吐 |
+| --- | --- | --- |
+| 512（默认） | ~3.4 s | ~30k events/s |
+| 4096 | ~3.0 s | ~34k events/s |
+
+结论：
+
+- ingest 成本主要在 JSON 解码、`kv` 重编码和每批一次的事务提交；批量越大提交次数
+  越少，但内存与 watch 延迟上升，默认 512 是折中。
+- 查询比 NDJSON `Scan` 略快（4.3 vs 4.2–5.3 µs/条，同一量级），但**索引预过滤**
+  让 `level`/`event`/`trace` 条件只解码命中行（2k 条 12 ms，约 10 倍加速）。
+- 磁盘占用约 **557 B/事件**（100k 条 → 55.7 MB），含 `raw` 原文、`kv` 文本副本与
+  5 个索引；需要长期保留时应按时间 `DELETE` + `VACUUM` 或只归档关键级别。
+- 桥是离线/历史路径，不参与 emit 热路径；`--watch` 的 poll 间隔（默认 250ms）
+  决定入库延迟。
+
+## 5. 复现与注意事项
 
 - 结果对 CPU 频率、后台负载、文件系统敏感；建议在同机、空载下对比。
 - Go 基准的 `allocs/op` 是硬指标；吞吐数字仅作趋势参考。
@@ -112,7 +145,7 @@ go test -run '^$' -bench . -benchmem -count=10 . > new.txt
 benchstat old.txt new.txt
 ```
 
-## 5. 历史对比
+## 6. 历史对比
 
 | 版本 | Emit | EmitSpan | 说明 |
 | --- | --- | --- | --- |

@@ -45,7 +45,7 @@ func addFilterFlags(fs *flag.FlagSet, o *filterOptions) {
 	fs.BoolVar(&o.skipBad, "skip-bad", false, "skip malformed lines instead of failing")
 }
 
-func (o *filterOptions) queryFilter() (tracekit.QueryFilter, error) {
+func (o *filterOptions) filter() (tracekit.QueryFilter, error) {
 	f := tracekit.QueryFilter{
 		Dir:     o.dir,
 		Files:   o.files,
@@ -96,6 +96,15 @@ func (o *filterOptions) queryFilter() (tracekit.QueryFilter, error) {
 			return f, fmt.Errorf("--kv %q: %w", kv, err)
 		}
 		f.KV = append(f.KV, kf)
+	}
+	return f, nil
+}
+
+// queryFilter builds a filter for the NDJSON commands and requires a source.
+func (o *filterOptions) queryFilter() (tracekit.QueryFilter, error) {
+	f, err := o.filter()
+	if err != nil {
+		return f, err
 	}
 	if f.Dir == "" && len(f.Files) == 0 {
 		return f, errors.New("provide --dir or at least one --file")

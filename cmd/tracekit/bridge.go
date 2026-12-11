@@ -1,0 +1,360 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"sort"
+	"syscall"
+	"time"
+
+	"medivhc/tracekit/bridge"
+)
+
+func runBridge(args []string, stdout, stderr io.Writer) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return runBridgeContext(ctx, args, stdout, stderr)
+}
+
+func runBridgeContext(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	if len(args) == 0 {
+		return errors.New(`bridge: missing subcommand (sync|query|stats|info)
+
+Usage:
+  tracekit bridge sync  --db FILE --dir DIR [--file SEG] [--from start|end] [--watch]
+  tracekit bridge query --db FILE [filter flags] [--limit N] [--raw]
+  tracekit bridge stats --db FILE [--by level|event] [--top N] [--json]
+  tracekit bridge info  --db FILE [--json]`)
+	}
+	sub, rest := args[0], args[1:]
+	switch sub {
+	case "sync":
+		return runBridgeSync(ctx, rest, stdout, stderr)
+	case "query":
+		return runBridgeQuery(rest, stdout, stderr)
+	case "stats":
+		return runBridgeStats(rest, stdout, stderr)
+	case "info":
+		return runBridgeInfo(rest, stdout, stderr)
+	case "-h", "--help", "help":
+		_, err := fmt.Fprint(stdout, `tracekit bridge - NDJSON to SQLite ingest and history query
+
+  tracekit bridge sync  --db FILE --dir DIR [--file SEG] [--from start|end] [--watch]
+  tracekit bridge query --db FILE [filter flags] [--limit N] [--raw]
+  tracekit bridge stats --db FILE [--by level|event] [--top N] [--json]
+  tracekit bridge info  --db FILE [--json]
+
+sync reads complete lines only and persists per-file offsets in the same
+transaction as the inserted events, so re-running it is idempotent. Rotated
+segments are tracked separately; a shrunk file is re-ingested from zero.
+`)
+		return err
+	default:
+		return fmt.Errorf("bridge: unknown subcommand %q", sub)
+	}
+}
+
+type syncOptions struct {
+	db       string
+	dir      string
+	files    stringList
+	from     string
+	batch    int
+	watch    bool
+	interval time.Duration
+	json     bool
+	quiet    bool
+}
+
+func (o syncOptions) syncOpts() bridge.SyncOptions {
+	return bridge.SyncOptions{BatchSize: o.batch, SeekEnd: o.from == "end"}
+}
+
+func runBridgeSync(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("bridge sync", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	var o syncOptions
+	fs.StringVar(&o.db, "db", "", "SQLite database path (required)")
+	fs.StringVar(&o.dir, "dir", "", "directory of *.ndjson segments")
+	fs.Var(&o.files, "file", "segment file or directory (repeatable/comma-separated)")
+	fs.StringVar(&o.from, "from", "start", "start position for new sources: start|end")
+	fs.IntVar(&o.batch, "batch", 512, "events per transaction")
+	fs.BoolVar(&o.watch, "watch", false, "keep syncing as segments grow/rotate")
+	fs.DurationVar(&o.interval, "interval", 250*time.Millisecond, "watch poll interval")
+	fs.BoolVar(&o.json, "json", false, "one JSON object per synced file")
+	fs.BoolVar(&o.quiet, "quiet", false, "only report files that changed")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	o.files = append(o.files, fs.Args()...)
+	if o.db == "" {
+		return errors.New("bridge sync: --db is required")
+	}
+	if o.dir == "" && len(o.files) == 0 {
+		return errors.New("bridge sync: --dir or --file is required")
+	}
+	if o.from != "start" && o.from != "end" {
+		return fmt.Errorf("bridge sync: --from must be start or end, got %q", o.from)
+	}
+	if o.interval <= 0 {
+		return errors.New("bridge sync: --interval must be positive")
+	}
+
+	store, err := bridge.Open(o.db)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+
+	emit := func(results []bridge.SyncResult, first bool) error {
+		for _, res := range results {
+			changed := res.Inserted > 0 || res.Skipped > 0 || res.Oversized > 0 || res.Truncated
+			if o.quiet && !changed && !first {
+				continue
+			}
+			if o.json {
+				if err := json.NewEncoder(stdout).Encode(res); err != nil {
+					return err
+				}
+				continue
+			}
+			if _, err := fmt.Fprintf(stdout,
+				"%s inserted=%d duplicates=%d skipped=%d oversized=%d offset=%d new_bytes=%d truncated=%t\n",
+				res.Source, res.Inserted, res.Duplicates, res.Skipped, res.Oversized,
+				res.Offset, res.Bytes, res.Truncated); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	first := true
+	for {
+		results, err := syncOnce(store, o)
+		if err != nil {
+			return err
+		}
+		if err := emit(results, first); err != nil {
+			return err
+		}
+		first = false
+		if !o.watch {
+			return nil
+		}
+		timer := time.NewTimer(o.interval)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil
+		case <-timer.C:
+		}
+	}
+}
+
+func syncOnce(store *bridge.Store, o syncOptions) ([]bridge.SyncResult, error) {
+	opts := o.syncOpts()
+	var results []bridge.SyncResult
+	if o.dir != "" {
+		if info, err := os.Stat(o.dir); err != nil || !info.IsDir() {
+			return results, fmt.Errorf("bridge sync: --dir %s is not a directory", o.dir)
+		}
+		res, err := store.SyncDir(o.dir, opts)
+		results = append(results, res...)
+		if err != nil {
+			return results, err
+		}
+	}
+	for _, path := range o.files {
+		info, err := os.Stat(path)
+		if err != nil {
+			return results, fmt.Errorf("bridge sync: %w", err)
+		}
+		if info.IsDir() {
+			res, err := store.SyncDir(path, opts)
+			results = append(results, res...)
+			if err != nil {
+				return results, err
+			}
+			continue
+		}
+		res, err := store.Sync(path, opts)
+		results = append(results, res)
+		if err != nil {
+			return results, err
+		}
+	}
+	sort.Slice(results, func(i, j int) bool { return results[i].Source < results[j].Source })
+	return results, nil
+}
+
+func runBridgeQuery(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("bridge query", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	db := fs.String("db", "", "SQLite database path (required)")
+	var o filterOptions
+	addFilterFlags(fs, &o)
+	limit := fs.Int("limit", 0, "maximum matches")
+	raw := fs.Bool("raw", false, "print the original NDJSON line instead of re-encoded events")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *db == "" {
+		return errors.New("bridge query: --db is required")
+	}
+	f, err := o.filter()
+	if err != nil {
+		return err
+	}
+	f.Limit = *limit
+
+	store, err := bridge.Open(*db)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+
+	w := bufio.NewWriterSize(stdout, 64<<10)
+	defer w.Flush()
+	var enc *json.Encoder
+	if !*raw {
+		enc = json.NewEncoder(w)
+	}
+	_, err = store.Query(f, func(row bridge.Row) error {
+		if *raw {
+			if _, err := w.WriteString(row.Raw); err != nil {
+				return err
+			}
+			return w.WriteByte('\n')
+		}
+		return enc.Encode(&row.Event)
+	})
+	if err != nil {
+		return err
+	}
+	return w.Flush()
+}
+
+func runBridgeStats(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("bridge stats", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	db := fs.String("db", "", "SQLite database path (required)")
+	by := fs.String("by", "event", "group by level|event|none")
+	top := fs.Int("top", 10, "limit event/level rows (0 = all)")
+	asJSON := fs.Bool("json", false, "emit one JSON object")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *db == "" {
+		return errors.New("bridge stats: --db is required")
+	}
+	if *top < 0 {
+		return errors.New("bridge stats: --top must be >= 0")
+	}
+	switch *by {
+	case "level", "event", "none":
+	default:
+		return fmt.Errorf("bridge stats: unknown --by %q (level|event|none)", *by)
+	}
+
+	store, err := bridge.Open(*db)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	st, err := store.Stats()
+	if err != nil {
+		return err
+	}
+
+	if *asJSON {
+		payload := struct {
+			bridge.Stats
+			By string `json:"by"`
+		}{Stats: st, By: *by}
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(payload)
+	}
+
+	fmt.Fprintf(stdout, "db\t%s\n", st.Path)
+	fmt.Fprintf(stdout, "sources\t%d\n", st.Sources)
+	fmt.Fprintf(stdout, "events\t%d\n", st.Events)
+	fmt.Fprintf(stdout, "bytes\t%d\n", st.Bytes)
+	fmt.Fprintf(stdout, "range\t%s .. %s\n", nsTime(st.FromNS), nsTime(st.ToNS))
+	if *by == "level" {
+		printCounts(stdout, "level", st.Levels, *top)
+	}
+	if *by == "event" {
+		printCounts(stdout, "event", st.EventsByName, *top)
+	}
+	return nil
+}
+
+func printCounts(w io.Writer, label string, counts map[string]int64, top int) {
+	keys := make([]string, 0, len(counts))
+	for k := range counts {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if counts[keys[i]] != counts[keys[j]] {
+			return counts[keys[i]] > counts[keys[j]]
+		}
+		return keys[i] < keys[j]
+	})
+	if top > 0 && len(keys) > top {
+		keys = keys[:top]
+	}
+	for _, k := range keys {
+		fmt.Fprintf(w, "%s\t%s=%d\n", label, k, counts[k])
+	}
+}
+
+func runBridgeInfo(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("bridge info", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	db := fs.String("db", "", "SQLite database path (required)")
+	asJSON := fs.Bool("json", false, "emit a JSON array")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *db == "" {
+		return errors.New("bridge info: --db is required")
+	}
+	store, err := bridge.Open(*db)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	sources, err := store.Sources()
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		return json.NewEncoder(stdout).Encode(sources)
+	}
+	if len(sources) == 0 {
+		fmt.Fprintln(stdout, "no ingested sources")
+		return nil
+	}
+	for _, s := range sources {
+		fmt.Fprintf(stdout, "%s offset=%d size=%d lines=%d updated=%s\n",
+			s.Source, s.Offset, s.Size, s.LineNo, nsTime(s.UpdatedNS))
+	}
+	return nil
+}
+
+// nsTime renders a unix-nano timestamp, printing "-" for the zero value so
+// empty databases stay readable.
+func nsTime(ns int64) string {
+	if ns == 0 {
+		return "-"
+	}
+	return time.Unix(0, ns).UTC().Format(time.RFC3339Nano)
+}

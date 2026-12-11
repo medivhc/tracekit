@@ -9,7 +9,7 @@
 3. **两级缓存**：热路径内存 ring（默认 64k 事件）常驻可查；落盘 NDJSON 分段文件可回放
 4. **事件模型**：`{ts, level, span, event, kv}`；span 支持嵌套（跨包父子 span id），kv 紧凑编码
 5. **查询**：`tracekit query --file --span --event --kv k=v --since --until`；导出 JSONL
-6. **零依赖**：仅 stdlib；接入方一行 `tracekit.Init` + `tk.Emit(...)`
+6. **核心零依赖**：库与 SDK 仅 stdlib；可选 SQLite 历史桥使用纯 Go 驱动（无 cgo），见 [docs/p5-bridge.md](docs/p5-bridge.md)
 
 ## 快速开始
 
@@ -102,8 +102,32 @@ tracekit tail  --dir /var/log/tracekit -f -n 0 --level warn
 [docs/p2-query-hardening.md](docs/p2-query-hardening.md)，可运行示例见
 [example/demo](example/demo)。
 
+## 历史查询：NDJSON → SQLite 桥
+
+`tail -f` 适合实时观察；需要**跨天/跨机器保留并按索引查询历史**时，用 bridge
+把 NDJSON 增量落入 SQLite（重启安全、幂等、WAL 并发读）：
+
+```bash
+# 持续跟随目录（可作为 sidecar / systemd 服务）
+tracekit bridge sync --db /var/lib/tracekit/trace.db --dir /var/log/tracekit --watch
+
+# 一次性补齐 + 查询/统计（过滤语法与 NDJSON 查询一致）
+tracekit bridge sync --db /var/lib/tracekit/trace.db --dir /var/log/tracekit
+tracekit bridge query --db /var/lib/tracekit/trace.db --last 2h --event 'fwd.*' --kv 'len>=64'
+tracekit bridge stats --db /var/lib/tracekit/trace.db --by event --top 10
+tracekit bridge info  --db /var/lib/tracekit/trace.db
+
+# 只看新写入（首次运行从文件末尾开始）
+tracekit bridge sync --db /var/lib/tracekit/trace.db --dir /var/log/tracekit --from end --watch
+```
+
+- 每个源文件记录字节偏移，偏移与事件在**同一个事务**提交；重复运行不会重复插入。
+- 只消费以换行结尾的完整行；轮转出来的新分段是独立源；文件变短视为截断并重放。
+- `query` 复用 NDJSON 路径的 `MatchEvent`，时间/级别/span/event/glob/kv 语义完全一致。
+- 详细设计、schema 与限制见 [docs/p5-bridge.md](docs/p5-bridge.md)。
+
 设计细节、事件 schema、ring 丢包口径见 [docs/DESIGN.md](docs/DESIGN.md)；
-emit/查询/Python SDK 的实测数据见 [docs/benchmarks.md](docs/benchmarks.md)。
+emit/查询/Python SDK/SQLite 桥的实测数据见 [docs/benchmarks.md](docs/benchmarks.md)。
 
 ## 健壮性与关闭语义
 
