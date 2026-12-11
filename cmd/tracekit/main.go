@@ -5,6 +5,7 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -21,7 +22,7 @@ func main() {
 	}
 	switch os.Args[1] {
 	case "query":
-		if err := runQuery(os.Args[2:], os.Stdout, os.Stderr); err != nil {
+		if err := runQuery(os.Args[2:], os.Stdin, os.Stdout, os.Stderr); err != nil {
 			fmt.Fprintln(os.Stderr, "tracekit query:", err)
 			os.Exit(1)
 		}
@@ -61,6 +62,8 @@ Usage:
 Selection flags (query/stats/tail):
   --dir DIR          read all *.ndjson segments in DIR (name order)
   --file FILE        segment file or directory, repeatable/comma-separated
+                     ("-" reads NDJSON from stdin; query only, must be the
+                     only source)
   --trace ID         match trace id (decimal or 0x hex)
   --span ID          match span id
   --parent ID        match parent span id
@@ -75,7 +78,10 @@ Selection flags (query/stats/tail):
 
 Query flags:
   --limit N          stop after N matches
-  Output is always JSONL (one event per line).
+  --format FORMAT    jsonl (default; one event per line, pipe-friendly)
+                     or text (human-readable header + indented kv)
+  Positional files are treated like --file; "-" reads stdin.
+  Default output is NDJSON, so query is a filter in a pipeline.
 
 Stats flags:
   --by GROUP         group by level|event|span|trace|none
@@ -115,36 +121,74 @@ func (s *stringList) Set(v string) error {
 	return nil
 }
 
-func runQuery(args []string, stdout, stderr io.Writer) error {
+func runQuery(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("query", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	var o filterOptions
 	addSourceFlags(fs, &o)
 	addFilterFlags(fs, &o)
 	limit := fs.Int("limit", 0, "maximum matches")
-	if err := fs.Parse(args); err != nil {
+	format := fs.String("format", "jsonl", "output format: jsonl|text")
+	// Go's flag package stops at the first positional argument, so a bare "-"
+	// written before the filters would otherwise swallow them. Pull it out
+	// first, unless it is the value of a flag such as --file.
+	args, stdinArg := extractStdinArg(args)
+	if stop, err := parseSubcommand(fs, args); err != nil {
 		return err
+	} else if stop {
+		return nil
+	}
+	if stdinArg {
+		o.files = append(o.files, "-")
 	}
 	o.files = append(o.files, fs.Args()...)
+	switch *format {
+	case "jsonl", "ndjson", "json":
+		*format = "jsonl"
+	case "text":
+	default:
+		return fmt.Errorf(`--format: unknown %q (want "jsonl" or "text")`, *format)
+	}
 
+	useStdin, err := o.claimStdin()
+	if err != nil {
+		return err
+	}
 	f, err := o.queryFilter()
 	if err != nil {
 		return err
 	}
 	f.Limit = *limit
+	if useStdin {
+		f.Files, f.Dir = nil, ""
+	}
 
-	events, err := tracekit.Query(f)
-	if err != nil {
+	w := bufio.NewWriterSize(stdout, 64<<10)
+	var enc *json.Encoder
+	if *format == "jsonl" {
+		enc = json.NewEncoder(w)
+	}
+	if err := eachEvent(f, stdin, useStdin, func(ev tracekit.Event) error {
+		if enc != nil {
+			return enc.Encode(&ev)
+		}
+		return writeEventText(w, &ev)
+	}); err != nil {
 		return err
 	}
-	w := bufio.NewWriterSize(stdout, 64<<10)
-	enc := json.NewEncoder(w)
-	for i := range events {
-		if err := enc.Encode(&events[i]); err != nil {
-			return err
-		}
-	}
 	return w.Flush()
+}
+
+// parseSubcommand parses flags and turns -h/--help into a clean exit instead
+// of the "flag: help requested" error flag.Parse would otherwise return.
+func parseSubcommand(fs *flag.FlagSet, args []string) (stop bool, err error) {
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return true, nil
+		}
+		return false, err
+	}
+	return false, nil
 }
 
 func optionalID(s string) (*uint64, error) {

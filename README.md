@@ -92,24 +92,57 @@ SDK 设计见 [`sdk/README.md`](sdk/README.md)、[`docs/t03-sdk.md`](docs/t03-sd
 
 ```bash
 go build -o tracekit ./cmd/tracekit
+
+# 机器/管道：默认输出 NDJSON（一行一事件）
 tracekit query --dir /var/log/tracekit --event 'queue.*' --level warn
 tracekit query --dir /var/log/tracekit --span 0x9f2c01ac --kv queue=inbound
 tracekit query --dir /var/log/tracekit --last 10m --kv 'status>=500'
+
+# 人类可读：固定宽度表头 + 缩进排序的 kv
+tracekit query --dir /var/log/tracekit --last 10m --format text
+
 tracekit stats --dir /var/log/tracekit --by event --top 10
 tracekit tail  --dir /var/log/tracekit -f -n 0 --level warn
 tracekit tail  --dir /var/log/tracekit --project fwdstack --level warn --json
 tracekit version
 ```
 
+`query` 的过滤语法（多个条件为 AND）：
+
+| 写法 | 含义 |
+| --- | --- |
+| `--event 'queue.*'` | 事件名/glob |
+| `--kv k=v` / `k!=v` | 精确/不等（缺失字段满足 `!=`） |
+| `--kv k~substr` / `k!~substr` | 子串包含/不包含 |
+| `--kv k>=n` / `k<n` | 数值或时长比较（`dur>=5ms`） |
+| `--kv k` / `!k` | 字段存在/不存在 |
+| `--since/--until` | RFC3339、日期、Unix、相对时间（`10m`、`1h30m`） |
+| `--last 10m` | 等价 `--since now-10m --until now` |
+
+`--format jsonl`（默认）保持管道友好：stdin 读入、stdout 输出都是 NDJSON，
+可直接接 `jq`、`grep` 或再次喂给 `query`；`--format text` 只改变展示，不改变
+筛选语义。
+
+```bash
+# tail -f 持续过滤（- 表示 stdin；也可写 --file -）
+tail -f /var/log/tracekit/*.ndjson \
+  | tracekit query - --event 'fwd.*' --kv 'len>=64' \
+  | jq -c '{event, kv}'
+
+# 解压历史日志后过滤成人类可读视图（管道最后一行可以没有换行）
+zcat old.ndjson.gz | tracekit query - --since 2026-12-01 --format text
+```
+
+`-` 必须作为唯一输入源（不能和 `--dir`/其它文件混用），以保证输出顺序确定。
+
 推荐的落盘布局是 `<trace-root>/<project>/*.ndjson`（例如
 `/var/log/tracekit/fwdstack/`），这样 `tail --project` 可以直接按项目排障。
 
-`query` 支持时间范围（`--since/--until/--last`）、字段操作符
-（`--kv k=v / k!=v / k~substr / k>=n`）；`stats` 汇总级别/事件名/时间范围，
-`tail` 跟随分段轮转；`--project` 按项目目录过滤，`--json` 输出带
-`"project"` 归属的规范化 JSON。完整参数见
-[docs/p1-query-extras.md](docs/p1-query-extras.md) 与
-[docs/p2-query-hardening.md](docs/p2-query-hardening.md)，可运行示例见
+`stats` 汇总级别/事件名/时间范围，`tail` 跟随分段轮转；`--project` 按项目目录
+过滤，`--json` 输出带 `"project"` 归属的规范化 JSON。完整参数见
+[docs/p1-query-extras.md](docs/p1-query-extras.md)、
+[docs/p2-query-hardening.md](docs/p2-query-hardening.md) 与
+[docs/p3-query-ux.md](docs/p3-query-ux.md)，可运行示例见
 [example/demo](example/demo)。
 
 设计细节、事件 schema、ring 丢包口径见 [docs/DESIGN.md](docs/DESIGN.md)；

@@ -42,8 +42,10 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 	var projects stringList
 	fs.Var(&projects, "project", "project subdirectory under --dir (repeatable/comma-separated)")
 	asJSON := fs.Bool("json", false, "emit normalized JSON with project attribution")
-	if err := fs.Parse(args); err != nil {
+	if stop, err := parseSubcommand(fs, args); err != nil {
 		return err
+	} else if stop {
+		return nil
 	}
 	o.files = append(o.files, fs.Args()...)
 
