@@ -11,6 +11,39 @@
 5. **查询**：`tracekit query --file --span --event --kv k=v --since --until`；导出 JSONL
 6. **零依赖**：仅 stdlib；接入方一行 `tracekit.Init` + `tk.Emit(...)`
 
+## 快速开始
+
+```go
+tk, err := tracekit.Init(tracekit.Config{
+    Capacity: 65536,
+    Dir:      "/var/log/tracekit", // 空 = 仅内存
+    MinLevel: tracekit.LevelInfo,
+})
+if err != nil { panic(err) }
+defer tk.Close()
+
+ctx := context.Background()
+ctx, span := tk.StartSpanContext(ctx, "queue.enqueue")
+defer tk.EndSpanContext(ctx)
+
+tk.EmitSpan(span, tracekit.LevelInfo, "queue.enqueue",
+    tracekit.Str("queue", "inbound"),
+    tracekit.Int("len", 42),
+)
+```
+
+包级默认实例：`tracekit.Init(...)` 后可直接 `tracekit.Emit(...)` / `tracekit.StartSpanContext(...)`。
+
+查询：
+
+```bash
+go build -o tracekit ./cmd/tracekit
+tracekit query --dir /var/log/tracekit --event 'queue.*' --level warn
+tracekit query --dir /var/log/tracekit --span 0x9f2c01ac --kv queue=inbound
+```
+
+设计细节、事件 schema、ring 丢包口径与性能数据见 [docs/DESIGN.md](docs/DESIGN.md)。
+
 ## 接入约定（舰队统一）
 
 - 每个项目 `internal/` 直接 `go get medivhc/tracekit`
