@@ -40,7 +40,13 @@ tk.EmitSpan(span, tracekit.LevelInfo, "queue.enqueue",
 go build -o tracekit ./cmd/tracekit
 tracekit query --dir /var/log/tracekit --event 'queue.*' --level warn
 tracekit query --dir /var/log/tracekit --span 0x9f2c01ac --kv queue=inbound
+tracekit stats --dir /var/log/tracekit --by event --top 10
+tracekit tail  --dir /var/log/tracekit -n 0 --level warn
 ```
+
+`stats` 汇总级别/事件名/时间范围，`tail` 跟随分段轮转；完整参数见
+[docs/p1-query-extras.md](docs/p1-query-extras.md)，可运行示例见
+[example/demo](example/demo)。
 
 设计细节、事件 schema、ring 丢包口径与性能数据见 [docs/DESIGN.md](docs/DESIGN.md)。
 

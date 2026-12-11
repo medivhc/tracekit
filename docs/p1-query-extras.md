@@ -3,6 +3,10 @@
 > 分支：`p1-query-extras`　依赖：`t01-core`（核心库 + `query` 子命令）
 > 范围：`tracekit stats`、`tracekit tail`、`example/` 演示服务。不改事件 schema，不引入第三方依赖。
 
+实现落点：`scan.go`（流式 `Scan`/`DecodeLine`/`MatchEvent`/`Files`）、
+`cmd/tracekit/{filters,stats,tail}.go` 与 `cmd/tracekit/cli_test.go`、
+`example/demo/`。
+
 ## 1. 目标
 
 `query` 负责“按条件取出历史事件”，P1 补齐日常排障最常用的两个动作：
@@ -35,7 +39,7 @@
 
 - `--dir` 与 `--file` 至少给一个；两者可同时给，去重后按文件名字典序读取。
 - `--since > --until` 直接报错退出（exit 1），空过滤表示全量。
-- 单个分段坏行：`query` 当前行为是报错并中止；`stats`/`tail` 保持一致，错误带 `文件:行号`，不静默吞掉。
+- 单个分段坏行：`query`/`stats` 报错并中止，错误带 `文件:行号`；`tail` 是长驻排障工具，坏行写 stderr 后跳过，不中断跟随。
 
 ## 3. `tracekit stats`
 
@@ -67,13 +71,16 @@ event     span.start=120000 span.end=120000 http.request=60000
 
 ### 3.3 输出（`--json`）
 
-单行 JSON，字段固定，便于 `jq`：
+单行 JSON，便于 `jq`：
 
 ```json
-{"segments":12,"events":483920,"bytes":38123456,"truncated":17,"from_ns":1765501200123456789,"to_ns":1765501500987654321,"levels":{"info":470112,"warn":12004,"error":1800,"fatal":4},"events_by_name":{"http.request":60000,"span.start":120000,"span.end":120000}}
+{"segments":12,"events":483920,"bytes":38123456,"truncated":17,"from_ns":1765501200123456789,"to_ns":1765501500987654321,"levels":{"info":470112,"warn":12004,"error":1800,"fatal":4},"events_by_name":{"span.start":120000,"span.end":120000,"http.request":60000}}
 ```
 
-`levels` 只包含出现过的级别；`events_by_name` 受 `--top` 限制。
+- `levels` 只包含出现过的级别，不受 `--top` 限制。
+- `events_by_name` 受 `--top` 限制（默认 10，`0` 为全部），按次数降序、同次数按名称升序。
+- `--by span|trace` 时额外输出 `"by":"span"` 与 `"groups":{"0x...":N}`，`groups` 同样受 `--top` 限制。
+- `--by none` 只影响表格输出（不打印 level/event 行）；`--json` 始终包含完整汇总。
 
 ## 4. `tracekit tail`
 
