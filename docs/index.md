@@ -12,7 +12,7 @@
 | README / 快速开始 | [仓库 README](../README.md) | 安装、三步上手、查询速查、FAQ |
 | SDK | [SDK 总览](../sdk/README.md) | Go/Python API、接入模板、错误语义 |
 | 查询语法 | [query CLI 实战指南](query-cli-guide.md) | 过滤、时间窗、输出格式、聚合 |
-| 性能基准 | [性能基准](benchmarks.md) | ring 写入、Query QPS、CLI/SDK/桥端到端 |
+| 性能基准 | [性能基准](benchmarks.md) | ring 写入、Query QPS、CLI/SDK/桥端到端、固定负载集 ingest/query |
 
 ## 快速开始
 
@@ -77,7 +77,7 @@
 ## 性能基准
 
 - [性能基准](benchmarks.md)：ring 写入、Query QPS、Python SDK、CLI 10/100 MB、
-  SQLite 桥的实测数据、复现命令与 CLI 回归门槛（T-14）。
+  SQLite 桥、固定负载集 ingest/query 的实测数据、复现命令与 CLI 回归门槛（T-14）。
 - [T-05 SDK/生态基准](t05-sdk-bench.md)：SDK 热路径与查询 QPS 的详细方法。
 - [T-11 发布回归](t11-release-regression.md)：v0.2.0 发布前的跨端回归结果。
 - [T-05 生态产品化](t05-ecosystem.md)：五项目接入前的生态盘点。
