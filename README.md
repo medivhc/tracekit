@@ -3,7 +3,9 @@
 **舰队统一高性能 trace/日志库（Go）。** 所有项目（platoon/tun-cake/agent-runtime/fwdstack/certwarden）共用的问题定位设施。
 
 > 当前版本：**v0.2.0**（`tracekit version`）。生态接入见
-> [`docs/integration-guide-v2.md`](docs/integration-guide-v2.md)，变更见
+> [`docs/integration-guide-v2.md`](docs/integration-guide-v2.md)；
+> 5 个舰队项目的 10 分钟接入指南见
+> [`docs/adoption/`](docs/adoption/README.md)，变更见
 > [`CHANGELOG.md`](CHANGELOG.md)，发布说明见
 > [`docs/releases/v0.2.0.md`](docs/releases/v0.2.0.md)。
 
@@ -250,6 +252,7 @@ print(reader.aggregate(mode="p95", field="dur", event="http.*").to_dict())
 | [`example/sdk-http`](example/sdk-http) | HTTP 中间件 + context span + 错误路径 |
 | [`example/sdk-workers`](example/sdk-workers) | 多 goroutine 写入 + ring 满 + 关闭后拒绝 |
 | [`example/fleet-integration`](example/fleet-integration) | fwdstack 数据面 + certwarden 控制面真实模板 |
+| [`example/adoption`](example/adoption) | 5 个舰队项目的 10 分钟可复制片段（4 Go + 1 Python） |
 | [`sdk/python/examples/read_events.py`](sdk/python/examples/read_events.py) | Python 读 SDK 查询目录，jsonl/logfmt/agg |
 | [`sdk/python/examples/query_demo.py`](sdk/python/examples/query_demo.py) | 写后读、过滤、聚合、trace 关联闭环 |
 
@@ -372,7 +375,9 @@ tracekit bridge sync --db /var/lib/tracekit/trace.db --dir /var/log/tracekit --f
 
 设计细节、事件 schema、ring 丢包口径见 [docs/DESIGN.md](docs/DESIGN.md)；
 五项目接入（按 `wt-tracekit` 实测更新的事件集/配置/验收）见
-[docs/integration-guide-v2.md](docs/integration-guide-v2.md)；
+[docs/integration-guide-v2.md](docs/integration-guide-v2.md)；5 个项目的
+10 分钟可复制接入片段见 [docs/adoption/](docs/adoption/README.md)；
+T-12 下游接入演示的交付与验证见 [docs/t12-adoption.md](docs/t12-adoption.md)；
 v0.2.0 发布回归、bridge 长跑与 SDK/CLI 契约见
 [docs/t11-release-regression.md](docs/t11-release-regression.md)；
 emit/查询/Python SDK/SQLite 桥的实测数据见 [docs/benchmarks.md](docs/benchmarks.md)；

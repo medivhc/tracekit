@@ -24,6 +24,13 @@ version and remains `1`.
 - Go/Python/CLI 契约回归：共享线格式字段、版本三处一致、CLI 读取两种 SDK
   的事件并校验过滤/聚合/统计（`contract_test.go`、
   `sdk/python/tests/test_cli_contract.py`）。
+- 下游接入演示：`docs/adoption/` 为 platoon/tun-cake/agent-runtime/fwdstack/
+  certwarden 各提供一份 10 分钟接入指南，每份嵌入可复制可跑的完整程序
+  （4 Go + 1 Python）。`example/adoption/guide_test.go` 逐字校验文档与源码
+  一致、执行文档中的 `go run`/Python 命令，并用 `tracekit.Query` 断言事件落盘。
+- 接入模板：`example/adoption/` 覆盖 tun-cake 会话/队列丢弃、agent-runtime
+  会话/tool/provider、fwdstack route/UDP/ICMP 与存储降级、certwarden
+  ACME/HTTP middleware；platoon 用 Python SDK 做跨语言验证。
 
 ### Changed
 
