@@ -50,7 +50,10 @@ type QueryFilter struct {
 	Since time.Time
 	Until time.Time
 
+	// MinLevel is an inclusive lower bound. Levels, when non-empty, is an
+	// exact set: only those severities match. Both may be combined.
 	MinLevel *Level
+	Levels   []Level
 	Limit    int
 
 	// SkipBad ignores malformed lines instead of failing the whole query. It
@@ -223,6 +226,9 @@ func (f *QueryFilter) match(ev Event) bool {
 	if f.MinLevel != nil && ev.Level < *f.MinLevel {
 		return false
 	}
+	if len(f.Levels) > 0 && !levelInSet(f.Levels, ev.Level) {
+		return false
+	}
 	if f.Trace != nil && ev.TraceID != *f.Trace {
 		return false
 	}
@@ -241,6 +247,17 @@ func (f *QueryFilter) match(ev Event) bool {
 		}
 	}
 	return true
+}
+
+// levelInSet reports whether want contains lvl. QueryFilter.Levels is capped
+// at six severities, so a linear scan is cheaper than a map allocation.
+func levelInSet(want []Level, lvl Level) bool {
+	for _, candidate := range want {
+		if candidate == lvl {
+			return true
+		}
+	}
+	return false
 }
 
 func matchKV(kv map[string]any, f KVFilter) bool {

@@ -460,6 +460,41 @@ def _coerce_kv_filters(value: Any) -> Tuple[KVFilter, ...]:
     return tuple(out)
 
 
+def _coerce_levels(value: Any) -> Tuple[Level, ...]:
+    """Normalize an exact-level set from a name, CSV string, or sequence."""
+    if value is None or value == "":
+        return ()
+    if isinstance(value, (str, int, Level)):
+        raw_values: Sequence[Any] = (value,)
+    else:
+        try:
+            raw_values = tuple(value)
+        except TypeError as exc:
+            raise QueryError(
+                "levels must be a level name or sequence "
+                "(want trace|debug|info|warn|error|fatal)") from exc
+    out: List[Level] = []
+    seen = set()
+    for raw in raw_values:
+        if raw is None or raw == "":
+            continue
+        parts = raw.split(",") if isinstance(raw, str) else (raw,)
+        for part in parts:
+            if isinstance(part, str):
+                part = part.strip()
+            if part == "":
+                continue
+            level = try_parse_level(part)
+            if level is None:
+                raise QueryError(
+                    "levels: %r is not a valid level "
+                    "(want trace|debug|info|warn|error|fatal)" % (part,))
+            if level not in seen:
+                seen.add(level)
+                out.append(level)
+    return tuple(out)
+
+
 @dataclass
 class QueryFilter:
     """Read-side selection, mirroring Go ``tracekit.QueryFilter``.
@@ -467,6 +502,9 @@ class QueryFilter:
     ``files`` may contain segment files or directories. ``dir`` selects every
     ``*.ndjson`` segment in that directory. All fields are optional; an empty
     filter selects every event. ``since``/``until`` are inclusive.
+
+    ``min_level`` is an inclusive lower bound. ``levels`` selects an exact set
+    (a name, comma-separated string, or sequence); both may be combined.
     """
 
     files: Sequence[Union[str, "os.PathLike[str]"]] = ()
@@ -481,6 +519,7 @@ class QueryFilter:
     since: Any = None
     until: Any = None
     min_level: Any = None
+    levels: Any = None
 
     limit: int = 0
     skip_bad: bool = False
@@ -492,6 +531,7 @@ class QueryFilter:
     since_ns: Optional[int] = _dc_field(init=False, default=None, repr=False)
     until_ns: Optional[int] = _dc_field(init=False, default=None, repr=False)
     min_level_value: Optional[Level] = _dc_field(init=False, default=None, repr=False)
+    levels_value: Tuple[Level, ...] = _dc_field(init=False, default=(), repr=False)
     kv_filters: Tuple[KVFilter, ...] = _dc_field(init=False, default=(), repr=False)
 
     def __post_init__(self) -> None:
@@ -515,6 +555,7 @@ class QueryFilter:
                     % (self.min_level,)
                 )
             self.min_level_value = level
+        self.levels_value = _coerce_levels(self.levels)
         self.limit = 0 if self.limit is None else int(self.limit)
         if self.limit < 0:
             raise QueryError("limit must be >= 0 (0 means no limit)")
@@ -549,6 +590,8 @@ def match_event(f: QueryFilter, event: Event) -> bool:
     if f.until_ns is not None and event.ts_ns > f.until_ns:
         return False
     if f.min_level_value is not None and event.level < f.min_level_value:
+        return False
+    if f.levels_value and event.level not in f.levels_value:
         return False
     if f.trace_id is not None and event.trace_id != f.trace_id:
         return False
@@ -809,7 +852,7 @@ def _coerce_filter(source: Any, kwargs: Dict[str, Any]) -> QueryFilter:
         values = dict(source.__dict__)
         # Drop derived fields so __post_init__ can rebuild them.
         for key in ("trace_id", "span_id", "parent_id", "since_ns", "until_ns",
-                    "min_level_value", "kv_filters"):
+                    "min_level_value", "levels_value", "kv_filters"):
             values.pop(key, None)
         values.update(kwargs)
         return QueryFilter(**values)

@@ -81,6 +81,11 @@ version and remains `1`.
 - Python examples 回归（t16）：`sdk/python/tests/test_examples.py` 编译仓库内
   全部 Python 文件，并真实运行 `sdk/python/examples/`、`example/ecosystem`、
   `example/adoption/platoon` 与 bench，断言落盘事件，示例过期即测试失败。
+- 精确级别过滤（w06）：`QueryFilter.Levels` 新增精确级别集合，与
+  `MinLevel` 可组合取交集；CLI/`stats`/`tail` 新增 `--levels warn,error`
+  （可重复或逗号分隔），Python `QueryFilter(levels=...)` 接受名称、CSV 或
+  序列。`--level` 仍保持“最低级别”语义，跨 Go/Python/CLI 用例与契约测试
+  一致。
 - NDJSON 字段对齐契约（T17）：新增
   `sdk/python/tests/test_wire_alignment.py` 与根目录
   `wire_alignment_test.go`，让 Go/Python 各写一个真实分段，逐行断言顶层字段

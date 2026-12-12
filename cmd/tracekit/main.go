@@ -86,6 +86,8 @@ Selection flags (query/stats/tail):
   --until TIME       inclusive upper bound
   --last D           shorthand for --since now-D --until now
   --level LEVEL      minimum level: trace|debug|info|warn|error|fatal
+  --levels LIST      exact level set (comma-separated/repeatable), e.g.
+                     --levels warn,error; --level still applies as a minimum
   --skip-bad         skip malformed lines instead of failing
 
 Query flags:

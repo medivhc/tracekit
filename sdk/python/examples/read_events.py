@@ -70,6 +70,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--kv", action="append", default=[],
                         help="kv filter: k=v | k!=v | k~substr | k>=n | k | !k")
     parser.add_argument("--level", default="", help="minimum level")
+    parser.add_argument("--levels", default="", help="exact levels: warn,error")
     parser.add_argument("--trace", default=None, help="trace id (decimal or 0x hex)")
     parser.add_argument("--span", default=None, help="span id")
     parser.add_argument("--parent", default=None, help="parent span id")
@@ -101,6 +102,7 @@ def main(argv=None) -> int:
         "event": args.event,
         "kv": _csv(args.kv),
         "min_level": args.level or None,
+        "levels": args.levels or None,
         "trace": args.trace,
         "span": args.span,
         "parent": args.parent,
