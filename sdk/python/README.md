@@ -135,6 +135,13 @@ for ev in reader.scan(event="queue.*", kv=["queue=inbound", "len>=64"],
 # trace/span 关联、limit 跨文件累计
 events = reader.query(trace="0x9f2c01ac", limit=100)
 
+# reader.events(...) 是 query 的别名；直接迭代 Reader 等价于 reader.scan()
+for ev in reader.events(event="cert.*"):
+    assert ev.name.startswith("cert.")
+for ev in reader:                      # 流式，不一次性载入整个目录
+    if ev.kv.get("queue") == "inbound":
+        print(ev.name)
+
 # 时间窗支持 RFC3339、datetime、Unix 秒/纳秒、相对时长（10m）
 recent = reader.query(since="10m", until="now")
 
@@ -158,7 +165,12 @@ from tracekit_embed import query, scan
 
 events = query("./out", event="queue.*", kv="dur>=1ms")
 tracer.query(event="trace.*")       # 读取 tracer.dir，close() 后仍可读
+tracer.aggregate_groups(mode="count", group_by="level", top=3)
 ```
+
+`reader.events()`、`reader()`、`for ev in reader` 都复用同一套过滤语义：前两者
+等价于 `query`，迭代等价于 `scan`。`tracer.aggregate_groups(...)` 是
+`reader.aggregate_groups(...)` 的快捷方式，绑定到 `tracer.dir`。
 
 | 过滤 | 写法 |
 | --- | --- |
@@ -199,6 +211,8 @@ Close():
 - 关闭后 `emit*` 不写 ring，只累计 `Stats.rejected`；`flush()` 抛
   `ErrClosed`。
 - `snapshot()` / `stats()` / `dir` / `service` 在关闭后仍可读。
+- 后台写盘出错时 `tracer.last_error` 与 `stats().last_error` 保存最近的异常；
+  写入健康时两者均为 `None`，排查时可与 `stats().write_errors` 一起看。
 - 根 span 与业务 span 的 `trace`/`span`/`parent` 关系与 Go 一致：根 span 与
   `trace.start` 同 trace/span，子 span 继承父 trace；`span.end` 只写 `dur`，
   不写 `name`。
@@ -265,9 +279,11 @@ except TracekitError:
 tracer = Tracer(Config.from_env("CERTWARDEN", service="certwarden-agent"))
 ```
 
-非法级别/数值/时长在构造 `Config` 时抛 `ValueError`，与 Go 返回错误一致；
-构造器错误带 `tracekit_embed: invalid config:` 前缀和字段名，环境变量错误带
-完整变量名（例如 `<PREFIX>_TRACE_FLUSH`）。
+非法级别/数值/时长在构造 `Config` 时抛 `ErrInvalidConfig`（`ValueError` 子类），
+与 Go 返回错误一致；构造器错误带 `tracekit_embed: invalid config:` 前缀和字段名
+（例如 `Config.min_level`），环境变量错误带完整变量名（例如
+`<PREFIX>_TRACE_FLUSH`）。`emit`/`emit_span` 的级别拼错也直接抛 `ValueError`，
+不再静默降级为 `info`。
 
 ## 与 Go SDK 的差异
 
@@ -277,7 +293,7 @@ tracer = Tracer(Config.from_env("CERTWARDEN", service="certwarden-agent"))
 - `trace.start` / `span.start` / `span.end` / `trace.stop` 事件命名与 Go 适配层一致。
 - 线程/协程传播使用 `contextvars`，`with tracer.span(...)` 对 asyncio 任务安全。
 - `VERSION`/`__version__` 为 `0.2.0`，与 `sdk/VERSION`、Go 模块版本一致；
-  `Stats` 新增 `rejected`/`closed`。
+  `Stats` 新增 `rejected`/`closed`/`last_error`，`Tracer` 也暴露 `last_error`。
 - `trace.start` 写入 `sdk=python` 与 `version=VERSION`，与 Go 的
   `sdk=go`/`version=Version` 对齐，便于按 SDK 版本审计混合语言目录。
 - 包内自带 PEP 561 `py.typed` 与内联类型标注，`mypy`/`pyright`/IDE 可直接
@@ -295,6 +311,8 @@ tracer = Tracer(Config.from_env("CERTWARDEN", service="certwarden-agent"))
 | 关闭后 emit 无效果 | `close()` 已开始 | 属预期：只累计 `stats().rejected`，不抛异常 |
 | `flush()` 抛 `ErrClosed` | 在 `close()` 之后调用 | 把 `flush()` 放在 `close()` 前 |
 | 写入成为热路径瓶颈 | Python 每次 emit 都做 JSON 编码 | 热路径改用 Go SDK；Python 只用于控制面/批处理 |
+| `ValueError: ... invalid level 'loud'` | `emit`/`emit_span` 级别拼错 | 用 `Level` 枚举或 `trace/debug/info/warn/error/fatal` |
+| `ErrInvalidConfig: Config.min_level ... is not a valid level` | 构造 `Config` 时级别拼错 | 检查 `Config.min_level` / `Config.from_env` 的 `*_TRACE_LEVEL` |
 | 配置启动即失败 | 非法级别/容量/刷新间隔 | 按 `ValueError` 文本里的变量名/字段名修正；前缀为 `tracekit_embed: invalid config:` |
 | `event name must be a non-empty string` | 事件名为空或不是字符串 | 用 `module.action` 形式，例如 `queue.enqueue` |
 | `emit fields must be Field values` | 位置参数传了裸值 | 用 `Str/Int/Uint/Bool/Float/Dur`，或改 `**kwargs` |
@@ -358,6 +376,10 @@ PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -t sdk/py
   读侧 helper 返回具体类型而非 `Any`。
 - `test_readme_snippets.py`：编译 README 全部 Python 代码块，并真实运行两个
   自包含 quickstart 片段，断言落盘事件与数值类型。
+- `test_doctests.py`：运行 `_read.py`/`_tracer.py` 的模块 doctest，保证文档
+  示例（id、时长、时间、kv 过滤）不随实现漂移。
+- `test_sdk_ergonomics.py`：`reader.events`/迭代别名、`tracer.aggregate_groups`、
+  `last_error`（`Tracer` 与 `Stats`）以及级别拼错的友好报错。
 
 互相兼容性由仓库根目录的 Go 测试双向验证：`TestPythonSDKInterop` 用
 Python 写、Go 读；`TestPythonReadSDKInterop` 用 Go 写、Python 读；

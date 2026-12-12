@@ -218,14 +218,22 @@ def decode_line(line: "Union[str, bytes]") -> Event:
 
 
 def parse_id(value: Any) -> int:
-    """Parse a decimal or ``0x`` id, like tracekit.ParseID."""
+    """Parse a decimal or ``0x`` id, like tracekit.ParseID.
+
+    >>> parse_id("0x2a")
+    42
+    >>> parse_id(7)
+    7
+    """
     if value is None or value == "":
         return 0
     if isinstance(value, bool):
-        raise ValueError("invalid id %r" % (value,))
+        raise ValueError(
+            "invalid id %r (want a decimal or 0x-prefixed 64-bit id)" % (value,))
     if isinstance(value, int):
         if value < 0 or value > 0xFFFFFFFFFFFFFFFF:
-            raise ValueError("id out of range: %d" % value)
+            raise ValueError(
+                "id out of range: %d (want 0 <= id <= 2^64-1)" % value)
         return value
     text = str(value).strip()
     if not text:
@@ -237,9 +245,12 @@ def parse_id(value: Any) -> int:
     try:
         result = int(digits, base)
     except ValueError as exc:
-        raise ValueError("invalid id %r" % value) from exc
+        raise ValueError(
+            "invalid id %r (want a decimal or 0x-prefixed 64-bit id)"
+            % (value,)) from exc
     if result < 0 or result > 0xFFFFFFFFFFFFFFFF:
-        raise ValueError("id out of range: %s" % value)
+        raise ValueError(
+            "id out of range: %s (want 0 <= id <= 2^64-1)" % value)
     return result
 
 
@@ -260,12 +271,18 @@ def parse_go_duration(value: Any) -> float:
 
     Supports compound values such as ``1h30m`` and ``1.5s``. Numeric input is
     interpreted as seconds, matching the writer's ``Dur`` helper.
+
+    >>> parse_go_duration("1h30m")
+    5400.0
+    >>> parse_go_duration("1.5s")
+    1.5
     """
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return float(value)
     text = str(value).strip()
     if not text:
-        raise ValueError("empty duration")
+        raise ValueError(
+            "empty duration (want a Go duration such as 100ms, 1.5s, or 1h30m)")
     sign = 1.0
     if text[0] in "+-":
         if text[0] == "-":
@@ -281,7 +298,9 @@ def parse_go_duration(value: Any) -> float:
         while index < len(text) and (text[index].isdigit() or text[index] == "."):
             index += 1
         if index == start:
-            raise ValueError("invalid duration %r" % (value,))
+            raise ValueError(
+                "invalid duration %r (want a Go duration such as 100ms, "
+                "1.5s, or 1h30m)" % (value,))
         number = float(text[start:index])
         unit = ""
         for candidate in ("ns", "us", "µs", "μs", "ms", "m", "s", "h"):
@@ -290,11 +309,15 @@ def parse_go_duration(value: Any) -> float:
                 index += len(candidate)
                 break
         if not unit:
-            raise ValueError("invalid duration %r" % (value,))
+            raise ValueError(
+                "invalid duration %r (want a Go duration such as 100ms, "
+                "1.5s, or 1h30m)" % (value,))
         total += number * _DURATION_UNITS[unit]
         saw = True
     if not saw:
-        raise ValueError("invalid duration %r" % (value,))
+        raise ValueError(
+            "invalid duration %r (want a Go duration such as 100ms, 1.5s, "
+            "or 1h30m)" % (value,))
     return sign * total
 
 
@@ -305,6 +328,9 @@ def parse_time(value: Any, now: Optional[float] = None) -> Optional[int]:
     nanoseconds when an integer is greater than 1e15 like Go's ParseTime),
     RFC3339/date strings, and relative durations such as ``10m`` (meaning
     "now minus 10m").
+
+    >>> parse_time("1970-01-01T00:00:01Z")
+    1000000000
     """
     if value is None or value == "":
         return None
@@ -313,7 +339,9 @@ def parse_time(value: Any, now: Optional[float] = None) -> Optional[int]:
             value = value.astimezone()
         return int(round(value.timestamp() * 1_000_000_000))
     if isinstance(value, bool):
-        raise ValueError("invalid time %r" % (value,))
+        raise ValueError(
+            "invalid time %r (want RFC3339, a date, Unix seconds/nanoseconds, "
+            "or a relative duration such as 10m)" % (value,))
     if isinstance(value, (int, float)):
         if isinstance(value, int) and value > 1e15:
             return value
@@ -347,7 +375,9 @@ def parse_time(value: Any, now: Optional[float] = None) -> Optional[int]:
     try:
         number = int(text)
     except ValueError:
-        raise ValueError("invalid time %r" % (value,))
+        raise ValueError(
+            "invalid time %r (want RFC3339, a date, Unix seconds/nanoseconds, "
+            "or a relative duration such as 10m)" % (value,))
     if number > 1e15:
         return number
     return number * 1_000_000_000
@@ -391,7 +421,12 @@ class KVFilter:
 
 
 def parse_kv_filter(raw: str) -> KVFilter:
-    """Parse the same ``--kv`` grammar used by the tracekit CLI."""
+    """Parse the same ``--kv`` grammar used by the tracekit CLI.
+
+    >>> parsed = parse_kv_filter("len>=64")
+    >>> parsed.key, parsed.value, parsed.op
+    ('len', '64', '>=')
+    """
     text = str(raw).strip()
     if not text:
         raise QueryError(
@@ -861,8 +896,9 @@ def _coerce_filter(source: Any, kwargs: Dict[str, Any]) -> QueryFilter:
             kwargs.setdefault("files", tuple(source))
         else:
             raise TypeError(
-                "expected QueryFilter, directory, file list, or None; got %s"
-                % type(source).__name__)
+                "expected QueryFilter, directory path, file list, or None; "
+                "got %s (pass Reader(path), QueryFilter(...), or a path "
+                "string)" % type(source).__name__)
     return QueryFilter(**kwargs)
 
 
@@ -896,8 +932,16 @@ class Reader:
     def query(self, **kwargs: Any) -> List[Event]:
         return query(self.filter(**kwargs))
 
+    def events(self, **kwargs: Any) -> List[Event]:
+        """Alias for :meth:`query`; reads more naturally in scripts."""
+        return self.query(**kwargs)
+
     def __call__(self, **kwargs: Any) -> List[Event]:
         return self.query(**kwargs)
+
+    def __iter__(self) -> Iterator[Event]:
+        """Iterate all matching events, equivalent to ``reader.scan()``."""
+        return self.scan()
 
     def count(self, **kwargs: Any) -> int:
         total = 0
