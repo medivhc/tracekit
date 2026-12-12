@@ -323,21 +323,12 @@ func runBridgeStats(args []string, stdout, stderr io.Writer) error {
 }
 
 func printCounts(w io.Writer, label string, counts map[string]int64, top int) {
-	keys := make([]string, 0, len(counts))
-	for k := range counts {
-		keys = append(keys, k)
+	pairs := sortCounts(counts, keyOrder)
+	if top > 0 && len(pairs) > top {
+		pairs = pairs[:top]
 	}
-	sort.Slice(keys, func(i, j int) bool {
-		if counts[keys[i]] != counts[keys[j]] {
-			return counts[keys[i]] > counts[keys[j]]
-		}
-		return keys[i] < keys[j]
-	})
-	if top > 0 && len(keys) > top {
-		keys = keys[:top]
-	}
-	for _, k := range keys {
-		fmt.Fprintf(w, "%s\t%s=%d\n", label, k, counts[k])
+	for _, p := range pairs {
+		fmt.Fprintf(w, "%s\t%s=%d\n", label, p.Key, p.Count)
 	}
 }
 

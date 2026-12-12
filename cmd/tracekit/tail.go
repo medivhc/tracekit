@@ -17,6 +17,7 @@ import (
 
 	"medivhc/tracekit"
 	"medivhc/tracekit/internal/platform"
+	"medivhc/tracekit/internal/tkwire"
 )
 
 // defaultProjectRoot is used when --project is given without --dir/--file.
@@ -208,12 +209,6 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 	}
 }
 
-// maxTailLineBytes matches the query scanner cap. A larger line is skipped
-// with a diagnostic instead of being held in memory forever.
-const maxTailLineBytes = 8 << 20
-
-var errLineTooLong = errors.New("line too long")
-
 // readChunk reads [offset, size) and calls fn for every complete line. A
 // trailing partial line (no newline yet) is left for the next call by
 // returning the offset immediately after the last complete line. Oversized
@@ -235,13 +230,13 @@ func readChunk(name string, offset, size int64, fn func(line []byte)) (int64, in
 	consumed := int64(0)
 	skipped := 0
 	for {
-		line, complete, n, err := readLine(r, maxTailLineBytes)
+		line, complete, n, err := tkwire.ReadLine(r, tkwire.MaxLineBytes)
 		if err != nil {
 			consumed += int64(n)
 			if errors.Is(err, io.EOF) {
 				return offset + consumed, skipped, nil
 			}
-			if errors.Is(err, errLineTooLong) {
+			if errors.Is(err, tkwire.ErrLineTooLong) {
 				// Drain the rest of the oversized line, bounded by size.
 				for {
 					frag, e := r.ReadSlice('\n')
@@ -268,45 +263,11 @@ func readChunk(name string, offset, size int64, fn func(line []byte)) (int64, in
 			return offset + consumed, skipped, nil
 		}
 		consumed += int64(n)
-		line = trimTailLine(line)
+		line = tkwire.TrimLine(line)
 		if len(line) > 0 {
 			fn(line)
 		}
 	}
-}
-
-func readLine(r *bufio.Reader, max int) (line []byte, complete bool, consumed int, err error) {
-	for {
-		frag, e := r.ReadSlice('\n')
-		consumed += len(frag)
-		if len(line)+len(frag) > max {
-			return nil, false, consumed, errLineTooLong
-		}
-		line = append(line, frag...)
-		switch e {
-		case nil:
-			return line, true, consumed, nil
-		case bufio.ErrBufferFull:
-			continue
-		case io.EOF:
-			if len(line) == 0 {
-				return nil, false, consumed, io.EOF
-			}
-			return line, false, consumed, nil
-		default:
-			return nil, false, consumed, e
-		}
-	}
-}
-
-func trimTailLine(line []byte) []byte {
-	if len(line) > 0 && line[len(line)-1] == '\n' {
-		line = line[:len(line)-1]
-	}
-	if len(line) > 0 && line[len(line)-1] == '\r' {
-		line = line[:len(line)-1]
-	}
-	return line
 }
 
 // tailFormatter decodes each line once and returns the bytes to print.

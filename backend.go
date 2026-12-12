@@ -1,10 +1,10 @@
 package tracekit
 
 import (
-	"path/filepath"
 	"bufio"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sync/atomic"
 	"time"
 )
@@ -130,6 +130,10 @@ func (s *ndjsonSink) WriteLine(line []byte) error {
 			return err
 		}
 	}
+	return s.write(line)
+}
+
+func (s *ndjsonSink) write(line []byte) error {
 	if _, err := s.buf.Write(line); err != nil {
 		return err
 	}
@@ -139,28 +143,17 @@ func (s *ndjsonSink) WriteLine(line []byte) error {
 
 // Flush implements Sink.
 func (s *ndjsonSink) Flush() error {
-	if s.buf == nil {
-		return nil
-	}
-	return s.buf.Flush()
+	return s.flushBuffer()
 }
 
 // Close implements Sink. It flushes and closes the current segment; repeated
 // calls are no-ops.
 func (s *ndjsonSink) Close() error {
-	var firstErr error
-	if s.buf != nil {
-		if err := s.buf.Flush(); err != nil {
-			firstErr = err
-		}
+	firstErr := s.flushBuffer()
+	if err := s.closeFile(); err != nil && firstErr == nil {
+		firstErr = err
 	}
-	if s.file != nil {
-		if err := s.file.Close(); err != nil && firstErr == nil {
-			firstErr = err
-		}
-	}
-	s.file = nil
-	s.buf = nil
+	s.clearSegment()
 	return firstErr
 }
 
@@ -188,18 +181,38 @@ func (s *ndjsonSink) openSegment() error {
 	}
 }
 
+// rotate closes the current segment and immediately opens the next one. A
+// failure leaves the current segment installed so the caller can retry on the
+// next WriteLine, matching Close's flush-then-close ordering.
 func (s *ndjsonSink) rotate() error {
-	if s.buf != nil {
-		if err := s.buf.Flush(); err != nil {
-			return err
-		}
+	if err := s.flushBuffer(); err != nil {
+		return err
 	}
-	if s.file != nil {
-		if err := s.file.Close(); err != nil {
-			return err
-		}
+	if err := s.closeFile(); err != nil {
+		return err
 	}
+	s.clearSegment()
+	return s.openSegment()
+}
+
+// flushBuffer flushes the buffered writer, if a segment is open.
+func (s *ndjsonSink) flushBuffer() error {
+	if s.buf == nil {
+		return nil
+	}
+	return s.buf.Flush()
+}
+
+// closeFile closes the current segment file, if open.
+func (s *ndjsonSink) closeFile() error {
+	if s.file == nil {
+		return nil
+	}
+	return s.file.Close()
+}
+
+// clearSegment forgets the current segment after it has been flushed/closed.
+func (s *ndjsonSink) clearSegment() {
 	s.file = nil
 	s.buf = nil
-	return s.openSegment()
 }
