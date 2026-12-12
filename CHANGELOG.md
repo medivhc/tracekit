@@ -11,6 +11,14 @@ version and remains `1`.
 
 ### Added
 
+- Windows/Android 跨平台交付（W-40）：落盘路径改用 `filepath.Join`，信号注册
+  抽到 `internal/platform`（Unix/Android 支持 `SIGTERM`，Windows 使用
+  `os.Interrupt`）；CI 增加 Linux/Windows 原生矩阵、Android arm64 交叉编译与
+  emulator 核心用例；新增 `docs/PLATFORMS.md`、Windows 冒烟脚本和 Termux
+  冒烟脚本。
+- ring 热路径平台门槛 `TestEmitHotPathBudget`：Linux/Windows CI 断言
+  `Emit/EmitSpan < 200ns` 且 0 alloc；`bench/cli` 支持 Windows（峰值 RSS 显示
+  `n/a`），Windows 冒烟覆盖 CLI + SDK + fleet 示例。
 - 错误语义可运行示例 `example/sdk-errors`：依次触发 `ErrInvalidConfig`、
   关闭后 `ErrClosed`、缺失查询源的 `tracekitx: query:` + `fs.ErrNotExist`，
   并在测试中断言，`docs/sdk-integration.md` §5.1 引用。

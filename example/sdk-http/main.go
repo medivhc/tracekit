@@ -13,9 +13,9 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"syscall"
 	"time"
 
+	"medivhc/tracekit/internal/platform"
 	"medivhc/tracekit/sdk/go/tracekitx"
 )
 
@@ -31,7 +31,7 @@ func main() {
 	defer rt.Close()
 
 	srv := &http.Server{Addr: *addr, Handler: rt.Middleware(handler(rt))}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(context.Background(), platform.Signals()...)
 	defer stop()
 	go func() {
 		<-ctx.Done()

@@ -1,10 +1,9 @@
-//go:build linux
-
 // Command cli benchmarks the tracekit query CLI end to end.
 //
 // It generates deterministic NDJSON datasets (default 10 MB and 100 MB),
 // builds ./cmd/tracekit, then runs representative query shapes as subprocesses
-// and reports wall time and peak RSS (from wait4 rusage). Output is a markdown
+// and reports wall time and, where the platform exposes it, peak RSS (wait4
+// rusage on Unix/Android; n/a on Windows). Output is a markdown
 // table meant to be pasted into docs/benchmarks.md.
 //
 //	go run ./bench/cli -dir /tmp/tracekit-bench -count 3
@@ -19,9 +18,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -177,8 +176,9 @@ func scenarios(since string) []scenario {
 }
 
 type measurement struct {
-	wall time.Duration
-	rss  int64 // KiB
+	wall  time.Duration
+	rss   int64 // KiB
+	rssOK bool
 }
 
 func runOnce(bin string, args []string, stdinFiles []string) (measurement, error) {
@@ -220,8 +220,8 @@ func runOnce(bin string, args []string, stdinFiles []string) (measurement, error
 		}
 		return measurement{}, fmt.Errorf("exit: %v (%s)", err, strings.TrimSpace(stderr.String()))
 	}
-	rss := cmd.ProcessState.SysUsage().(*syscall.Rusage).Maxrss
-	return measurement{wall: wall, rss: rss}, nil
+	rss, ok := processPeakRSSKB(cmd.ProcessState)
+	return measurement{wall: wall, rss: rss, rssOK: ok}, nil
 }
 
 func median(values []time.Duration) time.Duration {
@@ -268,6 +268,9 @@ func main() {
 	}
 
 	bin := filepath.Join(work, "tracekit")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
 	build := exec.Command("go", "build", "-o", bin, "./cmd/tracekit")
 	build.Dir = *root
 	build.Stdout, build.Stderr = os.Stderr, os.Stderr
@@ -287,6 +290,7 @@ func main() {
 		events   int
 		wall     time.Duration
 		rss      int64
+		rssOK    bool
 	}
 	var rows []row
 
@@ -326,6 +330,7 @@ func main() {
 			}
 			wall := make([]time.Duration, 0, *count)
 			rss := make([]int64, 0, *count)
+			rssOK := true
 			for i := 0; i < *count; i++ {
 				m, err := runOnce(bin, args, stdinFiles)
 				if err != nil {
@@ -334,10 +339,11 @@ func main() {
 				}
 				wall = append(wall, m.wall)
 				rss = append(rss, m.rss)
+				rssOK = rssOK && m.rssOK
 			}
 			rows = append(rows, row{
 				size: size.label, scenario: sc.name, events: ds.events,
-				wall: median(wall), rss: medianInt64(rss),
+				wall: median(wall), rss: medianInt64(rss), rssOK: rssOK,
 			})
 		}
 	}
@@ -350,8 +356,12 @@ func main() {
 			inputMB = 100.0
 		}
 		mbps := inputMB / r.wall.Seconds()
-		fmt.Printf("| %s | %s | %d | %.0f ms | %.0f MB | %.0f MB/s |\n",
+		rss := "n/a"
+		if r.rssOK {
+			rss = fmt.Sprintf("%.0f MB", float64(r.rss)/1024)
+		}
+		fmt.Printf("| %s | %s | %d | %.0f ms | %s | %.0f MB/s |\n",
 			r.size, r.scenario, r.events, float64(r.wall)/float64(time.Millisecond),
-			float64(r.rss)/1024, mbps)
+			rss, mbps)
 	}
 }

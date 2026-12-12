@@ -22,12 +22,11 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"os"
 	"os/signal"
 	"strings"
-	"syscall"
 	"time"
 
+	"medivhc/tracekit/internal/platform"
 	"medivhc/tracekit/sdk/go/tracekitx"
 )
 
@@ -62,7 +61,7 @@ func main() {
 		}
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(context.Background(), platform.Signals()...)
 	defer stop()
 	if err := run(ctx, cfg); err != nil {
 		log.Fatalf("fleet-integration: %v", err)
