@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -215,6 +216,76 @@ func TestQueryEmptyDirIsValid(t *testing.T) {
 	}
 }
 
+func TestQueryTableFormat(t *testing.T) {
+	dir := t.TempDir()
+	writeSeg(t, dir, "tracekit-1.ndjson",
+		withParent(1700000000123456789, "error", "queue.drop",
+			`"len":7,"queue":"inbound","note":"a b"`, 0xab, 0xcd, 0xef),
+		withParent(1700000001000000000, "info", "ping", ``, 1, 2, 0),
+	)
+	out, errOut, err := runQueryString(t, []string{"--dir", dir, "--format", "table"}, "")
+	if err != nil {
+		t.Fatalf("runQuery: %v (%s)", err, errOut)
+	}
+	lines := nonEmptyLines(out)
+	if len(lines) != 3 {
+		t.Fatalf("table lines = %d, want header + 2 rows: %q", len(lines), out)
+	}
+	wantHeader := []string{"TIME", "LEVEL", "EVENT", "TRACE", "SPAN", "PARENT", "KV"}
+	if got := splitColumns(lines[0]); !equalStrings(got, wantHeader) {
+		t.Fatalf("table header = %v, want %v", got, wantHeader)
+	}
+	wantRow := []string{
+		"2023-11-14T22:13:20.123Z", "ERROR", "queue.drop", "0xab", "0xcd", "0xef",
+		`len=7 note="a b" queue=inbound`,
+	}
+	if got := splitColumns(lines[1]); !equalStrings(got, wantRow) {
+		t.Fatalf("table row = %v, want %v", got, wantRow)
+	}
+	// Columns line up between the header and a row.
+	for _, col := range []struct{ header, value string }{
+		{"LEVEL", "ERROR"}, {"EVENT", "queue.drop"}, {"TRACE", "0xab"}, {"SPAN", "0xcd"}, {"PARENT", "0xef"},
+	} {
+		if hi, vi := strings.Index(lines[0], col.header), strings.Index(lines[1], col.value); hi != vi {
+			t.Fatalf("%s header at %d, value at %d:\n%s\n%s", col.header, hi, vi, lines[0], lines[1])
+		}
+	}
+	// A zero parent and empty kv leave the trailing cells blank.
+	if !strings.HasPrefix(lines[2], "2023-11-14T22:13:21.000Z  INFO   ping") || !strings.HasSuffix(lines[2], "0x2") {
+		t.Fatalf("row without parent/kv = %q", lines[2])
+	}
+	if strings.HasSuffix(lines[1], " ") {
+		t.Fatalf("table row has trailing spaces: %q", lines[1])
+	}
+}
+
+func TestQueryTableEmptyPrintsHeader(t *testing.T) {
+	out, _, err := runQueryString(t, []string{"--dir", t.TempDir(), "--format", "table"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := nonEmptyLines(out)
+	if len(lines) != 1 || !strings.HasPrefix(lines[0], "TIME") {
+		t.Fatalf("empty table = %q, want header only", out)
+	}
+}
+
+func splitColumns(line string) []string {
+	return regexp.MustCompile(`\s{2,}`).Split(strings.TrimRight(line, " "), -1)
+}
+
+func equalStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
 func TestQueryLogfmtFormat(t *testing.T) {
 	dir := t.TempDir()
 	writeSeg(t, dir, "tracekit-1.ndjson",
@@ -255,7 +326,7 @@ func TestQueryFormatValidation(t *testing.T) {
 	if _, _, err := runQueryString(t, []string{"--format", "yaml"}, ""); err == nil {
 		t.Fatal("--format yaml accepted, want error")
 	} else if !strings.Contains(err.Error(), "jsonl") || !strings.Contains(err.Error(), "text") ||
-		!strings.Contains(err.Error(), "logfmt") {
+		!strings.Contains(err.Error(), "table") || !strings.Contains(err.Error(), "logfmt") {
 		t.Fatalf("format error = %v", err)
 	}
 }
@@ -275,7 +346,7 @@ func TestQueryHelpAndExamples(t *testing.T) {
 	if err != nil {
 		t.Fatalf("--help returned error: %v", err)
 	}
-	for _, want := range []string{"Usage:", "Filters", "Examples:", "--format", "logfmt", "--agg", "--agg-field", "--examples"} {
+	for _, want := range []string{"Usage:", "Filters", "Examples:", "--format", "table", "logfmt", "--agg", "--agg-field", "--examples"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("help missing %q:\n%s", want, out)
 		}
@@ -288,7 +359,7 @@ func TestQueryHelpAndExamples(t *testing.T) {
 	if err != nil {
 		t.Fatalf("--examples returned error: %v", err)
 	}
-	for _, want := range []string{"tracekit query examples", "--format text", "--format logfmt", "--agg p95", "stdin"} {
+	for _, want := range []string{"tracekit query examples", "--format text", "--format table", "--format logfmt", "--agg p95", "stdin"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("examples missing %q:\n%s", want, out)
 		}

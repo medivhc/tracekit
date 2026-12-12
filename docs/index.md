@@ -71,6 +71,7 @@
 - [P3 查询 UX](p3-query-ux.md)：`--format text`、`-` 管道输入、帮助文案。
 - [T-07 CLI UX](t07-query-cli-ux.md)：示例、错误提示与退出码。
 - [T-09 聚合与打磨](t09-query-polish.md)：`--agg sum|avg|p95` 与 SDK 错误文案。
+- [T-15 CLI UX](t15-cli-ux.md)：`--format table` 表格输出与常见一行命令速查。
 - [SQLite 历史桥](p5-bridge.md)：`tracekit bridge` 的离线/历史查询路径。
 
 ## 性能基准
