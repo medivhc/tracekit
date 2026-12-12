@@ -68,6 +68,44 @@ func writeEventText(w io.Writer, ev *tracekit.Event) error {
 	return err
 }
 
+func writeEventLogfmt(w io.Writer, ev *tracekit.Event) error {
+	var b strings.Builder
+	b.Grow(160)
+	b.WriteString("ts=")
+	b.WriteString(time.Unix(0, ev.TimeNS).UTC().Format(time.RFC3339Nano))
+	b.WriteString(" level=")
+	b.WriteString(ev.Level.String())
+	b.WriteString(" event=")
+	b.WriteString(quoteIfAmbiguous(ev.Name))
+	b.WriteString(" trace=")
+	b.WriteString(formatID(ev.TraceID))
+	b.WriteString(" span=")
+	b.WriteString(formatID(ev.SpanID))
+	if ev.ParentID != 0 {
+		b.WriteString(" parent=")
+		b.WriteString(formatID(ev.ParentID))
+	}
+	if ev.Truncated {
+		b.WriteString(" truncated=true")
+	}
+	if len(ev.KV) > 0 {
+		keys := make([]string, 0, len(ev.KV))
+		for k := range ev.KV {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			b.WriteByte(' ')
+			b.WriteString(quoteIfAmbiguous(k))
+			b.WriteByte('=')
+			b.WriteString(formatKVValue(ev.KV[k]))
+		}
+	}
+	b.WriteByte('\n')
+	_, err := io.WriteString(w, b.String())
+	return err
+}
+
 // formatID renders ids exactly like the NDJSON wire format.
 func formatID(id uint64) string {
 	if id == 0 {

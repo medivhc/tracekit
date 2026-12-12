@@ -169,6 +169,13 @@ tracekit query --dir /var/log/tracekit --last 10m --kv 'status>=500'
 # 人类可读：固定宽度表头 + 缩进排序的 kv
 tracekit query --dir /var/log/tracekit --last 10m --format text
 
+# 单行 logfmt：一行一个 key=value，适合 grep/awk
+tracekit query --dir /var/log/tracekit --last 10m --format logfmt
+
+# 不确定参数/过滤写法时看示例
+tracekit query --help
+tracekit query --examples
+
 tracekit stats --dir /var/log/tracekit --by event --top 10
 tracekit tail  --dir /var/log/tracekit -f -n 0 --level warn
 tracekit tail  --dir /var/log/tracekit --project fwdstack --level warn --json
@@ -188,14 +195,24 @@ tracekit version
 | `--last 10m` | 等价 `--since now-10m --until now` |
 
 `--format jsonl`（默认）保持管道友好：stdin 读入、stdout 输出都是 NDJSON，
-可直接接 `jq`、`grep` 或再次喂给 `query`；`--format text` 只改变展示，不改变
-筛选语义。
+可直接接 `jq`、`grep` 或再次喂给 `query`；`--format text` 输出对齐表头与缩进
+kv；`--format logfmt` 输出单行 `key=value`，适合 `grep`/`awk`，同时保留
+trace/span、level 与全部 kv。三种格式只改变展示，不改变筛选语义。
+
+`--help` 和 `--examples` 给出可直接复制的排障命令；参数拼错会提示
+`did you mean --format?`，`--dir`/`--file` 不存在会在扫描前直接报错，而不是
+静默返回空结果。
 
 ```bash
 # tail -f 持续过滤（- 表示 stdin；也可写 --file -）
 tail -f /var/log/tracekit/*.ndjson \
   | tracekit query - --event 'fwd.*' --kv 'len>=64' \
   | jq -c '{event, kv}'
+
+# grep/awk 友好：每行一个匹配
+tail -f /var/log/tracekit/*.ndjson \
+  | tracekit query - --event 'fwd.*' --format logfmt \
+  | grep 'queue=inbound'
 
 # 解压历史日志后过滤成人类可读视图（管道最后一行可以没有换行）
 zcat old.ndjson.gz | tracekit query - --since 2026-12-01 --format text
@@ -209,8 +226,9 @@ zcat old.ndjson.gz | tracekit query - --since 2026-12-01 --format text
 `stats` 汇总级别/事件名/时间范围，`tail` 跟随分段轮转；`--project` 按项目目录
 过滤，`--json` 输出带 `"project"` 归属的规范化 JSON。完整参数见
 [docs/p1-query-extras.md](docs/p1-query-extras.md)、
-[docs/p2-query-hardening.md](docs/p2-query-hardening.md) 与
-[docs/p3-query-ux.md](docs/p3-query-ux.md)，可运行示例见
+[docs/p2-query-hardening.md](docs/p2-query-hardening.md)、
+[docs/p3-query-ux.md](docs/p3-query-ux.md) 与
+[docs/t07-query-cli-ux.md](docs/t07-query-cli-ux.md)，可运行示例见
 [example/demo](example/demo)。
 
 ## 历史查询：NDJSON → SQLite 桥
@@ -240,10 +258,9 @@ tracekit bridge sync --db /var/lib/tracekit/trace.db --dir /var/log/tracekit --f
 设计细节、事件 schema、ring 丢包口径见 [docs/DESIGN.md](docs/DESIGN.md)；
 五项目接入（推荐事件集/埋点/验收）见
 [docs/integration-guide-v2.md](docs/integration-guide-v2.md)；
-emit/查询/Python SDK 的实测数据见 [docs/benchmarks.md](docs/benchmarks.md)；
+emit/查询/Python SDK/SQLite 桥的实测数据见 [docs/benchmarks.md](docs/benchmarks.md)；
 query CLI 的 10 MB/100 MB 端到端耗时与 RSS 可用
 `go run ./bench/cli -count 7` 复现。
-emit/查询/Python SDK/SQLite 桥的实测数据见 [docs/benchmarks.md](docs/benchmarks.md)。
 
 ## 健壮性与关闭语义
 

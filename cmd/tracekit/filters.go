@@ -4,6 +4,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"os"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -62,6 +64,11 @@ func (o *filterOptions) filter() (tracekit.QueryFilter, error) {
 	if f.Parent, err = optionalID(o.parent); err != nil {
 		return f, fmt.Errorf("--parent: %w", err)
 	}
+	if o.event != "" && strings.ContainsAny(o.event, "*?[") {
+		if _, err := path.Match(o.event, ""); err != nil {
+			return f, fmt.Errorf("--event %q: invalid glob: %w", o.event, err)
+		}
+	}
 	if f.Since, err = parseCLITime(o.since); err != nil {
 		return f, fmt.Errorf("--since: %w", err)
 	}
@@ -69,8 +76,8 @@ func (o *filterOptions) filter() (tracekit.QueryFilter, error) {
 		return f, fmt.Errorf("--until: %w", err)
 	}
 	if o.last != "" {
-		if o.since != "" {
-			return f, errors.New("--last and --since are mutually exclusive")
+		if o.since != "" || o.until != "" {
+			return f, errors.New("--last cannot be combined with --since or --until")
 		}
 		back, err := parseAgo(o.last)
 		if err != nil {
@@ -81,12 +88,13 @@ func (o *filterOptions) filter() (tracekit.QueryFilter, error) {
 		f.Until = now
 	}
 	if !f.Since.IsZero() && !f.Until.IsZero() && f.Since.After(f.Until) {
-		return f, errors.New("--since is after --until")
+		return f, fmt.Errorf("--since %s is after --until %s",
+			f.Since.Format(time.RFC3339Nano), f.Until.Format(time.RFC3339Nano))
 	}
 	if o.level != "" {
 		lvl, ok := tracekit.ParseLevel(strings.ToLower(o.level))
 		if !ok {
-			return f, fmt.Errorf("unknown level %q", o.level)
+			return f, fmt.Errorf("unknown level %q (want trace|debug|info|warn|error|fatal)", o.level)
 		}
 		f.MinLevel = &lvl
 	}
@@ -107,9 +115,33 @@ func (o *filterOptions) queryFilter() (tracekit.QueryFilter, error) {
 		return f, err
 	}
 	if f.Dir == "" && len(f.Files) == 0 {
-		return f, errors.New("provide --dir or at least one --file")
+		return f, errors.New("provide --dir DIR or --file FILE")
 	}
 	return f, nil
+}
+
+// validateQuerySources turns silently empty results from a typo'd --dir or
+// --file into an actionable error before scanning starts. Directories may be
+// empty: "no segments yet" is a valid query result, but a missing path is not.
+func validateQuerySources(f tracekit.QueryFilter) error {
+	if f.Dir != "" {
+		info, err := os.Stat(f.Dir)
+		if err != nil {
+			return fmt.Errorf("--dir %q: %w", f.Dir, err)
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("--dir %q is not a directory (use --file for one segment)", f.Dir)
+		}
+	}
+	for _, name := range f.Files {
+		if name == "-" {
+			continue
+		}
+		if _, err := os.Stat(name); err != nil {
+			return fmt.Errorf("--file %q: %w", name, err)
+		}
+	}
+	return nil
 }
 
 // parseCLITime accepts absolute forms understood by tracekit.ParseTime plus

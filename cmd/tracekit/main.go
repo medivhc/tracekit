@@ -46,7 +46,13 @@ func main() {
 			fmt.Fprintln(os.Stderr, "tracekit bridge:", err)
 			os.Exit(1)
 		}
-	case "-h", "--help", "help":
+	case "help":
+		if len(os.Args) == 3 && os.Args[2] == "query" {
+			writeQueryHelp(os.Stdout)
+			return
+		}
+		usage()
+	case "-h", "--help":
 		usage()
 	default:
 		fmt.Fprintf(os.Stderr, "tracekit: unknown command %q\n", os.Args[1])
@@ -85,9 +91,12 @@ Selection flags (query/stats/tail):
 Query flags:
   --limit N          stop after N matches
   --format FORMAT    jsonl (default; one event per line, pipe-friendly)
-                     or text (human-readable header + indented kv)
+                     text (aligned, human-readable) or logfmt (one line of
+                     key=value pairs, grep/awk-friendly)
+  --examples         print runnable query examples and exit
   Positional files are treated like --file; "-" reads stdin.
   Default output is NDJSON, so query is a filter in a pipeline.
+  Run 'tracekit query --help' for the filter grammar and examples.
 
 Stats flags:
   --by GROUP         group by level|event|span|trace|none
@@ -129,19 +138,29 @@ func (s *stringList) Set(v string) error {
 
 func runQuery(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("query", flag.ContinueOnError)
-	fs.SetOutput(stderr)
+	// Parse errors are reformatted by queryFlagError and help is curated below,
+	// so suppress the flag package's raw error + 30-line defaults dump.
+	fs.SetOutput(io.Discard)
+	fs.Usage = func() {}
 	var o filterOptions
 	addSourceFlags(fs, &o)
 	addFilterFlags(fs, &o)
 	limit := fs.Int("limit", 0, "maximum matches")
-	format := fs.String("format", "jsonl", "output format: jsonl|text")
+	format := fs.String("format", "jsonl", "output format: jsonl|text|logfmt")
+	examples := fs.Bool("examples", false, "print examples and exit")
 	// Go's flag package stops at the first positional argument, so a bare "-"
 	// written before the filters would otherwise swallow them. Pull it out
 	// first, unless it is the value of a flag such as --file.
 	args, stdinArg := extractStdinArg(args)
-	if stop, err := parseSubcommand(fs, args); err != nil {
-		return err
-	} else if stop {
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			writeQueryHelp(stdout)
+			return nil
+		}
+		return queryFlagError(fs, err)
+	}
+	if *examples {
+		writeQueryExamples(stdout)
 		return nil
 	}
 	if stdinArg {
@@ -152,8 +171,9 @@ func runQuery(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	case "jsonl", "ndjson", "json":
 		*format = "jsonl"
 	case "text":
+	case "logfmt":
 	default:
-		return fmt.Errorf(`--format: unknown %q (want "jsonl" or "text")`, *format)
+		return fmt.Errorf(`--format: unknown %q (want "jsonl", "text", or "logfmt")`, *format)
 	}
 
 	useStdin, err := o.claimStdin()
@@ -168,6 +188,9 @@ func runQuery(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if useStdin {
 		f.Files, f.Dir = nil, ""
 	}
+	if err := validateQuerySources(f); err != nil {
+		return err
+	}
 
 	w := bufio.NewWriterSize(stdout, 64<<10)
 	var enc *json.Encoder
@@ -175,10 +198,14 @@ func runQuery(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		enc = json.NewEncoder(w)
 	}
 	if err := eachEvent(f, stdin, useStdin, func(ev tracekit.Event) error {
-		if enc != nil {
+		switch {
+		case enc != nil:
 			return enc.Encode(&ev)
+		case *format == "logfmt":
+			return writeEventLogfmt(w, &ev)
+		default:
+			return writeEventText(w, &ev)
 		}
-		return writeEventText(w, &ev)
 	}); err != nil {
 		return err
 	}
