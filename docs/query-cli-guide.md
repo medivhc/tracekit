@@ -192,6 +192,9 @@ tracekit query --dir ./traces --agg sum --agg-field bytes \
 
 可直接运行的端到端示例：[`example/query-agg`](../example/query-agg/README.md)
 （生成确定性数据 → `count`/`group-by` → CSV/JSON 导出，自带测试与预期输出）。
+按步骤讲解的教程见
+[`aggregation-export-tutorial.md`](aggregation-export-tutorial.md)（每条命令都有
+docsite 测试执行并校验文档中的输出）。
 
 ### 1.6 常见一行命令速查
 

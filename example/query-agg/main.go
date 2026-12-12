@@ -1,5 +1,5 @@
 // Command query-agg is the runnable companion to the aggregation and export
-// section of docs/query-cli-guide.md.
+// section of docs/query-cli-guide.md and docs/aggregation-export-tutorial.md.
 //
 // It writes a deterministic NDJSON dataset with three event families, numeric
 // dur/bytes fields and mixed levels, then prints the query commands that show

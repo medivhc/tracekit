@@ -37,6 +37,15 @@ version and remains `1`.
   并附带构建 CLI 的端到端测试；`docs/benchmarks.md` §11 追加 10 MB/100 MB
   真实聚合与导出基准（`bench/cli` 新增对应场景），README、docs 索引与
   query CLI 指南同步入口。
+- 聚合/导出文档站教程（p26-docsite-agg）：新增
+  [`docs/aggregation-export-tutorial.md`](docs/aggregation-export-tutorial.md)，
+  从生成确定性数据、`count`、`--group-by`、`sum`/`avg`/`p95` 一路走到事件
+  CSV / JSON 数组导出与空结果约定；新增 `docs_agg_tutorial_test.go`，逐条执行
+  教程命令并断言文档中的预期输出，同时检查所有 `tracekit query` 示例都被测试
+  覆盖。README、docs 索引与 `example/query-agg` 增加教程入口，并修正示例中
+  随运行时刻变化的文件字节数展示、把 `./traces-agg` 加入 `.gitignore`、同步
+  `tracekit --help` 的 `--agg`/`--group-by`/`--top` 摘要；`docs/benchmarks.md`
+  §11 追加 P26 复测。
 - 文档站第二轮迭代（p23-docsite-iter2）：新增
   [`docs/sdk-wire-contract.md`](docs/sdk-wire-contract.md)，固化跨语言 NDJSON
   顶层字段顺序/类型、kv 编码、8 MiB 行上限与加法兼容规则，并汇总 Python

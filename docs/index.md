@@ -73,6 +73,9 @@
 
 - [query CLI 实战指南](query-cli-guide.md)：**查询语法的权威说明**，含过滤、时间窗、
   输出格式、聚合和五个典型场景。
+- [聚合与导出教程](aggregation-export-tutorial.md)：从 `count`、`--group-by`
+  到 `sum`/`avg`/`p95`，再到 CSV/JSON 数组导出；命令逐条可运行并有 docsite
+  测试守卫预期输出。
 - [聚合与导出示例](../example/query-agg/README.md)：可运行的 `count`/`--group-by`
   与 CSV/JSON 数组导出 quickstart。
 - [README 查询 CLI](../README.md#查询-cli)：最小可复制命令速查。
