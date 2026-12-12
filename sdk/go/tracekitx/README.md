@@ -4,6 +4,7 @@
 `internal/trace`、`internal/tracing` 模式。当前版本 **v0.2.0**。
 
 > API 稳定性契约：见 [`docs/sdk-api-v0.2.md`](../../../docs/sdk-api-v0.2.md)。
+> 对接模板与错误语义：见 [`docs/sdk-integration.md`](../../../docs/sdk-integration.md)。
 > v0.2.x 只做加法，签名由 `stability_test.go` 编译期固定。
 
 - 环境变量配置 + 进程根 span；
@@ -54,6 +55,8 @@ _ = span
 - `Close` 幂等；关闭后 emit 只计入 `Rejected`，`Flush` 返回 `ErrClosed`，
   `Stats/Snapshot/Query/LastError` 仍可读。
 - `EmitError` 对 nil error 仍写事件但不追加 `error` 字段。
+- 配置错误统一满足 `errors.Is(err, ErrInvalidConfig)`；`Query` 错误带
+  `tracekitx: query:` 前缀并保留底层错误链。
 
 ## 健壮性
 

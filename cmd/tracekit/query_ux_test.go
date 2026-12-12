@@ -275,7 +275,7 @@ func TestQueryHelpAndExamples(t *testing.T) {
 	if err != nil {
 		t.Fatalf("--help returned error: %v", err)
 	}
-	for _, want := range []string{"Usage:", "Filters", "Examples:", "--format", "logfmt", "--examples"} {
+	for _, want := range []string{"Usage:", "Filters", "Examples:", "--format", "logfmt", "--agg", "--agg-field", "--examples"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("help missing %q:\n%s", want, out)
 		}
@@ -288,7 +288,7 @@ func TestQueryHelpAndExamples(t *testing.T) {
 	if err != nil {
 		t.Fatalf("--examples returned error: %v", err)
 	}
-	for _, want := range []string{"tracekit query examples", "--format text", "--format logfmt", "stdin"} {
+	for _, want := range []string{"tracekit query examples", "--format text", "--format logfmt", "--agg p95", "stdin"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("examples missing %q:\n%s", want, out)
 		}
