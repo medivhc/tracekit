@@ -7,6 +7,28 @@ All notable changes to tracekit are documented here. The format follows
 The event schema version (`Event.Version`, JSON `v`) is independent of the module
 version and remains `1`.
 
+## [Unreleased]
+
+### Added
+
+- bridge 长时间稳定性回归：并发 Open 的 WAL 重试、持续追加+定期重开+并发读者、
+  SIGKILL 中断后续传的恰好一次验证（`bridge/stability_test.go`）。
+- Go/Python/CLI 契约回归：共享线格式字段、版本三处一致、CLI 读取两种 SDK
+  的事件并校验过滤/聚合/统计（`contract_test.go`、
+  `sdk/python/tests/test_cli_contract.py`）。
+
+### Changed
+
+- CI 新增 Python SDK/CLI 契约 job；Release workflow 增加 race、发布元数据与
+  Python 契约校验，发布前重跑 `TestReleaseMetadata`。
+- `docs/integration-guide-v2.md` 按五个项目 `wt-tracekit` 分支的实际接入结果
+  重写：真实事件集、配置、测试、合并状态与 fwdstack CLI stub 等缺口。
+
+### Fixed
+
+- `docs/releasing.md` 的发布后资产检查从 5 个平台修正为 6 个
+  （Linux/macOS/Windows × amd64/arm64）。
+
 ## [0.2.0] - 2026-12-12
 
 生态产品化版本。NDJSON 格式不变，旧段仍可直接查询；新增内容均为向后兼容。

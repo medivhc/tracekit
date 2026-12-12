@@ -325,8 +325,9 @@ zcat old.ndjson.gz | tracekit query - --since 2026-12-01 --format text
 [docs/p1-query-extras.md](docs/p1-query-extras.md)、
 [docs/p2-query-hardening.md](docs/p2-query-hardening.md)、
 [docs/p3-query-ux.md](docs/p3-query-ux.md)、
-[docs/t07-query-cli-ux.md](docs/t07-query-cli-ux.md) 与
-[docs/t09-query-polish.md](docs/t09-query-polish.md)，可运行示例见
+[docs/t07-query-cli-ux.md](docs/t07-query-cli-ux.md)、
+[docs/t09-query-polish.md](docs/t09-query-polish.md) 与
+[docs/t11-release-regression.md](docs/t11-release-regression.md)，可运行示例见
 [example/demo](example/demo)。
 
 ## 历史查询：NDJSON → SQLite 桥
@@ -354,8 +355,10 @@ tracekit bridge sync --db /var/lib/tracekit/trace.db --dir /var/log/tracekit --f
 - 详细设计、schema 与限制见 [docs/p5-bridge.md](docs/p5-bridge.md)。
 
 设计细节、事件 schema、ring 丢包口径见 [docs/DESIGN.md](docs/DESIGN.md)；
-五项目接入（推荐事件集/埋点/验收）见
+五项目接入（按 `wt-tracekit` 实测更新的事件集/配置/验收）见
 [docs/integration-guide-v2.md](docs/integration-guide-v2.md)；
+v0.2.0 发布回归、bridge 长跑与 SDK/CLI 契约见
+[docs/t11-release-regression.md](docs/t11-release-regression.md)；
 emit/查询/Python SDK/SQLite 桥的实测数据见 [docs/benchmarks.md](docs/benchmarks.md)；
 query CLI 的 10 MB/100 MB 端到端耗时与 RSS 可用
 `go run ./bench/cli -count 7` 复现。
