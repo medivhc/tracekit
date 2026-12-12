@@ -3,8 +3,9 @@
 > 项目：`agent-runtime`（Go：会话 / turn / 工具调用 / provider）
 > 目标：一次 session 一条 trace，tool 和 provider 子 span 可下钻，错误路径
 > 直接带 `error` 字段。
-> 状态：`wt-tracekit`（`cfcde1a`）**尚未合入 main**；依赖仍是
-> `replace medivhc/tracekit => ../tracekit`。
+> 状态：tracing 已合入 main（`83a66b6`）；依赖仍是
+> `replace medivhc/tracekit => ../tracekit`，独立 clone 构建会失败，见
+> [issue #7](https://github.com/medivhc/agent-runtime/issues/7)。
 
 ## 1. 先看结论
 

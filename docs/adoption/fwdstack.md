@@ -4,7 +4,8 @@
 > 目标：数据面照常转发；trace 写盘失败时自动降级为内存 ring，不阻塞、
 > 不 panic；一次请求一条 trace。
 > 状态：`wt-tracekit`（`de62409`）已合入 main；依赖 pin 在 **v0.1.0**，
-> 建议升 v0.2.0。`cmd/fwdstack` 目前是配置校验工具，**没有接数据面 tracer**。
+> 建议升 v0.2.0。`cmd/fwdstack` 目前是配置校验工具，**没有接数据面 tracer**，
+> 见 [issue #5](https://github.com/medivhc/fwdstack/issues/5)。
 
 ## 1. 先看结论
 
