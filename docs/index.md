@@ -76,7 +76,7 @@
 ## 性能基准
 
 - [性能基准](benchmarks.md)：ring 写入、Query QPS、Python SDK、CLI 10/100 MB、
-  SQLite 桥的实测数据与复现命令。
+  SQLite 桥的实测数据、复现命令与 CLI 回归门槛（T-14）。
 - [T-05 SDK/生态基准](t05-sdk-bench.md)：SDK 热路径与查询 QPS 的详细方法。
 - [T-11 发布回归](t11-release-regression.md)：v0.2.0 发布前的跨端回归结果。
 - [T-05 生态产品化](t05-ecosystem.md)：五项目接入前的生态盘点。
@@ -93,6 +93,8 @@
 
 - [集成审计](integration-audit.md)：五项目接入审计的过程与结论。
 - [集成审计整改回访](integration-audit-followup.md)：T-07 整改项在 v0.2.0 后的复核。
+- [T-14 v0.2 发布准备](t14-release-v02.md)：版本/发布元数据对齐、CLI 查询基线
+  回归门槛与 docs 索引收口。
 - [协调者总览](coordinator/00-overview.md)：任务拆分与并行线约定。
 
 ## 文档维护

@@ -40,6 +40,10 @@ version and remains `1`.
   混合语言目录按 SDK 版本审计（NDJSON schema 仍为 `v:1`）。
 - 审计整改回访：`docs/integration-audit-followup.md` 复核 T-07 的 P0/P1 项，
   记录五项目当前状态、测试证据和剩余缺口；P7 交付见 `docs/p7-ecosystem.md`。
+- CLI 查询性能回归门槛：`TestQueryCLIPerformanceRegression` 对 20,000 条
+  确定性分段断言 `--limit` 提前退出、每事件墙钟上界与分配上界，只做相对/
+  数量级判断，避免易抖动的绝对耗时断言；`docs/benchmarks.md` 固化基线并
+  说明门槛与复现方式（T-14）。
 
 ### Changed
 
