@@ -14,7 +14,7 @@ NDJSON 分段适合 `tail -f` 实时观察，但跨天保留、按级别/事件/
 | CLI | [`cmd/tracekit/bridge.go`](../cmd/tracekit/bridge.go) | `sync / query / stats / info` |
 | 测试 | [`bridge/store_test.go`](../bridge/store_test.go)、[`cmd/tracekit/bridge_test.go`](../cmd/tracekit/bridge_test.go) | 幂等、半行、坏行、截断、过滤、watch |
 | 基准 | [`bridge/bench_test.go`](../bridge/bench_test.go) | 冷 ingest、全量/过滤查询 |
-| 数据 | [`docs/benchmarks.md`](benchmarks.md) §4 | 实测吞吐、磁盘占用 |
+| 数据 | [`docs/benchmarks.md`](benchmarks.md) §6 | 实测吞吐、磁盘占用 |
 
 ## 2. 为什么是 SQLite
 
@@ -198,7 +198,7 @@ WAL、`busy_timeout=5000`、`synchronous=NORMAL`、`foreign_keys=ON` 在 `Open`
 
 20k 条（5.9 MiB）冷 ingest 约 0.56–0.57 s（≈35k events/s）；读回全部约 4.3 µs/条；
 带 `level>=warn` 索引预过滤时 2k 命中约 12 ms。完整表格、batch 调优与磁盘占用见
-[`docs/benchmarks.md`](benchmarks.md) §4。
+[`docs/benchmarks.md`](benchmarks.md) §6。
 
 ## 9. 测试
 

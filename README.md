@@ -6,6 +6,8 @@
 > [`docs/integration-guide-v2.md`](docs/integration-guide-v2.md)，变更见
 > [`CHANGELOG.md`](CHANGELOG.md)，发布说明见
 > [`docs/releases/v0.2.0.md`](docs/releases/v0.2.0.md)。
+>
+> 全部文档入口见 [`docs/index.md`](docs/index.md)。
 
 ## 安装
 
