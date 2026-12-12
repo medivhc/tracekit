@@ -89,8 +89,8 @@ PYTHONPATH=sdk/python python3 example/ecosystem/worker.py --dir ./out/ecosystem/
 
 ## 4. 集成审计整改回访
 
-原审计（[`integration-audit.md`](integration-audit.md)，基线 `2c54526`）的 P0/P1
-整改项回访结果：
+原审计（[`integration-audit-t07.md`](integration-audit-t07.md)，基线 `2c54526`）的
+P0/P1 整改项回访结果：
 
 | 项目 | 原结论 | 回访结论 | 关键证据 |
 | --- | --- | --- | --- |
