@@ -16,6 +16,14 @@ const (
 	textTimeLayout = "2006-01-02T15:04:05.000Z"
 	textKVIndent   = "    "
 	textKVWidth    = 100
+
+	// table columns reuse the text timestamp; ids are 0x + up to 16 hex
+	// digits. Event names are not truncated: a long name simply pushes the
+	// trailing columns right, exactly like --format text.
+	tableTimeWidth  = len(textTimeLayout)
+	tableLevelWidth = 5
+	tableEventWidth = 30
+	tableIDWidth    = 18
 )
 
 // writeEventText renders one event for humans: a fixed-width header followed
@@ -41,17 +49,12 @@ func writeEventText(w io.Writer, ev *tracekit.Event) error {
 	if _, err := io.WriteString(w, "\n"); err != nil {
 		return err
 	}
-	if len(ev.KV) == 0 {
+	tokens := sortedKVTokens(ev.KV)
+	if len(tokens) == 0 {
 		return nil
 	}
-	keys := make([]string, 0, len(ev.KV))
-	for k := range ev.KV {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
 	cur := textKVIndent
-	for i, k := range keys {
-		tok := k + "=" + formatKVValue(ev.KV[k])
+	for i, tok := range tokens {
 		sep := ""
 		if i > 0 && len(cur) > len(textKVIndent) {
 			sep = " "
@@ -66,6 +69,60 @@ func writeEventText(w io.Writer, ev *tracekit.Event) error {
 	}
 	_, err := io.WriteString(w, cur+"\n")
 	return err
+}
+
+// writeEventTableHeader prints the fixed table schema. Table output is
+// streaming: rows are aligned with constant-width columns, so memory stays
+// constant even for large result sets.
+func writeEventTableHeader(w io.Writer) error {
+	line := fmt.Sprintf("%-*s  %-*s  %-*s  %-*s  %-*s  %-*s  %s",
+		tableTimeWidth, "TIME",
+		tableLevelWidth, "LEVEL",
+		tableEventWidth, "EVENT",
+		tableIDWidth, "TRACE",
+		tableIDWidth, "SPAN",
+		tableIDWidth, "PARENT",
+		"KV")
+	_, err := io.WriteString(w, strings.TrimRight(line, " ")+"\n")
+	return err
+}
+
+// writeEventTable renders one event as a row. The KV column is a compact,
+// sorted key=value list so arbitrary fields stay visible without buffering
+// the whole result to discover a column set.
+func writeEventTable(w io.Writer, ev *tracekit.Event) error {
+	parent := ""
+	if ev.ParentID != 0 {
+		parent = formatID(ev.ParentID)
+	}
+	line := fmt.Sprintf("%s  %-*s  %-*s  %-*s  %-*s  %-*s  %s",
+		time.Unix(0, ev.TimeNS).UTC().Format(textTimeLayout),
+		tableLevelWidth, strings.ToUpper(ev.Level.String()),
+		tableEventWidth, ev.Name,
+		tableIDWidth, formatID(ev.TraceID),
+		tableIDWidth, formatID(ev.SpanID),
+		tableIDWidth, parent,
+		strings.Join(sortedKVTokens(ev.KV), " "))
+	_, err := io.WriteString(w, strings.TrimRight(line, " ")+"\n")
+	return err
+}
+
+// sortedKVTokens renders kv as sorted k=v tokens shared by text and table
+// output.
+func sortedKVTokens(kv map[string]any) []string {
+	if len(kv) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(kv))
+	for k := range kv {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	tokens := make([]string, len(keys))
+	for i, k := range keys {
+		tokens[i] = k + "=" + formatKVValue(kv[k])
+	}
+	return tokens
 }
 
 func writeEventLogfmt(w io.Writer, ev *tracekit.Event) error {

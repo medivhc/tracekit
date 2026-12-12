@@ -7,6 +7,7 @@ import (
 	"math"
 	"sort"
 	"strconv"
+	"text/tabwriter"
 	"time"
 
 	"medivhc/tracekit"
@@ -143,6 +144,12 @@ func writeAggResult(w io.Writer, res aggResult, format string) error {
 			"agg=%s field=%s value=%s events=%d samples=%d skipped=%d\n",
 			res.Agg, quoteIfAmbiguous(res.Field), value, res.Events, res.Samples, res.Skipped)
 		return err
+	case "table":
+		tw := tabwriter.NewWriter(w, 0, 8, 2, ' ', 0)
+		fmt.Fprintln(tw, "AGG\tFIELD\tVALUE\tEVENTS\tSAMPLES\tSKIPPED")
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%d\t%d\n",
+			res.Agg, res.Field, value, res.Events, res.Samples, res.Skipped)
+		return tw.Flush()
 	default: // text
 		_, err := fmt.Fprintf(w, "%s %s = %s  events=%d samples=%d skipped=%d\n",
 			res.Agg, quoteIfAmbiguous(res.Field), value, res.Events, res.Samples, res.Skipped)

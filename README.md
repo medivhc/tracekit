@@ -283,6 +283,9 @@ tracekit query --dir /var/log/tracekit --last 10m --kv 'status>=500'
 # 人类可读：固定宽度表头 + 缩进排序的 kv
 tracekit query --dir /var/log/tracekit --last 10m --format text
 
+# 表格：TIME LEVEL EVENT TRACE SPAN PARENT KV，一行一事件，方便横向扫读
+tracekit query --dir /var/log/tracekit --last 10m --level warn --format table
+
 # 单行 logfmt：一行一个 key=value，适合 grep/awk
 tracekit query --dir /var/log/tracekit --last 10m --format logfmt
 
@@ -314,10 +317,12 @@ tracekit version
 
 `--format jsonl`（默认）保持管道友好：stdin 读入、stdout 输出都是 NDJSON，
 可直接接 `jq`、`grep` 或再次喂给 `query`；`--format text` 输出对齐表头与缩进
-kv；`--format logfmt` 输出单行 `key=value`，适合 `grep`/`awk`，同时保留
-trace/span、level 与全部 kv。三种格式只改变展示，不改变筛选语义。
+kv；`--format table` 输出带表头的固定列宽表格（`TIME LEVEL EVENT TRACE SPAN
+PARENT KV`），适合横向扫读；`--format logfmt` 输出单行 `key=value`，适合
+`grep`/`awk`，同时保留 trace/span、level 与全部 kv。四种格式只改变展示，不改变
+筛选语义。
 
-`--agg sum|avg|p95` 不输出逐条事件，而是输出一个汇总对象（JSON/text/logfmt
+`--agg sum|avg|p95` 不输出逐条事件，而是输出一个汇总对象（JSON/text/table/logfmt
 由 `--format` 决定）：`events` 是命中事件数，`samples` 是参与聚合的数值数，
 `skipped` 是缺失或非数值字段数，`value` 是结果。`p95` 使用 nearest-rank
 （排序后取 `ceil(0.95*n)`），未命中样本时 `value=0`。
@@ -353,7 +358,8 @@ zcat old.ndjson.gz | tracekit query - --since 2026-12-01 --format text
 [docs/p2-query-hardening.md](docs/p2-query-hardening.md)、
 [docs/p3-query-ux.md](docs/p3-query-ux.md)、
 [docs/t07-query-cli-ux.md](docs/t07-query-cli-ux.md)、
-[docs/t09-query-polish.md](docs/t09-query-polish.md) 与
+[docs/t09-query-polish.md](docs/t09-query-polish.md)、
+[docs/t15-cli-ux.md](docs/t15-cli-ux.md) 与
 [docs/t11-release-regression.md](docs/t11-release-regression.md)，可运行示例见
 [example/demo](example/demo)。
 

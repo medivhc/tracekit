@@ -136,6 +136,23 @@ func TestQueryAggregateOutputFormats(t *testing.T) {
 	if out != wantLogfmt {
 		t.Fatalf("logfmt = %q, want %q", out, wantLogfmt)
 	}
+
+	out, _, err = runQueryString(t, append(args, "table"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := nonEmptyLines(out)
+	if len(lines) != 2 {
+		t.Fatalf("table = %q, want header + row", out)
+	}
+	wantHeader := []string{"AGG", "FIELD", "VALUE", "EVENTS", "SAMPLES", "SKIPPED"}
+	if got := strings.Fields(lines[0]); !equalStrings(got, wantHeader) {
+		t.Fatalf("table header = %v, want %v", got, wantHeader)
+	}
+	wantRow := []string{"sum", "dur", "600", "5", "3", "2"}
+	if got := strings.Fields(lines[1]); !equalStrings(got, wantRow) {
+		t.Fatalf("table row = %v, want %v", got, wantRow)
+	}
 }
 
 func TestQueryAggregateEmptyAndValidation(t *testing.T) {

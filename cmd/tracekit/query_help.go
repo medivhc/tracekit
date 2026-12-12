@@ -34,9 +34,10 @@ Filters (all selected conditions must match):
 
 Output:
   --limit N             stop after N matches
-  --format FORMAT       jsonl (default) | text | logfmt
+  --format FORMAT       jsonl (default) | text | table | logfmt
                           jsonl  one JSON event per line, pipe-friendly
                           text   aligned header + indented kv (human-friendly)
+                          table  fixed-width columns + header, one row per event
                           logfmt one key=value line, grep/awk-friendly
   --agg MODE            aggregate one numeric kv field: sum | avg | p95
   --agg-field KEY       numeric field to aggregate (default: dur)
@@ -50,6 +51,9 @@ Examples:
 
   # follow one trace across services
   tracekit query --dir ./out --trace 0x9f2c01ac --format text
+
+  # side-by-side rows for scanning a window
+  tracekit query --dir ./out --last 10m --level warn --format table
 
   # AND multiple field filters
   tracekit query --dir ./out --event 'queue.*' \
@@ -73,6 +77,9 @@ const queryExamples = `tracekit query examples
 
   # last 10 minutes, human-readable
   tracekit query --dir ./out --last 10m --format text
+
+  # compact table: TIME LEVEL EVENT TRACE SPAN PARENT KV
+  tracekit query --dir ./out --last 10m --level warn --format table
 
   # errors for one trace
   tracekit query --dir ./out --trace 0x9f2c01ac --level error --format text
