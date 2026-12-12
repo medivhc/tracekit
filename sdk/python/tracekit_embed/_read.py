@@ -399,11 +399,13 @@ def parse_kv_filter(raw: str) -> KVFilter:
             raise QueryError("missing key before !")
         return KVFilter(key=key, op="!exists")
 
+    # "==" must come before "=" so the longer alias wins at the same index.
     operators = (
         ("!=", "!="),
         ("!~", "!~"),
         (">=", ">="),
         ("<=", "<="),
+        ("==", "="),
         ("~", "~"),
         (">", ">"),
         ("<", "<"),

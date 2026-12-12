@@ -66,6 +66,13 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 	if err != nil {
 		return err
 	}
+	// A bounded snapshot should fail fast on a typo'd source. Follow mode is
+	// deliberately lenient: a directory or segment may appear later.
+	if !follow {
+		if err := validateQuerySources(f); err != nil {
+			return err
+		}
+	}
 	tf := &tailFormatter{filter: &f, projects: projectSet, asJSON: *asJSON}
 	if *interval <= 0 {
 		return fmt.Errorf("--interval must be positive")

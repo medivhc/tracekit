@@ -139,9 +139,9 @@ go test . -run 'TestDocs' -v
 
 ## 6. 已知缺口（不阻塞本次验收）
 
-- **跨端契约矩阵仍在独立分支**：`testdata/contract-matrix.json` 与
-  `docs/contract-matrix.md` 尚未合入 `origin/main`；合入后文档索引的传递可达性
-  测试应保持绿色。
+- **跨端契约矩阵已补齐（T-02）**：`testdata/contract-matrix.json`、
+  `docs/contract-matrix.md` 与 Go 核心/Go SDK/CLI/Python 四端测试已合入
+  `t02-productize`，文档索引的传递可达性测试保持绿色。
 - **部分项目仍 pin v0.1.0**：`t12-adoption` 记录了 fwdstack/certwarden 的依赖
   版本差异，指南按 v0.2 API 编写，迁移属于各项目侧工作。
 - **性能数据来自共享机器**：CLI 10/100 MB 的波动范围见
