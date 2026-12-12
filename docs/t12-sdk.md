@@ -83,6 +83,12 @@ for ev in reader.scan(event="queue.*", kv=["queue=inbound", "len>=64"],
 # 按 trace/span 关联；limit 跨文件累计
 events = reader.query(trace="0x9f2c01ac", limit=100)
 
+# reader.events(...) 是 query 的别名；直接迭代 Reader 等价于 scan
+for ev in reader.events(event="cert.*"):
+    print(ev.name)
+for ev in reader:
+    print(ev.ts_ns, ev.name)
+
 # 时间窗：RFC3339、datetime、Unix 秒/纳秒、相对时长
 recent = reader.query(since="10m")
 
@@ -107,7 +113,7 @@ print(agg_results_to_csv(reader.aggregate_groups(mode="count", group_by="level")
 | `Event` | 解码后的事件：`version/ts/ts_ns/level/trace_id/span_id/parent_id/name/kv/truncated`；`trace/span/parent` 为线上字符串 |
 | `QueryFilter` | `dir/files/trace/span/parent/event/kv/since/until/min_level/levels/limit/skip_bad` |
 | `KVFilter` | `key/value/op`；`KVFilter.parse("len>=64")` |
-| `Reader` | 绑定目录的 `scan/query/count/aggregate/aggregate_groups/files`；也可用顶层 `scan/query/aggregate/aggregate_groups` |
+| `Reader` | 绑定目录的 `scan/query/events/count/aggregate/aggregate_groups/files`；`reader(...)` 与 `reader.events(...)` 是 `query` 别名，`for ev in reader` 等价于 `scan`；也可用顶层 `scan/query/aggregate/aggregate_groups` |
 | `AggResult` | `agg/field/group_by/group/events/samples/skipped/value`，未分组时 JSON 省略 group 字段，与 CLI 一致 |
 | `agg_results_to_csv()` | 把聚合行渲染为 CLI `--format csv` 同款 CSV；`AggResult.to_csv_row()` 可取单行 |
 
@@ -138,6 +144,10 @@ key>=n 等    数值/时长比较；非数值字段不匹配
   `dir ... is a file; pass files=[...]`，不再静默返回空结果。
 - `skip_bad=True` 跳过坏行/超长行，继续扫描；默认立即失败，与 CLI 相同。
 - 显式文件不存在抛 `FileNotFoundError`；空目录返回空结果。
+- `Config.min_level`（以及 `emit`/`emit_span` 的 level）拼错时直接报错，消息带
+  合法取值 `trace|debug|info|warn|error|fatal`；`emit` 不再静默降级为 `info`。
+- 后台写盘失败不中断调用方，但会记录到 `tracer.last_error` /
+  `stats().last_error`，并与 `stats().write_errors` 一起增长。
 
 ## 4. 示例
 

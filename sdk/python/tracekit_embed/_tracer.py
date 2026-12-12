@@ -47,7 +47,6 @@ from ._schema import (
     encode_event,
     new_id,
     now_ns,
-    parse_level,
     try_parse_level,
 )
 
@@ -175,12 +174,18 @@ def parse_duration(value: "str | float | int") -> float:
     Bare numbers are seconds (the Python SDK's historical spelling); a string
     with unit suffixes accepts compound forms such as ``1h30m`` and ``1m30s``
     to match ``time.ParseDuration`` used by the Go tracer and CLI.
+
+    >>> parse_duration("100ms")
+    0.1
+    >>> parse_duration(2)
+    2.0
     """
     if isinstance(value, (int, float)):
         return float(value)
     text = str(value).strip().lower()
     if not text:
-        raise ValueError("empty duration")
+        raise ValueError(
+            "empty duration (want seconds or a duration such as 100ms)")
     try:
         return float(text)
     except ValueError:
@@ -191,13 +196,17 @@ def parse_duration(value: "str | float | int") -> float:
             sign = -1.0
         text = text[1:]
     if not text:
-        raise ValueError("invalid duration %r" % (value,))
+        raise ValueError(
+            "invalid duration %r (want a duration such as 100ms or 1h30m)"
+            % (value,))
     total = 0.0
     index = 0
     while index < len(text):
         match = _DURATION_RE.match(text, index)
         if match is None:
-            raise ValueError("invalid duration %r" % (value,))
+            raise ValueError(
+                "invalid duration %r (want a duration such as 100ms or 1h30m)"
+                % (value,))
         total += float(match.group(1)) * _DURATION_UNITS[match.group(2)]
         index = match.end()
     return sign * total
@@ -223,6 +232,7 @@ class Stats:
     persist: bool = False
     rejected: int = 0
     closed: bool = False
+    last_error: Optional[BaseException] = None
 
 
 class _Ring:
@@ -433,6 +443,14 @@ class Tracer:
         )
 
     def _validate_config(self) -> None:
+        raw_level = self.config.min_level
+        level = Level.TRACE if raw_level is None or raw_level == "" else try_parse_level(raw_level)
+        if level is None:
+            raise ErrInvalidConfig(
+                "tracekit_embed: invalid config: Config.min_level %r is not a "
+                "valid level (want trace|debug|info|warn|error|fatal)"
+                % (raw_level,))
+        self.config.min_level = level
         if self.config.capacity < 0:
             raise ErrInvalidConfig(
                 "tracekit_embed: invalid config: Config.capacity must be >= 0 "
@@ -515,6 +533,25 @@ class Tracer:
     def dir(self) -> str:
         return self._dir if self._enabled else ""
 
+    @property
+    def last_error(self) -> Optional[BaseException]:
+        """Last background write error, or ``None`` when writes are healthy."""
+        if self._sink is None:
+            return None
+        return self._sink.last_error
+
+    @staticmethod
+    def _emit_level(level: "Level | int | str") -> Level:
+        """Validate an emit level instead of silently downgrading typos."""
+        if level is None or level == "":
+            return Level.INFO
+        parsed = try_parse_level(level)
+        if parsed is None:
+            raise ValueError(
+                "tracekit_embed: invalid level %r "
+                "(want trace|debug|info|warn|error|fatal)" % (level,))
+        return parsed
+
     def _append(self, span: Span, level: Level, event: str,
                 fields: Iterable[Any]) -> None:
         if not self._enabled:
@@ -563,12 +600,12 @@ class Tracer:
         """Emit under the current context's span, or the process root span."""
         span = _current_span.get() or self._root
         prepared = self._merge_fields(fields, kv)
-        self._append(span, parse_level(level, default=Level.INFO), event, prepared)
+        self._append(span, self._emit_level(level), event, prepared)
 
     def emit_span(self, span: Span, level: "Level | int | str", event: str,
                   *fields: Any, **kv: Any) -> None:
         prepared = self._merge_fields(fields, kv)
-        self._append(span, parse_level(level, default=Level.INFO), event, prepared)
+        self._append(span, self._emit_level(level), event, prepared)
 
     def emit_root(self, level: "Level | int | str", event: str,
                   *fields: Any, **kv: Any) -> None:
@@ -679,6 +716,7 @@ class Tracer:
             stats.written = self._sink.written
             stats.write_errors = self._sink.write_errors
             stats.segments = self._sink.segments
+            stats.last_error = self._sink.last_error
         return stats
 
     def close(self) -> None:
@@ -751,6 +789,14 @@ class Tracer:
                   **kwargs: Any) -> "AggResult":
         """Aggregate one numeric kv field from this tracer's segments."""
         return self.reader().aggregate(mode=mode, field=field, **kwargs)
+
+    def aggregate_groups(
+        self, mode: str = "count", field: str = "dur",
+        group_by: str = "event", top: int = 0, **kwargs: Any,
+    ) -> "List[AggResult]":
+        """Grouped aggregate, mirroring ``Reader.aggregate_groups``."""
+        return self.reader().aggregate_groups(
+            mode=mode, field=field, group_by=group_by, top=top, **kwargs)
 
     def __enter__(self) -> "Tracer":
         return self

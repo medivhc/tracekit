@@ -11,6 +11,14 @@ version and remains `1`.
 
 ### Added
 
+- Python SDK 体验迭代（p27-pysdk-iter）：`Reader` 新增 `events()` 别名与
+  `__iter__`（迭代等价 `scan`），`Tracer` 新增 `aggregate_groups()` 快捷方式；
+  `Tracer.last_error` 与 `Stats.last_error` 暴露后台写盘异常。级别拼错不再
+  静默降级：`Config.min_level` 非法时抛带字段名的 `ErrInvalidConfig`，
+  `emit`/`emit_span` 非法级别直接抛 `ValueError`。`parse_id`/`parse_time`/
+  `parse_duration`/`parse_go_duration` 的错误消息补充期望格式；新增
+  `_read.py`/`_tracer.py` doctest 与 `test_doctests.py`、`test_sdk_ergonomics.py`，
+  并校对 README quickstart 与 `docs/t12-sdk.md`。
 - Python SDK 异常体系（T18）：新增 `TracekitError` 公共基类；
   `ErrInvalidConfig`/`QueryError` 仍继承 `ValueError`、`ErrClosed` 仍继承
   `RuntimeError`，现有 `except` 代码无需修改，同时可用一个

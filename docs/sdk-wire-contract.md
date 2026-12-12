@@ -75,6 +75,8 @@ Go writer 与 Python writer 都按下面的顺序输出，测试逐行断言 key
 | 字段 key 为空 | `field key must be a non-empty string` | 检查 helper 的第一个参数 |
 | 位置参数与 `kwargs` 重复 | `duplicate field key` | 同一个 key 只写一次 |
 | 非法 `*_TRACE_LEVEL` | `invalid ..._TRACE_LEVEL` 并列出允许值 | 改成 `trace|debug|info|warn|error|fatal` |
+| 非法 `Config.min_level` | `invalid config: Config.min_level ... is not a valid level` | 用 `Level` 枚举或合法名称/别名 |
+| `emit`/`emit_span` 级别拼错 | `invalid level 'loud' (want trace|...|fatal)` | 用 `Level` 或合法名称；不再静默降级 |
 | 非法容量/分段/刷新间隔 | 提示 `0` 表示默认值 | 传正整数；刷新间隔支持 `100ms`/`1h30m` |
 | `close()` 后调用 `flush()` | `ErrClosed ... call flush() before close()` | 把 `flush()` 放到 `close()` 之前 |
 
