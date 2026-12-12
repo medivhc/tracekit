@@ -18,6 +18,7 @@ See sdk/python/README.md for the environment-variable form and the
 compatibility matrix with sdk/go/tracekitx.
 """
 
+from ._errors import ErrClosed, ErrInvalidConfig, QueryError, TracekitError
 from ._schema import (
     Bool,
     Dur,
@@ -40,7 +41,6 @@ from ._read import (
     AggResult,
     Event,
     KVFilter,
-    QueryError,
     QueryFilter,
     Reader,
     aggregate,
@@ -59,8 +59,6 @@ from ._read import (
 from ._tracer import (
     VERSION,
     Config,
-    ErrClosed,
-    ErrInvalidConfig,
     Stats,
     Tracer,
     load_events,
@@ -88,6 +86,7 @@ __all__ = [
     "Span",
     "Stats",
     "Str",
+    "TracekitError",
     "Tracer",
     "Uint",
     "VERSION",

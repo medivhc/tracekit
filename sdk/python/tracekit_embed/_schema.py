@@ -15,9 +15,9 @@ import math
 import random
 import time
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from enum import IntEnum
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Tuple, Union
 
 
 class Level(IntEnum):
@@ -35,7 +35,7 @@ class Level(IntEnum):
         return _LEVEL_NAMES[int(self)]
 
 
-_LEVEL_NAMES = ("trace", "debug", "info", "warn", "error", "fatal")
+_LEVEL_NAMES: Tuple[str, ...] = ("trace", "debug", "info", "warn", "error", "fatal")
 
 
 def try_parse_level(value: "Level | str | int | None") -> Optional[Level]:
@@ -92,7 +92,7 @@ def Float(key: str, value: float) -> Field:
     return Field(key, float(value))
 
 
-def Dur(key: str, value: float) -> Field:
+def Dur(key: str, value: Union[float, timedelta]) -> Field:
     """Build a duration field from seconds (float) or ``datetime.timedelta``.
 
     The wire format stores durations as integer nanoseconds, matching
@@ -171,9 +171,9 @@ def encode_event(span: Span, level: Level, event: str, fields: Iterable[Field]) 
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
 
-def decode_events(lines: Iterable[str]) -> List[dict]:
+def decode_events(lines: Iterable[str]) -> List[Dict[str, Any]]:
     """Decode NDJSON lines, skipping blank and malformed ones."""
-    out: List[dict] = []
+    out: List[Dict[str, Any]] = []
     for line in lines:
         line = line.strip()
         if not line:

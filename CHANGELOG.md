@@ -11,6 +11,19 @@ version and remains `1`.
 
 ### Added
 
+- Python SDK 异常体系（T18）：新增 `TracekitError` 公共基类；
+  `ErrInvalidConfig`/`QueryError` 仍继承 `ValueError`、`ErrClosed` 仍继承
+  `RuntimeError`，现有 `except` 代码无需修改，同时可用一个
+  `except TracekitError` 兜底。异常集中到 `tracekit_embed/_errors.py`，子模块
+  原有导入路径保持同一对象；新增 `test_errors.py`。
+- Python 类型标注（T18）：随包发布 PEP 561 `py.typed` 并在
+  `pyproject.toml` 声明 package-data；补齐 `Tracer.reader/query/scan/aggregate`
+  与 `Reader.__call__` 的具体返回类型，新增 `test_typing.py` 校验全部函数标注、
+  `__all__` 与标记文件。
+- README quickstart 校验（T18）：新增 `test_readme_snippets.py`，编译
+  `sdk/python/README.md` 的全部 Python 代码块，并真实运行“最小接入”和
+  “显式配置”两个自包含片段，断言落盘事件与整数纳秒 `dur`，同时检查 bash
+  示例引用的脚本路径仍然存在。
 - 文档站第二轮迭代（p23-docsite-iter2）：新增
   [`docs/sdk-wire-contract.md`](docs/sdk-wire-contract.md)，固化跨语言 NDJSON
   顶层字段顺序/类型、kv 编码、8 MiB 行上限与加法兼容规则，并汇总 Python
@@ -110,6 +123,10 @@ version and remains `1`.
 
 ### Changed
 
+- Python SDK 文档（T18）：`sdk/python/README.md` 增加“异常层次”一节，说明
+  `TracekitError` 与 `ErrInvalidConfig`/`ErrClosed`/`QueryError` 的关系和兼容
+  基类；`docs/t12-sdk.md`、`docs/sdk-quickstart.md`、`docs/sdk-wire-contract.md`
+  同步异常基类说明。
 - Python SDK 错误文案（t16）：非法 `*_TRACE_LEVEL` 列出允许值；容量/分段/刷新
   间隔提示 `0` 表示默认值；`Config.dir` 指向文件时提示改用 `Reader(files=[...])`；
   emit 的空事件名、非 `Field` 位置参数、空 key 与重复 key 都给出修复建议；

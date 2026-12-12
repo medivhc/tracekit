@@ -1,0 +1,2 @@
+# Marker file for PEP 561. The implementation is inline-typed; keeping this
+# file in the package tells type checkers to use the annotations in the source.

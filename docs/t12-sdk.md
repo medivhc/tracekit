@@ -120,6 +120,9 @@ key>=n 等    数值/时长比较；非数值字段不匹配
 
 ### 3.3 错误
 
+- 所有 SDK 主动错误都继承 `TracekitError`。`ErrInvalidConfig` / `QueryError`
+  同时是 `ValueError`（兼容旧代码），`ErrClosed` 同时是 `RuntimeError`；
+  调用方既可精确捕获，也可用 `except TracekitError` 兜底。
 - `QueryError`：非法 JSON、坏过滤、`since > until`、超长行等；消息带
   `<path>:<line>`，便于定位半写入/坏段。`dir` 指向单个 `.ndjson` 时直接报
   `dir ... is a file; pass files=[...]`，不再静默返回空结果。

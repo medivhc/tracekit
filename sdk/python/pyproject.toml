@@ -16,3 +16,6 @@ classifiers = [
 
 [tool.setuptools]
 packages = ["tracekit_embed"]
+
+[tool.setuptools.package-data]
+tracekit_embed = ["py.typed"]
