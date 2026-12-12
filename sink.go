@@ -1,17 +1,9 @@
 package tracekit
 
 import (
-	"bufio"
-	"fmt"
-	"os"
 	"runtime"
 	"time"
 )
-
-// ensureDir creates the segment directory.
-func ensureDir(dir string) error {
-	return os.MkdirAll(dir, 0o755)
-}
 
 func (t *Tracer) flushLoop() {
 	defer t.wg.Done()
@@ -24,14 +16,14 @@ func (t *Tracer) flushLoop() {
 		case <-ticker.C:
 			t.flushMu.Lock()
 			t.drainLocked()
-			t.flushBufLocked()
+			t.flushSinkLocked()
 			t.flushMu.Unlock()
 		}
 	}
 }
 
 // drainLocked copies at most one ring's worth of events into the current
-// segment. Called with flushMu held. If the producer outran the ring, the
+// sink. Called with flushMu held. If the producer outran the ring, the
 // overwritten events were already counted by Emit; skip straight to the live
 // window instead of replaying stale slots.
 func (t *Tracer) drainLocked() {
@@ -85,70 +77,28 @@ func (t *Tracer) drainAllLocked() {
 }
 
 func (t *Tracer) writeLineLocked(line []byte) error {
-	if t.file == nil {
-		if err := t.openSegmentLocked(); err != nil {
-			return err
-		}
+	if t.sink == nil {
+		return nil
 	}
-	if t.segBytes > 0 && t.segBytes+int64(len(line)) > t.segmentBytes {
-		if err := t.rotateLocked(); err != nil {
-			return err
-		}
-	}
-	if _, err := t.buf.Write(line); err != nil {
+	if err := t.sink.WriteLine(line); err != nil {
 		return err
 	}
-	t.segBytes += int64(len(line))
 	t.written.Add(1)
 	return nil
 }
 
-func (t *Tracer) openSegmentLocked() error {
-	for {
-		name := fmt.Sprintf("%s/tracekit-%020d-%06d.ndjson", t.dir, t.startNS, t.segSeq)
-		t.segSeq++
-		f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-		if err != nil {
-			if os.IsExist(err) {
-				continue
-			}
-			return err
-		}
-		t.file = f
-		t.buf = bufio.NewWriterSize(f, 64<<10)
-		t.segBytes = 0
-		t.segments.Add(1)
-		return nil
+func (t *Tracer) flushSinkLocked() {
+	if t.sink == nil {
+		return
+	}
+	if err := t.sink.Flush(); err != nil {
+		t.writeErrors.Add(1)
+		t.lastErr = err
 	}
 }
 
-func (t *Tracer) rotateLocked() error {
-	if t.buf != nil {
-		if err := t.buf.Flush(); err != nil {
-			return err
-		}
-	}
-	if t.file != nil {
-		if err := t.file.Close(); err != nil {
-			return err
-		}
-	}
-	t.file = nil
-	t.buf = nil
-	return t.openSegmentLocked()
-}
-
-func (t *Tracer) flushBufLocked() {
-	if t.buf != nil {
-		if err := t.buf.Flush(); err != nil {
-			t.writeErrors.Add(1)
-			t.lastErr = err
-		}
-	}
-}
-
-// Flush synchronously drains the ring and flushes the segment writer. It is a
-// no-op when persistence is disabled and returns ErrClosed after Close.
+// Flush synchronously drains the ring and flushes the sink. It is a no-op when
+// persistence is disabled and returns ErrClosed after Close.
 func (t *Tracer) Flush() error {
 	if t == nil {
 		return nil
@@ -158,11 +108,11 @@ func (t *Tracer) Flush() error {
 	if t.closed.Load() {
 		return ErrClosed
 	}
-	if t.dir == "" {
+	if t.sink == nil {
 		return nil
 	}
 	t.drainAllLocked()
-	t.flushBufLocked()
+	t.flushSinkLocked()
 	return t.lastErr
 }
 
@@ -176,8 +126,8 @@ func (t *Tracer) LastError() error {
 	return t.lastErr
 }
 
-// Close stops the background writer, drains the ring, flushes and closes the
-// current segment. It is safe to call more than once.
+// Close stops the background writer, drains the ring and closes the sink. It
+// is safe to call more than once.
 func (t *Tracer) Close() error {
 	if t == nil {
 		return nil
@@ -196,23 +146,17 @@ func (t *Tracer) Close() error {
 		}
 		t.flushMu.Lock()
 		defer t.flushMu.Unlock()
-		// A memory-only tracer (Dir == "") has no sink. Draining it would
-		// attempt to open a segment under the empty path and fail on systems
-		// where the working directory root is not writable.
-		if t.dir != "" {
+		// A memory-only tracer (no sink) has nothing to drain. Draining it
+		// would attempt to write to an empty path on systems where the working
+		// directory root is not writable.
+		if t.sink != nil {
 			t.drainAllLocked()
-			if t.buf != nil {
-				if err := t.buf.Flush(); err != nil {
-					t.writeErrors.Add(1)
-					t.lastErr = err
-				}
+			if err := t.sink.Flush(); err != nil {
+				t.writeErrors.Add(1)
+				t.lastErr = err
 			}
-			if t.file != nil {
-				if err := t.file.Close(); err != nil {
-					t.lastErr = err
-				}
-				t.file = nil
-				t.buf = nil
+			if err := t.sink.Close(); err != nil {
+				t.lastErr = err
 			}
 		}
 		t.closeErr = t.lastErr

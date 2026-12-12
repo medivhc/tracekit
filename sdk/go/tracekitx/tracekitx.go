@@ -61,6 +61,15 @@ type (
 	// can query persisted segments without importing tracekit directly.
 	QueryFilter = tracekit.QueryFilter
 	KVFilter    = tracekit.KVFilter
+
+	// Backend/Sink alias the pluggable storage API so services can replace the
+	// default NDJSON segments without importing tracekit directly.
+	Backend       = tracekit.Backend
+	Sink          = tracekit.Sink
+	BackendConfig = tracekit.BackendConfig
+	SinkStats     = tracekit.SinkStats
+	SinkStatser   = tracekit.SinkStatser
+	NDJSONBackend = tracekit.NDJSONBackend
 )
 
 // Levels mirror tracekit.
@@ -90,8 +99,11 @@ const DefaultDir = "./out"
 // Config controls the process tracer. The zero value is memory-only.
 type Config struct {
 	// Dir is the NDJSON segment directory. Empty or "-" keeps events in
-	// memory only.
+	// memory only unless Backend is set.
 	Dir string
+	// Backend replaces the default NDJSON storage backend. Nil keeps the
+	// default behavior selected by Dir.
+	Backend Backend
 	// Capacity is the ring capacity in events. Zero uses tracekit's default.
 	Capacity int
 	// SegmentBytes is the approximate segment rotation threshold.
@@ -153,6 +165,7 @@ func Init(cfg Config) (*Runtime, error) {
 	tr, err := tracekit.Init(tracekit.Config{
 		Capacity:      cfg.Capacity,
 		Dir:           dir,
+		Backend:       cfg.Backend,
 		SegmentBytes:  cfg.SegmentBytes,
 		FlushInterval: cfg.FlushInterval,
 		MinLevel:      cfg.MinLevel,
@@ -160,6 +173,7 @@ func Init(cfg Config) (*Runtime, error) {
 	if err != nil {
 		return nil, fmt.Errorf("tracekitx: initialize: %w", err)
 	}
+	persist := tr.Stats().Persist
 	rt := &Runtime{
 		tracer:  tr,
 		root:    tr.StartSpan(tracekit.Span{}, service),
@@ -169,7 +183,7 @@ func Init(cfg Config) (*Runtime, error) {
 	rt.EmitRoot(LevelInfo, "trace.start",
 		Str("service", service),
 		Str("dir", dir),
-		Bool("persist", dir != ""),
+		Bool("persist", persist),
 		Str("sdk", "go"),
 		Str("version", Version),
 	)

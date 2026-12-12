@@ -60,6 +60,7 @@
 
 - [T-03 SDK 设计](t03-sdk.md)：值类型、span、上下文与 wire schema。
 - [T-04 SDK 健壮性](t04-sdk-robust.md)：ring 满、并发 writer、Close 竞态。
+- [存储后端 Backend/Sink](backends.md)：可插拔落盘目标、默认 NDJSON 实现与自定义示例。
 - [P7 SDK 生态迭代](p7-ecosystem.md)：版本号统一、双语言示例与审计回访。
 
 ## 查询语法

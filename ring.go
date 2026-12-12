@@ -1,11 +1,9 @@
 package tracekit
 
 import (
-	"bufio"
 	"crypto/rand"
 	"encoding/binary"
 	"fmt"
-	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -63,19 +61,14 @@ type Tracer struct {
 	// Persistence. All fields below are protected by flushMu except the
 	// atomics and the immutable config copied at Init.
 	dir           string
-	segmentBytes  int64
+	persist       bool
+	sink          Sink
 	flushInterval time.Duration
 	flushMu       sync.Mutex
-	file          *os.File
-	buf           *bufio.Writer
-	startNS       int64
-	segSeq        uint64
-	segBytes      int64
 	lineBuf       []byte
 	lastErr       error
 	written       atomic.Uint64
 	writeErrors   atomic.Uint64
-	segments      atomic.Uint64
 	stop          chan struct{}
 	wg            sync.WaitGroup
 	closeOnce     sync.Once
@@ -122,17 +115,29 @@ func Init(cfg Config) (*Tracer, error) {
 		slots:         make([]ringSlot, capacity),
 		minLevel:      cfg.MinLevel,
 		dir:           cfg.Dir,
-		segmentBytes:  segBytes,
 		flushInterval: period,
 		idBase:        randomBase(),
-		startNS:       time.Now().UnixNano(),
 		lineBuf:       make([]byte, 0, 1024),
 	}
 
-	if t.dir != "" {
-		if err := ensureDir(t.dir); err != nil {
+	backend := cfg.Backend
+	if backend == nil && t.dir != "" {
+		backend = NDJSONBackend{}
+	}
+	if backend != nil {
+		sink, err := backend.Open(BackendConfig{
+			Dir:          t.dir,
+			SegmentBytes: segBytes,
+			StartNS:      time.Now().UnixNano(),
+		})
+		if err != nil {
 			return nil, err
 		}
+		if sink == nil {
+			return nil, fmt.Errorf("tracekit: backend %T returned a nil sink", backend)
+		}
+		t.sink = sink
+		t.persist = true
 		t.stop = make(chan struct{})
 		t.wg.Add(1)
 		go t.flushLoop()
@@ -308,6 +313,10 @@ func (t *Tracer) Stats() Stats {
 			ringLen = t.capacity
 		}
 	}
+	var segments uint64
+	if reporter, ok := t.sink.(SinkStatser); ok {
+		segments = reporter.SinkStats().Segments
+	}
 	return Stats{
 		Capacity:    int(t.capacity),
 		Emitted:     w,
@@ -317,8 +326,8 @@ func (t *Tracer) Stats() Stats {
 		WriteErrors: t.writeErrors.Load(),
 		Rejected:    t.rejected.Load(),
 		RingLen:     int(ringLen),
-		Segments:    t.segments.Load(),
-		Persist:     t.dir != "",
+		Segments:    segments,
+		Persist:     t.persist,
 		Closed:      t.closed.Load(),
 	}
 }
