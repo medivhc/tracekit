@@ -87,6 +87,21 @@ class ExamplesRunnableTest(unittest.TestCase):
             payload = json.loads(proc.stdout)
             self.assertGreater(payload["samples"], 0)
 
+            proc = _run("sdk/python/examples/read_events.py", "--dir", demo,
+                        "--agg", "count", "--group-by", "level", "--top", "2")
+            rows = [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
+            self.assertGreaterEqual(len(rows), 1)
+            self.assertLessEqual(len(rows), 2)
+            self.assertEqual(rows[0]["agg"], "count")
+            self.assertEqual(rows[0]["group_by"], "level")
+
+            proc = _run("sdk/python/examples/read_events.py", "--dir", demo,
+                        "--agg", "count", "--group-by", "event", "--format", "csv")
+            lines = proc.stdout.strip().splitlines()
+            self.assertEqual(
+                lines[0], "agg,field,group_by,group,value,events,samples,skipped")
+            self.assertTrue(lines[1].startswith("count,,event,"))
+
     def test_fixture_examples(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             fixture = Path(tmp) / "fixture"

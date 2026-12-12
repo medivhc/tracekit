@@ -9,6 +9,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 
 from tracekit_embed import (
+    AGG_CSV_HEADER,
     AggResult,
     Config,
     Dur,
@@ -20,7 +21,9 @@ from tracekit_embed import (
     Reader,
     Str,
     Tracer,
+    agg_results_to_csv,
     aggregate,
+    aggregate_groups,
     decode_line,
     match_event_name,
     parse_go_duration,
@@ -328,6 +331,61 @@ class ReaderTest(unittest.TestCase):
         self.assertEqual(self.reader.aggregate(mode="avg", field="missing").value, 0)
         with self.assertRaises(QueryError):
             self.reader.aggregate(mode="median", field="dur")
+
+    def test_count_and_grouped_aggregates(self):
+        counted = self.reader.aggregate(mode="count", event="queue.*")
+        self.assertEqual(counted.agg, "count")
+        self.assertEqual(counted.field, "")
+        self.assertEqual((counted.events, counted.samples, counted.skipped),
+                         (3, 3, 0))
+        self.assertEqual(counted.value, 3)
+        self.assertEqual(counted.to_dict(), {
+            "agg": "count", "field": "", "events": 3,
+            "samples": 3, "skipped": 0, "value": 3,
+        })
+
+        groups = self.reader.aggregate_groups(
+            mode="count", group_by="level")
+        self.assertEqual(
+            [(g.group, g.value) for g in groups],
+            [("info", 2), ("error", 1), ("warn", 1)])
+        self.assertEqual(groups[0].group_by, "level")
+        self.assertIn("group_by", groups[0].to_dict())
+
+        sums = self.reader.aggregate_groups(
+            mode="sum", field="dur", group_by="kv:queue")
+        self.assertEqual(
+            [(g.group, g.value) for g in sums],
+            [("(missing)", 5_000_000.0), ("inbound", 2_000_000.0),
+             ("outbound", 1_000_000.0)])
+        self.assertEqual(
+            [g.group for g in self.reader.aggregate_groups(
+                mode="sum", field="dur", group_by="kv:missing")],
+            ["(missing)"])
+
+        top = self.reader.aggregate_groups(
+            mode="count", group_by="event", top=1)
+        self.assertEqual([(g.group, g.value) for g in top], [("queue.enqueue", 2)])
+
+        with self.assertRaises(QueryError):
+            self.reader.aggregate_groups(mode="count", group_by="service")
+        with self.assertRaises(QueryError):
+            self.reader.aggregate_groups(mode="count", group_by="")
+        with self.assertRaises(QueryError):
+            self.reader.aggregate_groups(mode="count", group_by="level", top=-1)
+
+    def test_agg_csv_export(self):
+        result = self.reader.aggregate(mode="sum", field="dur", event="http.*")
+        rendered = agg_results_to_csv([result])
+        lines = rendered.strip().splitlines()
+        self.assertEqual(lines[0], ",".join(AGG_CSV_HEADER))
+        self.assertEqual(
+            lines[1], "sum,dur,,,5000000,1,1,0")
+        self.assertEqual(result.to_csv_row()[4], "5000000")
+
+        group = self.reader.aggregate_groups(
+            mode="count", group_by="level", top=1)[0]
+        self.assertEqual(group.to_csv_row()[:4], ["count", "", "level", "info"])
 
     def test_filter_validation(self):
         empty = QueryFilter(trace="", min_level="")

@@ -37,15 +37,21 @@ Filters (all selected conditions must match):
 
 Output:
   --limit N             stop after N matches
-  --format FORMAT       jsonl (default) | text | table | logfmt
-                          jsonl  one JSON event per line, pipe-friendly
-                          text   aligned header + indented kv (human-friendly)
-                          table  fixed-width columns + header, one row per event
-                          logfmt one key=value line, grep/awk-friendly
-  --agg MODE            aggregate one numeric kv field: sum | avg | p95
-  --agg-field KEY       numeric field to aggregate (default: dur)
-                          p95 uses nearest-rank; missing/non-numeric fields
-                          are counted in "skipped", not treated as zero
+  --format FORMAT       jsonl (default) | json-array | csv | text | table | logfmt
+                          jsonl      one JSON event per line, pipe-friendly
+                          json-array one JSON array, for batch export
+                          csv        header + one row per event (kv as JSON)
+                          text       aligned header + indented kv (human-friendly)
+                          table      fixed-width columns + header, one row per event
+                          logfmt     one key=value line, grep/awk-friendly
+  --agg MODE            aggregate: count | sum | avg | p95
+  --agg-field KEY       numeric field for sum/avg/p95 (default: dur)
+                          count ignores --agg-field; p95 uses nearest-rank;
+                          missing/non-numeric fields are counted in "skipped",
+                          not treated as zero
+  --group-by DIM        group aggregates by level|event|trace|span|parent|kv:KEY
+  --top N               keep the top N groups by value (0 = all; requires
+                        --group-by)
   --examples            print examples and exit
 
 Examples:
@@ -74,6 +80,12 @@ Examples:
 
   # aggregate one numeric field (sum/avg/p95)
   tracekit query --dir ./out --event 'http.*' --agg p95 --agg-field dur
+
+  # count events by level, top 3 groups
+  tracekit query --dir ./out --last 1h --agg count --group-by level --top 3
+
+  # export a CSV batch
+  tracekit query --dir ./out --level error --format csv > errors.csv
 
 All conditions are AND; repeat --kv for more fields. Use --skip-bad for live
 or partially written segments. Run 'tracekit query --examples' for more.
@@ -115,6 +127,14 @@ const queryExamples = `tracekit query examples
   # average queue wait over the last 15 minutes
   tracekit query --dir ./out --event 'queue.*' --last 15m \
     --agg avg --agg-field wait
+
+  # count errors per level in the last hour, top 3
+  tracekit query --dir ./out --last 1h --agg count \
+    --group-by level --top 3 --format text
+
+  # sum bytes per event name, one CSV row per group
+  tracekit query --dir ./out --agg sum --agg-field bytes \
+    --group-by event --format csv > bytes.csv
 
 Tips:
   - all conditions are AND; repeat --kv for more fields

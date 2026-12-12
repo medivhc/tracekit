@@ -171,6 +171,14 @@ func scenarios(since string) []scenario {
 		{name: "limit-100", flags: []string{"--dir", "%DIR%", "--event", "queue.*", "--limit", "100"}},
 		{name: "text-1000", flags: []string{"--dir", "%DIR%", "--event", "http.*", "--limit", "1000", "--format", "text"}},
 		{name: "agg-p95-dur", flags: []string{"--dir", "%DIR%", "--event", "http.*", "--agg", "p95", "--agg-field", "dur"}},
+		// t17 aggregation/export shapes. Count scans every event; group-by adds
+		// a map per dimension; csv/json-array exercise the export encoders.
+		{name: "agg-count", flags: []string{"--dir", "%DIR%", "--agg", "count"}},
+		{name: "agg-count-by-event-top10", flags: []string{"--dir", "%DIR%", "--agg", "count", "--group-by", "event", "--top", "10"}},
+		{name: "agg-sum-bytes-by-event", flags: []string{"--dir", "%DIR%", "--agg", "sum", "--agg-field", "bytes", "--group-by", "event"}},
+		{name: "agg-p95-dur-by-status", flags: []string{"--dir", "%DIR%", "--agg", "p95", "--agg-field", "dur", "--group-by", "kv:status", "--top", "10"}},
+		{name: "format-csv", flags: []string{"--dir", "%DIR%", "--format", "csv"}},
+		{name: "format-json-array", flags: []string{"--dir", "%DIR%", "--format", "json-array"}},
 		{name: "stdin-glob", flags: []string{"-", "--event", "http.*"}, stdin: true},
 	}
 }

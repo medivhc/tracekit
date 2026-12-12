@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -162,6 +163,51 @@ func writeEventLogfmt(w io.Writer, ev *tracekit.Event) error {
 	b.WriteByte('\n')
 	_, err := io.WriteString(w, b.String())
 	return err
+}
+
+// eventCSVHeader is the stable export schema. Arbitrary kv fields cannot be
+// mapped to fixed columns, so the whole kv map is exported as compact JSON in
+// the last column. The header keeps the schema self-describing for spreadsheets
+// and downstream pipelines.
+var eventCSVHeader = []string{
+	"ts", "ts_ns", "level", "event", "trace", "span", "parent", "kv",
+}
+
+func writeEventCSVHeader(w io.Writer) error {
+	cw := csv.NewWriter(w)
+	if err := cw.Write(eventCSVHeader); err != nil {
+		return err
+	}
+	cw.Flush()
+	return cw.Error()
+}
+
+func writeEventCSVRow(w io.Writer, ev *tracekit.Event) error {
+	parent := ""
+	if ev.ParentID != 0 {
+		parent = tkwire.FormatID(ev.ParentID)
+	}
+	kv := "{}"
+	if len(ev.KV) > 0 {
+		if payload, err := json.Marshal(ev.KV); err == nil {
+			kv = string(payload)
+		}
+	}
+	cw := csv.NewWriter(w)
+	if err := cw.Write([]string{
+		time.Unix(0, ev.TimeNS).UTC().Format(time.RFC3339Nano),
+		strconv.FormatInt(ev.TimeNS, 10),
+		ev.Level.String(),
+		ev.Name,
+		tkwire.FormatID(ev.TraceID),
+		tkwire.FormatID(ev.SpanID),
+		parent,
+		kv,
+	}); err != nil {
+		return err
+	}
+	cw.Flush()
+	return cw.Error()
 }
 
 func formatKVValue(v any) string {

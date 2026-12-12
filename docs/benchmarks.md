@@ -574,3 +574,51 @@ p20 新增 `internal/tkwire`，把 NDJSON 行读取、行尾裁剪和 id 渲染�
   §9 的基线继续有效。
 - 因此 §1、§2、§5、§6、§9 的绝对数字和门槛无需调整；后续若再改 sink
   生命周期或共享 wire 辅助，按 §10.1 的命令重跑本节即可。
+
+## 11. P25 聚合与导出（`--agg count/--group-by`/CSV/JSON）
+
+> 测量：2026-12-13；代码含 `t17-query-agg`（基线 `f1b3070`）；本机 Go 1.23.1、
+> i7-12700（20 线程）、31 GiB、NVMe。数据集与 §5 相同：10 MB / 38,778 事件、
+> 100 MB / 387,552 事件，6 个分段；每场景 1 次预热 + 5 次测量取中位，stdout
+> 写 `/dev/null`。绝对耗时是趋势数据，不是 CI 门槛。
+
+复现命令（`bench/cli` 固定生成同一份确定性语料，并构建 `./cmd/tracekit`）：
+
+```bash
+go run ./bench/cli -dir /tmp/tracekit-bench -count 5 -keep
+```
+
+| 数据集 | 场景 | 事件数 | 中位耗时 | 峰值 RSS | 输入吞吐 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 10 MB | all（逐条 JSONL 基线） | 38,778 | 365 ms | 12 MB | 27 MB/s |
+| 10 MB | `--agg count` | 38,778 | 251 ms | 12 MB | 40 MB/s |
+| 10 MB | `--agg count --group-by event --top 10` | 38,778 | 238 ms | 12 MB | 42 MB/s |
+| 10 MB | `--agg sum --agg-field bytes --group-by event` | 38,778 | 219 ms | 12 MB | 46 MB/s |
+| 10 MB | `--agg p95 --agg-field dur --group-by kv:status --top 10` | 38,778 | 166 ms | 12 MB | 60 MB/s |
+| 10 MB | `--format csv` | 38,778 | 240 ms | 12 MB | 42 MB/s |
+| 10 MB | `--format json-array` | 38,778 | 271 ms | 12 MB | 37 MB/s |
+| 100 MB | all（逐条 JSONL 基线） | 387,552 | 3,655 ms | 12 MB | 27 MB/s |
+| 100 MB | `--agg count` | 387,552 | 2,207 ms | 12 MB | 45 MB/s |
+| 100 MB | `--agg count --group-by event --top 10` | 387,552 | 2,166 ms | 12 MB | 46 MB/s |
+| 100 MB | `--agg sum --agg-field bytes --group-by event` | 387,552 | 2,273 ms | 12 MB | 44 MB/s |
+| 100 MB | `--agg p95 --agg-field dur --group-by kv:status --top 10` | 387,552 | 2,619 ms | 17 MB | 38 MB/s |
+| 100 MB | `--format csv` | 387,552 | 3,250 ms | 12 MB | 31 MB/s |
+| 100 MB | `--format json-array` | 387,552 | 3,535 ms | 12 MB | 28 MB/s |
+
+观察：
+
+- **聚合比逐条输出便宜**：`count` 只扫描解码、不写 stdout，100 MB 约 2.2 s，
+  比默认 JSONL 的 3.7 s 快约 40%；`--group-by event` 只多一次 map 写入，差异在
+  噪声内。
+- **导出成本来自编码/写出**：`csv` 与 `json-array` 都要为每个事件序列化，
+  100 MB 分别约 3.25 s、3.54 s，与 JSONL 同量级；CSV 的 `kv` 列同样是紧凑 JSON，
+  不会因为列固定而丢字段。
+- **内存平稳**：除按状态分组时保留更多 p95 样本（17 MB）外，峰值 RSS 都在
+  12 MB；分组基数受 `--top` 限制时不会随事件数线性增长。
+- **p95 分组会收集样本**：`--agg p95 --group-by kv:status` 对每个分组保留数值，
+  因此比 `count`/`sum`/`avg` 多一次 append；这与 §1 的 p95 语义一致，未改变
+  nearest-rank 结果。
+
+聚合/导出的端到端命令与预期输出见
+[`example/query-agg`](../example/query-agg/README.md)，语法细节见
+[`query-cli-guide.md`](query-cli-guide.md#15-聚合)。

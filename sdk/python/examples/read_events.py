@@ -22,7 +22,13 @@ import sys
 from datetime import datetime, timezone
 from typing import Any, Dict, List
 
-from tracekit_embed import QueryFilter, aggregate, scan
+from tracekit_embed import (
+    QueryFilter,
+    agg_results_to_csv,
+    aggregate,
+    aggregate_groups,
+    scan,
+)
 
 
 def _csv(values: List[str]) -> List[str]:
@@ -79,9 +85,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--last", default=None, help="shortcut for --since now-D")
     parser.add_argument("--limit", type=int, default=0, help="stop after N matches")
     parser.add_argument("--skip-bad", action="store_true", help="skip malformed lines")
-    parser.add_argument("--format", choices=("jsonl", "logfmt"), default="jsonl")
-    parser.add_argument("--agg", choices=("sum", "avg", "p95"), default=None)
+    parser.add_argument("--format", choices=("jsonl", "logfmt", "csv"), default="jsonl")
+    parser.add_argument("--agg", choices=("count", "sum", "avg", "p95"), default=None)
     parser.add_argument("--agg-field", default="dur", help="numeric kv field (default: dur)")
+    parser.add_argument("--group-by", default="",
+                        help="aggregate group: level|event|trace|span|parent|kv:KEY")
+    parser.add_argument("--top", type=int, default=0,
+                        help="keep the top N aggregate groups (0 = all)")
     return parser
 
 
@@ -114,12 +124,31 @@ def main(argv=None) -> int:
     try:
         selection = QueryFilter(**filters)
         if args.agg:
+            if args.group_by:
+                results = aggregate_groups(
+                    selection, mode=args.agg, field=args.agg_field,
+                    group_by=args.group_by, top=args.top)
+                if args.format == "csv":
+                    sys.stdout.write(agg_results_to_csv(results))
+                else:
+                    for result in results:
+                        print(result.to_json())
+                return 0
+            if args.top:
+                raise ValueError("--top requires --group-by")
             result = aggregate(selection, mode=args.agg, field=args.agg_field)
-            print(result.to_json())
+            if args.format == "csv":
+                sys.stdout.write(agg_results_to_csv([result]))
+            else:
+                print(result.to_json())
             return 0
+        if args.group_by or args.top:
+            raise ValueError("--group-by/--top require --agg")
         for event in scan(selection):
             if args.format == "logfmt":
                 print(_logfmt(event))
+            elif args.format == "csv":
+                raise ValueError("--format csv requires --agg")
             else:
                 print(event.to_json())
     except (ValueError, OSError) as exc:

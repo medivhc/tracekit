@@ -38,12 +38,15 @@ from ._schema import (
 )
 from ._read import (
     MAX_LINE_BYTES,
+    AGG_CSV_HEADER,
     AggResult,
     Event,
     KVFilter,
     QueryFilter,
     Reader,
+    agg_results_to_csv,
     aggregate,
+    aggregate_groups,
     decode_line,
     match_event,
     match_event_name,
@@ -67,6 +70,7 @@ from ._tracer import (
 )
 
 __all__ = [
+    "AGG_CSV_HEADER",
     "AggResult",
     "Bool",
     "Config",
@@ -91,6 +95,8 @@ __all__ = [
     "Uint",
     "VERSION",
     "aggregate",
+    "aggregate_groups",
+    "agg_results_to_csv",
     "decode_events",
     "decode_line",
     "encode_event",

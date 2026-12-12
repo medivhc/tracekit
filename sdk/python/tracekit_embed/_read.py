@@ -15,6 +15,7 @@ Typical use::
 
     events = reader.query(trace="0x9f2c01ac")
     result = reader.aggregate(mode="avg", field="dur", event="http.*")
+    by_level = reader.aggregate_groups(mode="count", group_by="level")
 
 The implementation is intentionally small and standard-library only. It is a
 convenience reader, not a second storage engine: files are streamed in name
@@ -907,30 +908,104 @@ class Reader:
     def aggregate(self, mode: str = "avg", field: str = "dur", **kwargs: Any) -> "AggResult":
         return aggregate(self.filter(**kwargs), mode=mode, field=field)
 
+    def aggregate_groups(
+        self, mode: str = "count", field: str = "dur",
+        group_by: str = "event", top: int = 0, **kwargs: Any,
+    ) -> "List[AggResult]":
+        return aggregate_groups(
+            self.filter(**kwargs), mode=mode, field=field,
+            group_by=group_by, top=top)
+
 
 @dataclass
 class AggResult:
-    """Result of ``sum``/``avg``/``p95`` over one numeric kv field."""
+    """Result of ``count``/``sum``/``avg``/``p95``.
+
+    ``group_by`` and ``group`` are empty for ungrouped aggregates and are
+    omitted from ``to_dict``/JSON so the wire shape stays backward compatible.
+    """
 
     agg: str
     field: str
+    group_by: str = ""
+    group: str = ""
     events: int = 0
     samples: int = 0
     skipped: int = 0
     value: float = 0.0
 
     def to_dict(self) -> Dict[str, Any]:
-        return {
-            "agg": self.agg,
-            "field": self.field,
+        out: Dict[str, Any] = {"agg": self.agg, "field": self.field}
+        if self.group_by:
+            out["group_by"] = self.group_by
+            out["group"] = self.group
+        out.update({
             "events": self.events,
             "samples": self.samples,
             "skipped": self.skipped,
             "value": self.value,
-        }
+        })
+        return out
 
     def to_json(self) -> str:
         return json.dumps(self.to_dict(), ensure_ascii=False, separators=(",", ":"))
+
+    def to_csv_row(self) -> List[str]:
+        return [
+            self.agg,
+            self.field,
+            self.group_by,
+            self.group,
+            _format_number(self.value),
+            str(self.events),
+            str(self.samples),
+            str(self.skipped),
+        ]
+
+
+AGG_CSV_HEADER = [
+    "agg", "field", "group_by", "group", "value", "events", "samples", "skipped",
+]
+
+
+def agg_results_to_csv(results: Sequence[AggResult]) -> str:
+    """Render aggregate rows as CSV, matching ``tracekit query --format csv``."""
+    import csv
+    import io
+
+    buf = io.StringIO()
+    writer = csv.writer(buf, lineterminator="\n")
+    writer.writerow(AGG_CSV_HEADER)
+    for result in results:
+        writer.writerow(result.to_csv_row())
+    return buf.getvalue()
+
+
+def _format_number(value: float) -> str:
+    if not math.isfinite(value):
+        return "0"
+    if value == int(value):
+        return str(int(value))
+    text = repr(float(value))
+    if "e" in text or "E" in text:
+        # Go formats with 'f' (never exponent); expand small magnitudes.
+        text = format(value, ".17f").rstrip("0").rstrip(".")
+    return text
+
+
+_AGG_MODES = ("count", "sum", "avg", "p95")
+
+
+def _validate_aggregate(mode: str, field: str) -> str:
+    if mode not in _AGG_MODES:
+        raise QueryError(
+            'unknown agg %r (want "count", "sum", "avg", or "p95")' % (mode,))
+    if mode == "count":
+        return ""
+    if not field:
+        raise QueryError(
+            "agg field must not be empty (for durations use field='dur')")
+    return field
 
 
 def aggregate(
@@ -939,17 +1014,17 @@ def aggregate(
     field: str = "dur",
     **kwargs: Any,
 ) -> AggResult:
-    """Aggregate one numeric kv field with ``sum``, ``avg`` or ``p95``."""
-    if mode not in ("sum", "avg", "p95"):
-        raise QueryError('unknown agg %r (want "sum", "avg", or "p95")' % (mode,))
-    if not field:
-        raise QueryError(
-            "agg field must not be empty (for durations use field='dur')")
+    """Aggregate one numeric kv field with ``sum``, ``avg`` or ``p95``, or
+    count matching events with ``count``."""
+    field = _validate_aggregate(mode, field)
     result = AggResult(agg=mode, field=field)
     total = 0.0
     values: List[float] = []
     for event in scan(_coerce_filter(f, kwargs)):
         result.events += 1
+        if mode == "count":
+            result.samples += 1
+            continue
         if field not in event.kv:
             result.skipped += 1
             continue
@@ -961,13 +1036,128 @@ def aggregate(
         total += number
         if mode == "p95":
             values.append(number)
-    if mode == "sum":
+    if mode == "count":
+        result.value = float(result.events)
+    elif mode == "sum":
         result.value = total
     elif mode == "avg":
         result.value = total / result.samples if result.samples else 0.0
     else:
         result.value = _nearest_rank(values, 0.95)
     return result
+
+
+def aggregate_groups(
+    f: "Union[QueryFilter, str, os.PathLike[str], Sequence[Any], None]" = None,
+    mode: str = "count",
+    field: str = "dur",
+    group_by: str = "event",
+    top: int = 0,
+    **kwargs: Any,
+) -> List[AggResult]:
+    """Aggregate per group, mirroring ``tracekit query --agg ... --group-by``.
+
+    ``group_by`` accepts ``level``, ``event``, ``trace``, ``span``, ``parent``
+    or ``kv:KEY``. Rows are sorted by value descending then group key ascending;
+    ``top`` > 0 keeps only the leading rows.
+    """
+    field = _validate_aggregate(mode, field)
+    group_by = _normalize_group_by(group_by)
+    if top < 0:
+        raise QueryError("top must be >= 0 (0 means all groups)")
+    groups: Dict[str, AggResult] = {}
+    sums: Dict[str, float] = {}
+    values: Dict[str, List[float]] = {}
+    for event in scan(_coerce_filter(f, kwargs)):
+        key = _group_key(event, group_by)
+        result = groups.get(key)
+        if result is None:
+            result = AggResult(agg=mode, field=field, group_by=group_by, group=key)
+            groups[key] = result
+            sums[key] = 0.0
+            values[key] = []
+        result.events += 1
+        if mode == "count":
+            result.samples += 1
+            continue
+        if field not in event.kv:
+            result.skipped += 1
+            continue
+        number = _parse_kv_number(event.kv[field])
+        if number is None or not math.isfinite(number):
+            result.skipped += 1
+            continue
+        result.samples += 1
+        sums[key] += number
+        if mode == "p95":
+            values[key].append(number)
+    results = list(groups.values())
+    for result in results:
+        key = result.group
+        if mode == "count":
+            result.value = float(result.events)
+        elif mode == "sum":
+            result.value = sums[key]
+        elif mode == "avg":
+            result.value = (sums[key] / result.samples) if result.samples else 0.0
+        else:
+            result.value = _nearest_rank(values[key], 0.95)
+    results.sort(key=lambda r: (-r.value, r.group))
+    if top > 0:
+        results = results[:top]
+    return results
+
+
+def _normalize_group_by(group_by: str) -> str:
+    group_by = (group_by or "").strip()
+    if not group_by:
+        raise QueryError(
+            "group_by must not be empty "
+            "(want level|event|trace|span|parent|kv:KEY)")
+    if group_by in ("level", "event", "trace", "span", "parent"):
+        return group_by
+    if group_by.startswith("kv:"):
+        key = group_by[3:].strip()
+        if not key:
+            raise QueryError(
+                "group_by %r: missing kv field name (want kv:KEY)" % (group_by,))
+        return "kv:" + key
+    raise QueryError(
+        "group_by: unknown %r "
+        "(want level|event|trace|span|parent|kv:KEY)" % (group_by,))
+
+
+def _group_key(event: Event, group_by: str) -> str:
+    if group_by == "level":
+        return event.level.wire
+    if group_by == "event":
+        return event.name
+    if group_by == "trace":
+        return event.trace
+    if group_by == "span":
+        return event.span
+    if group_by == "parent":
+        return event.parent
+    key = group_by[3:]
+    if key not in event.kv:
+        return "(missing)"
+    return _format_kv_value(event.kv[key])
+
+
+def _format_kv_value(value: Any) -> str:
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, str):
+        if not value or any(ch in value for ch in " \t\r\n\"'=\\"):
+            return json.dumps(value, ensure_ascii=False)
+        return value
+    if isinstance(value, float):
+        return _format_number(value)
+    if isinstance(value, int):
+        return str(value)
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
 def _nearest_rank(values: List[float], percentile: float) -> float:

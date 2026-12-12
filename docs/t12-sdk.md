@@ -15,7 +15,7 @@ T-12 的目标是让 Python 服务在不依赖 Go 二进制、不启动子进程
 
 1. 写入：沿用现有 `Tracer`（后台 writer + 有界 ring + 轮转分段）；
 2. 读取：按 Go `QueryFilter` 语义选择事件，支持重复 `kv` 过滤；
-3. 聚合：`sum`/`avg`/`p95` 与 CLI `--agg` 对齐；
+3. 聚合：`count`/`sum`/`avg`/`p95`、`group_by` 分组与 CSV 导出，与 CLI `--agg` 对齐；
 4. 示例：真实目录查询 + 写后读闭环。
 
 非目标：
@@ -71,7 +71,7 @@ T-12 的目标是让 Python 服务在不依赖 Go 二进制、不启动子进程
 ## 3. Python 读 API
 
 ```python
-from tracekit_embed import Reader, Level
+from tracekit_embed import Reader, Level, agg_results_to_csv
 
 reader = Reader("./out")
 
@@ -89,6 +89,15 @@ recent = reader.query(since="10m")
 # 聚合一个数值字段（字符串形式的 Go 时长也可比较）
 avg = reader.aggregate(mode="avg", field="dur", event="http.*")
 print(avg.to_dict())
+
+# 计数，以及按维度分组（level/event/trace/span/parent/kv:KEY）
+print(reader.aggregate(mode="count", event="http.*").to_dict())
+for row in reader.aggregate_groups(mode="sum", field="dur",
+                                   group_by="kv:status", top=5):
+    print(row.group, row.value)
+
+# 导出与 CLI --format csv 相同的聚合 CSV
+print(agg_results_to_csv(reader.aggregate_groups(mode="count", group_by="level")))
 ```
 
 ### 3.1 类型
@@ -98,8 +107,9 @@ print(avg.to_dict())
 | `Event` | 解码后的事件：`version/ts/ts_ns/level/trace_id/span_id/parent_id/name/kv/truncated`；`trace/span/parent` 为线上字符串 |
 | `QueryFilter` | `dir/files/trace/span/parent/event/kv/since/until/min_level/levels/limit/skip_bad` |
 | `KVFilter` | `key/value/op`；`KVFilter.parse("len>=64")` |
-| `Reader` | 绑定目录的 `scan/query/count/aggregate/files`；也可用顶层 `scan/query/aggregate` |
-| `AggResult` | `agg/field/events/samples/skipped/value`，JSON 字段与 CLI 一致 |
+| `Reader` | 绑定目录的 `scan/query/count/aggregate/aggregate_groups/files`；也可用顶层 `scan/query/aggregate/aggregate_groups` |
+| `AggResult` | `agg/field/group_by/group/events/samples/skipped/value`，未分组时 JSON 省略 group 字段，与 CLI 一致 |
+| `agg_results_to_csv()` | 把聚合行渲染为 CLI `--format csv` 同款 CSV；`AggResult.to_csv_row()` 可取单行 |
 
 ### 3.2 kv 语法
 
@@ -133,7 +143,7 @@ key>=n 等    数值/时长比较；非数值字段不匹配
 
 | 示例 | 说明 |
 | --- | --- |
-| [`sdk/python/examples/read_events.py`](../sdk/python/examples/read_events.py) | 查询任意 SDK 写出的目录；支持 event/kv/level/trace/time/limit/agg，输出 jsonl 或 logfmt |
+| [`sdk/python/examples/read_events.py`](../sdk/python/examples/read_events.py) | 查询任意 SDK 写出的目录；支持 event/kv/level/trace/time/limit/agg、`--group-by`/`--top` 与 CSV，输出 jsonl/logfmt |
 | [`sdk/python/examples/query_demo.py`](../sdk/python/examples/query_demo.py) | 写事件后用 `Reader` 做过滤、级别、聚合与 trace 关联 |
 
 ```bash
@@ -142,10 +152,12 @@ PYTHONPATH=sdk/python python3 sdk/python/examples/read_events.py \
   --dir ./out --event 'queue.*' --kv 'len>=64' --format logfmt
 PYTHONPATH=sdk/python python3 sdk/python/examples/read_events.py \
   --dir ./out --event 'http.*' --agg p95 --agg-field dur
+PYTHONPATH=sdk/python python3 sdk/python/examples/read_events.py \
+  --dir ./out --agg count --group-by level --top 3 --format csv
 ```
 
 `read_events.py` 的默认输出是 NDJSON，可继续管道给 `jq` 或再次进入
-`tracekit query`。
+`tracekit query`；聚合结果也支持 `--format csv`。
 
 ## 5. 测试
 
@@ -158,7 +170,7 @@ PYTHONPATH=sdk/python python3 sdk/python/examples/read_events.py \
 - kv 全语法与缺失键语义、AND 组合；
 - level/trace/span/parent/时间窗/limit/去重/空目录/缺失文件；
 - 坏行、无换行半行与 `skip_bad`；
-- 写后读回、关闭后读取、`sum/avg/p95` 与 skipped 计数。
+- 写后读回、关闭后读取、`count/sum/avg/p95` 与 skipped 计数、分组与 CSV。
 
 ### 5.2 跨语言契约
 
@@ -168,6 +180,7 @@ PYTHONPATH=sdk/python python3 sdk/python/examples/read_events.py \
 | `TestPythonReadSDKInterop`（新增） | Go 写 → Python `read_events.py` | event/kv/trace 过滤、`avg dur` 结果 |
 | `test_python_reader_matches_cli_query` | Python 写 → CLI vs Python Reader | 9 组过滤结果逐条一致 |
 | `test_python_reader_matches_cli_aggregate` | 同上 | `sum/avg/p95` JSON 完全一致 |
+| `test_count_groups_and_csv_parity` | 同上 | `count`、分组排序/`top`、时间窗与 CSV 完全一致 |
 | `test_skip_bad_parity` | 同上 | 坏行默认失败、`--skip-bad` 结果一致 |
 
 ## 6. 验证
