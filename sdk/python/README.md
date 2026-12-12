@@ -263,8 +263,13 @@ tracer = Tracer(Config.from_env("CERTWARDEN", service="certwarden-agent"))
 | `duplicate field key` | 位置字段与 `**kwargs` 重复 | 每个 key 只传一次；`Dur` 等已类型化字段直接透传 |
 | `Config.dir ... is not a directory` | 把单个 `.ndjson` 传给 `Config.dir` | 目录才传 `dir`；单文件读写用 `Reader(files=[...])` |
 | `QueryError: dir ... is a file` | 把单个 `.ndjson` 传给 `dir` | 目录才传 `dir`；单文件用 `Reader(files=[...])` |
+| `QueryError: <path>:<line>: invalid NDJSON` | 段中混入坏行/截断行 | 默认严格模式会带路径行号；确认后可 `skip_bad=True` 诊断 |
+| `QueryError: since: invalid time ...` | 时间过滤写法不受支持 | 用 RFC3339、Unix 秒/纳秒或相对时长（`10m`/`1h30m`） |
+| `QueryError: min_level ... is not a valid level` | 级别名拼错 | 只用 `trace/debug/info/warn/error/fatal` 或其别名 |
 
-完整排障表见 [`docs/sdk-quickstart.md`](../../docs/sdk-quickstart.md#7-常见错误按症状)。
+完整排障表见 [`docs/sdk-quickstart.md`](../../docs/sdk-quickstart.md#7-常见错误按症状)，
+Python 侧 3 个具体例子见
+[§7.1](../../docs/sdk-quickstart.md#71-python-侧常见错误3-例)。
 
 ## 测试
 
@@ -287,6 +292,11 @@ PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -t sdk/py
   错误语义。
 - `test_cli_contract.py`：设置 `TRACEKIT_BIN` 后对比 Python Reader 与
   `tracekit query` 的过滤结果和聚合输出。
+- `test_wire_alignment.py`：NDJSON 顶层字段顺序/类型、Go 行解码、未知
+  加法字段忽略、`trunc_kv` 位置。
+- `test_error_messages.py`：读侧错误文本带字段名、`<path>:<line>` 与修复
+  建议（空过滤、坏行、超长行、非法级别/时间）。
 
 互相兼容性由仓库根目录的 Go 测试双向验证：`TestPythonSDKInterop` 用
-Python 写、Go 读；`TestPythonReadSDKInterop` 用 Go 写、Python 读。
+Python 写、Go 读；`TestPythonReadSDKInterop` 用 Go 写、Python 读；
+`TestPythonSDKNDJSONFieldAlignment` 逐行比较两种写入端的顶层字段顺序。

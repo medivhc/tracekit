@@ -164,16 +164,20 @@ def decode_line(line: "Union[str, bytes]") -> Event:
         try:
             line = line.decode("utf-8")
         except UnicodeDecodeError as exc:
-            raise QueryError("invalid UTF-8: %s" % exc) from exc
+            raise QueryError(
+                "invalid UTF-8: %s (segments must be UTF-8 NDJSON)" % exc) from exc
     text = line.strip()
     if not text:
-        raise QueryError("empty line")
+        raise QueryError("empty NDJSON line (want one JSON object per line)")
     try:
         raw = json.loads(text)
     except ValueError as exc:
-        raise QueryError("invalid JSON: %s" % exc) from exc
+        raise QueryError(
+            "invalid NDJSON: %s (want one compact JSON object per line)" % exc) from exc
     if not isinstance(raw, dict):
-        raise QueryError("event is not a JSON object")
+        raise QueryError(
+            "NDJSON line must be a JSON object, got %s (one event per line)"
+            % type(raw).__name__)
 
     ts_ns = raw.get("ts_ns")
     if not isinstance(ts_ns, int) or isinstance(ts_ns, bool):
@@ -392,11 +396,12 @@ def parse_kv_filter(raw: str) -> KVFilter:
     """Parse the same ``--kv`` grammar used by the tracekit CLI."""
     text = str(raw).strip()
     if not text:
-        raise QueryError("empty filter")
+        raise QueryError(
+            "empty kv filter (want key, key=value, key~substr, or key>=number)")
     if text.startswith("!") and not any(ch in text[1:] for ch in "=~<>!"):
         key = text[1:].strip()
         if not key:
-            raise QueryError("missing key before !")
+            raise QueryError("missing key before '!' (want !key for absence)")
         return KVFilter(key=key, op="!exists")
 
     # "==" must come before "=" so the longer alias wins at the same index.
@@ -424,11 +429,14 @@ def parse_kv_filter(raw: str) -> KVFilter:
     key = text[:index].strip()
     value = text[index + len(symbol):]
     if not key:
-        raise QueryError("missing key before %r" % symbol)
+        raise QueryError(
+            "missing key before %r (want key=value, key~substr, or key>=number)"
+            % symbol)
     if op == "=":
         op = ""
     if op in ("~", "!~") and value == "":
-        raise QueryError("substring filter needs a value")
+        raise QueryError(
+            "substring filter %r needs a value (want key~substr)" % symbol)
     return KVFilter(key=key, value=value, op=op)
 
 
@@ -492,24 +500,34 @@ class QueryFilter:
         self.trace_id = self._optional_id(self.trace, "trace")
         self.span_id = self._optional_id(self.span, "span")
         self.parent_id = self._optional_id(self.parent, "parent")
-        self.since_ns = parse_time(self.since)
-        self.until_ns = parse_time(self.until)
+        self.since_ns = self._parse_time_bound("since", self.since)
+        self.until_ns = self._parse_time_bound("until", self.until)
         if self.since_ns is not None and self.until_ns is not None and self.since_ns > self.until_ns:
-            raise QueryError("since is after until")
+            raise QueryError("since is after until (inclusive bounds)")
         if self.min_level is None or self.min_level == "":
             self.min_level_value = None
         else:
             level = try_parse_level(self.min_level)
             if level is None:
                 raise QueryError(
-                    "unknown level %r (want trace|debug|info|warn|error|fatal)"
+                    "min_level %r is not a valid level "
+                    "(want trace|debug|info|warn|error|fatal)"
                     % (self.min_level,)
                 )
             self.min_level_value = level
         self.limit = 0 if self.limit is None else int(self.limit)
         if self.limit < 0:
-            raise QueryError("limit must be >= 0")
+            raise QueryError("limit must be >= 0 (0 means no limit)")
         self.kv_filters = _coerce_kv_filters(self.kv)
+
+    @staticmethod
+    def _parse_time_bound(name: str, value: Any) -> Optional[int]:
+        try:
+            return parse_time(value)
+        except (TypeError, ValueError) as exc:
+            raise QueryError(
+                "%s: %s (want RFC3339, Unix seconds/nanoseconds, or a "
+                "relative duration such as 10m)" % (name, exc)) from exc
 
     @staticmethod
     def _optional_id(value: Any, name: str) -> Optional[int]:
@@ -706,7 +724,8 @@ def select_files(f: QueryFilter) -> List[str]:
     if f.dir:
         if os.path.isfile(f.dir):
             raise QueryError(
-                "dir %r is a file; pass files=[...] for a single segment" % (f.dir,))
+                "dir %r is a file (want a segment directory); pass "
+                "files=[...] or Reader(files=[...]) for a single segment" % (f.dir,))
         for match in _glob_files(os.path.join(f.dir, "*.ndjson")):
             add(match)
     out.sort()
@@ -759,7 +778,9 @@ def _scan(f: QueryFilter) -> Iterator[Event]:
             if too_long:
                 if f.skip_bad:
                     continue
-                raise QueryError("%s:%d: line exceeds %d bytes" % (path, line_no, MAX_LINE_BYTES))
+                raise QueryError(
+                    "%s:%d: line exceeds %d bytes (split the event or use "
+                    "skip_bad=True)" % (path, line_no, MAX_LINE_BYTES))
             if raw is None or not raw.strip():
                 continue
             try:
@@ -798,7 +819,9 @@ def _coerce_filter(source: Any, kwargs: Dict[str, Any]) -> QueryFilter:
         elif isinstance(source, (list, tuple)):
             kwargs.setdefault("files", tuple(source))
         else:
-            raise TypeError("expected QueryFilter, directory, or file list")
+            raise TypeError(
+                "expected QueryFilter, directory, file list, or None; got %s"
+                % type(source).__name__)
     return QueryFilter(**kwargs)
 
 
@@ -879,7 +902,8 @@ def aggregate(
     if mode not in ("sum", "avg", "p95"):
         raise QueryError('unknown agg %r (want "sum", "avg", or "p95")' % (mode,))
     if not field:
-        raise QueryError("field name must not be empty")
+        raise QueryError(
+            "agg field must not be empty (for durations use field='dur')")
     result = AggResult(agg=mode, field=field)
     total = 0.0
     values: List[float] = []

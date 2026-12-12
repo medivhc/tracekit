@@ -316,6 +316,56 @@ TRACE=$(./bin/tracekit query --dir ./out --event span.start \
 | 记录敏感信息 | 把 goal 正文、CSR、私钥、token 写进 kv | 只记录稳定标识、长度、状态；正文放日志而非 trace |
 | HTTP panic 被吞 | 中间件 recover 后没有重新抛出 | 记录 `http.request.panic` 后继续 `panic`，保持原行为 |
 
+### 7.1 Python 侧常见错误（3 例）
+
+下面三条是接入 Python SDK 时最常见的失败；T17 后错误文本会直接指出字段、
+文件行号和可执行的修复方式。
+
+**1. `ModuleNotFoundError: No module named 'tracekit_embed'`**
+
+原因：没有设置 `PYTHONPATH`，或没有安装仓库内的包。
+
+```bash
+PYTHONPATH=/path/to/tracekit/sdk/python python3 your_service.py
+# 或
+pip install -e /path/to/tracekit/sdk/python
+```
+
+**2. `ErrInvalidConfig: ... Config.dir '...ndjson' is not a directory`**
+
+原因：把单个分段文件当成目录传给 `Config.dir`/`Reader`。目录只用于
+`tracekit-*.ndjson` 分段；单文件读取要显式列出文件。
+
+```python
+from tracekit_embed import Config, Reader, Tracer
+
+# 写入：dir 必须是目录
+tracer = Tracer(Config(dir="./out", service="myapp"))
+tracer.close()
+
+# 读取单文件：用 files，而不是 dir
+events = Reader(files=["./out/tracekit-1.ndjson"]).query()
+```
+
+**3. `QueryError: <path>:<line>: invalid NDJSON: ...`**
+
+原因：段里混入了坏行（手工编辑、截断写入或非本 SDK 的日志）。默认严格模式
+会在错误里带 `<path>:<line>`；确认是尾部半行后重读，或诊断期跳过坏行。
+
+```python
+from tracekit_embed import QueryError, Reader
+
+reader = Reader("./out")
+try:
+    events = reader.query()
+except QueryError as exc:         # 文本带 <path>:<line>
+    print(f"bad segment line: {exc}")
+    events = reader.query(skip_bad=True)
+```
+
+文件末尾没有换行的半行会被自动忽略，等写者补全后下次读取即可；如果坏行在
+文件中间，应修复或隔离该段，不要用 `skip_bad` 长期掩盖。
+
 ## 8. 完整可运行示例
 
 下面两个文件就是本文的执行版本：Go 走 `Init → Start → Emit → Close → Query`，

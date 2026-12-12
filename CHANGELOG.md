@@ -81,6 +81,15 @@ version and remains `1`.
 - Python examples 回归（t16）：`sdk/python/tests/test_examples.py` 编译仓库内
   全部 Python 文件，并真实运行 `sdk/python/examples/`、`example/ecosystem`、
   `example/adoption/platoon` 与 bench，断言落盘事件，示例过期即测试失败。
+- NDJSON 字段对齐契约（T17）：新增
+  `sdk/python/tests/test_wire_alignment.py` 与根目录
+  `wire_alignment_test.go`，让 Go/Python 各写一个真实分段，逐行断言顶层字段
+  顺序为 `v,ts,ts_ns,level,trace,span,parent,event,kv`、JSON 类型一致，并验证
+  Python 可读 Go 行且忽略未知加法字段。`docs/contract-matrix.md` 增加对应
+  覆盖项与可执行入口。
+- Python 读侧错误提示（T17）：新增 `test_error_messages.py`，坏行/非对象
+  行、空 kv 过滤、非法 `min_level`/`since`、超长行、`dir` 指向文件与空聚合
+  字段现在都带字段名、`<path>:<line>` 和修复建议。
 
 ### Changed
 
@@ -91,6 +100,9 @@ version and remains `1`.
 - Python SDK 测试入口（t16）：文档与 CI 统一推荐
   `PYTHONPATH=sdk/python python3 -m pytest sdk/python/tests -q`，
   stdlib `unittest` 仍可直接运行同一套用例。
+- Python 接入文档（T17）：`docs/sdk-quickstart.md` §7.1 增加 3 个 Python 侧
+  常见错误（模块找不到、`Config.dir` 指向文件、坏行/`QueryError`），同步更新
+  `sdk/python/README.md` 的排障表与测试清单。
 - 落盘从 `Tracer` 内联的文件/缓冲区字段迁移到 `Sink` 接口；默认
   `NDJSONBackend` 的文件名、轮转阈值与错误统计语义保持不变，`Config` 仅新增
   可选 `Backend` 字段（零值行为与 v0.2.0 一致）。
