@@ -47,6 +47,10 @@ version and remains `1`.
   确定性分段断言 `--limit` 提前退出、每事件墙钟上界与分配上界，只做相对/
   数量级判断，避免易抖动的绝对耗时断言；`docs/benchmarks.md` 固化基线并
   说明门槛与复现方式（T-14）。
+- quickstart 三端统一校验：新增 `testdata/quickstart-events.json` 作为 Go SDK、
+  Python SDK、CLI 共用的 9 个业务事件契约，Go/Python 示例测试与
+  `scripts/verify-quickstart.sh` 都从该文件断言事件名、级别、字段和数值类型；
+  脚本一条命令跑完 build → Go/Python 示例 → CLI 查询（T-15 docsite）。
 
 ### Changed
 
@@ -58,6 +62,10 @@ version and remains `1`.
   kv 字段”的既有契约兼容。
 - `docs/index.md` 补齐 T-12、P7、审计回访与双语言示例入口，修复主分支上
   `docs/t12-adoption.md` 不可达导致的文档索引测试失败。
+- README 新增架构图与分层表（采集/缓冲/落盘/查询），并链接
+  `testdata/quickstart-events.json` 与 `scripts/verify-quickstart.sh`；
+  `docs/sdk-quickstart.md` §8/§9、`sdk/README.md`、`sdk/python/README.md`
+  同步三端统一示例说明，CI 增加 quickstart 校验步骤（T-15 docsite）。
 
 ### Fixed
 

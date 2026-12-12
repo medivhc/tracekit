@@ -108,6 +108,32 @@ curl -s 'localhost:8080/job?id=43&fail=1'
 5. **查询**：`tracekit query --file --span --event --kv k=v --since --until`；导出 JSONL
 6. **核心零依赖**：库与 SDK 仅 stdlib；可选 SQLite 历史桥使用纯 Go 驱动（无 cgo），见 [docs/p5-bridge.md](docs/p5-bridge.md)
 
+## 架构
+
+```text
+业务代码（Go: tracekitx / Python: tracekit_embed）
+  │  Emit / EmitSpan / EmitContext       热路径：零分配、不阻塞
+  ▼
+内存 ring（有界，默认 65,536 事件）  ──►  Snapshot / Query（进程内可查）
+  │  后台 writer（默认 100ms；单段 8 MiB 轮转）
+  ▼
+NDJSON 分段（*.ndjson，schema v1）
+  ├── tracekit query / stats / tail          命令行排障
+  ├── Python Reader（scan/query/aggregate）   程序化读取
+  └── tracekit bridge sync → SQLite          历史/离线查询
+```
+
+| 层 | 入口 | 职责 |
+| --- | --- | --- |
+| 采集 | `sdk/go/tracekitx`、`sdk/python/tracekit_embed` | 进程根 span、业务事件、HTTP 中间件；Go/Python 写同一 wire format |
+| 缓冲 | 核心 `tracekit` ring | 有界队列，满了丢最旧并计数；`Emit` 不等待磁盘 |
+| 落盘 | 后台 writer | 按 `FlushInterval` drain，按 `SegmentBytes` 轮转，失败计入 `Stats.WriteErrors` |
+| 查询 | `cmd/tracekit`、Python `Reader`、`bridge` | 同一过滤/聚合语义；`bridge` 把 NDJSON 同步到 SQLite |
+
+热路径只写 ring；落盘与查询都在后台或独立进程，因此 `Emit` 的延迟不随磁盘 I/O 抖动。
+Go 与 Python 的示例共用 [`testdata/quickstart-events.json`](testdata/quickstart-events.json)
+和 `./scripts/verify-quickstart.sh` 校验，CLI 是同一份事件的第三个消费端。
+
 ## 库接入最小示例
 
 ```go

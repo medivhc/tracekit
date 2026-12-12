@@ -32,6 +32,94 @@ func norm(s string) string {
 	return strings.TrimRight(strings.ReplaceAll(s, "\r\n", "\n"), " \t\n")
 }
 
+// quickstartSpec mirrors testdata/quickstart-events.json, the single source of
+// truth shared by the Go example test, the Python example test, and
+// scripts/verify-quickstart.sh. Keeping the event list in one file is what
+// stops the three surfaces from drifting apart.
+type quickstartSpec struct {
+	Service string            `json:"service"`
+	Events  []quickstartEvent `json:"events"`
+}
+
+type quickstartEvent struct {
+	Name    string   `json:"name"`
+	Level   string   `json:"level"`
+	Fields  []string `json:"fields"`
+	Numeric []string `json:"numeric"`
+}
+
+func loadQuickstartSpec(t *testing.T) quickstartSpec {
+	t.Helper()
+	body, err := os.ReadFile(filepath.Join(repoRoot(t), "testdata", "quickstart-events.json"))
+	if err != nil {
+		t.Fatalf("read quickstart spec: %v", err)
+	}
+	var spec quickstartSpec
+	if err := json.Unmarshal(body, &spec); err != nil {
+		t.Fatalf("parse quickstart spec: %v", err)
+	}
+	if len(spec.Events) == 0 {
+		t.Fatal("quickstart spec has no events")
+	}
+	return spec
+}
+
+// assertQuickstartEvents checks the documented contract: every spec event is
+// present at the declared level, with all listed fields, and numeric fields
+// decode as integers (durations are nanoseconds, never strings).
+func assertQuickstartEvents(t *testing.T, spec quickstartSpec, evs []tracekit.Event) {
+	t.Helper()
+	byName := make(map[string][]tracekit.Event)
+	for _, ev := range evs {
+		byName[ev.Name] = append(byName[ev.Name], ev)
+	}
+	for _, want := range spec.Events {
+		got := byName[want.Name]
+		if len(got) == 0 {
+			t.Fatalf("event %q missing; got %d events", want.Name, len(evs))
+		}
+		level, ok := tracekit.ParseLevel(want.Level)
+		if !ok {
+			t.Fatalf("spec event %q has unknown level %q", want.Name, want.Level)
+		}
+		ev := got[0]
+		if ev.Level != level {
+			t.Fatalf("%s level = %v, want %s", want.Name, ev.Level, want.Level)
+		}
+		for _, field := range want.Fields {
+			if _, ok := ev.KV[field]; !ok {
+				t.Fatalf("%s missing field %q: %v", want.Name, field, ev.KV)
+			}
+		}
+		for _, field := range want.Numeric {
+			raw, ok := ev.KV[field]
+			if !ok {
+				t.Fatalf("%s missing numeric field %q", want.Name, field)
+			}
+			num, ok := raw.(json.Number)
+			if !ok {
+				t.Fatalf("%s %s = %T(%v), want numeric", want.Name, field, raw, raw)
+			}
+			if _, err := num.Int64(); err != nil {
+				t.Fatalf("%s %s = %v, want integer nanoseconds", want.Name, field, raw)
+			}
+		}
+	}
+	if spec.Service == "" {
+		return
+	}
+	for _, ev := range evs {
+		if ev.Name != "trace.start" {
+			continue
+		}
+		if got, _ := ev.KV["service"].(string); got != spec.Service {
+			t.Fatalf("trace.start service = %q, want %q", got, spec.Service)
+		}
+		return
+	}
+	t.Fatal("trace.start event missing; cannot verify the service name")
+}
+
 // TestDocAndExamplesStayInSync is the anti-drift check for the quickstart.
 // The guide embeds the two runnable files verbatim, so a change to either side
 // fails here instead of shipping stale instructions.
@@ -93,20 +181,11 @@ func TestRunPersistsQueryableEvents(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Query: %v", err)
 	}
+	spec := loadQuickstartSpec(t)
+	assertQuickstartEvents(t, spec, evs)
 	byName := make(map[string][]tracekit.Event)
 	for _, ev := range evs {
 		byName[ev.Name] = append(byName[ev.Name], ev)
-	}
-
-	required := []string{
-		"queue.enqueue", "queue.dequeue", "queue.drop",
-		"pipeline.stage.end", "http.request.end", "ext.call.error",
-		"cert.renew", "udp.deliver", "tool.call",
-	}
-	for _, name := range required {
-		if len(byName[name]) == 0 {
-			t.Fatalf("event %q missing; got %d events", name, len(evs))
-		}
 	}
 
 	if got := byName["queue.drop"][0].Level; got != tracekit.LevelWarn {
@@ -192,30 +271,7 @@ func TestPythonExample(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Query: %v", err)
 	}
-	names := make(map[string]int, len(evs))
-	for _, ev := range evs {
-		names[ev.Name]++
-	}
-	for _, want := range []string{
-		"queue.enqueue", "queue.drop", "pipeline.stage.end", "http.request.end",
-		"ext.call.error", "cert.renew", "udp.deliver", "tool.call",
-	} {
-		if names[want] == 0 {
-			t.Fatalf("event %q missing; got %v", want, names)
-		}
-	}
-	for _, ev := range evs {
-		if ev.Name != "pipeline.stage.end" {
-			continue
-		}
-		raw, ok := ev.KV["dur"]
-		if !ok {
-			t.Fatalf("pipeline.stage.end has no dur: %v", ev.KV)
-		}
-		if _, ok := raw.(json.Number); !ok {
-			t.Fatalf("pipeline.stage.end dur = %T(%v), want numeric nanoseconds", raw, raw)
-		}
-	}
+	assertQuickstartEvents(t, loadQuickstartSpec(t), evs)
 }
 
 func pythonEnv(root string) []string {

@@ -19,7 +19,9 @@ v0.2.x 的加法 API，不改变 NDJSON schema。
 
 完整版（含 Go 对照、五项目事件表和常见错误）：
 [`docs/sdk-quickstart.md`](../../docs/sdk-quickstart.md)。可运行版本：
-[`sdk/python/examples/quickstart.py`](examples/quickstart.py)。
+[`sdk/python/examples/quickstart.py`](examples/quickstart.py)。它与 Go 示例共用
+[`testdata/quickstart-events.json`](../../testdata/quickstart-events.json)；
+`./scripts/verify-quickstart.sh` 用 CLI 校验 Python/Go/CLI 三端一致。
 
 1. **安装**：`PYTHONPATH=sdk/python` 或 `pip install -e sdk/python`（仅标准库）。
 2. **启动时初始化一次**：`Tracer(Config.from_env("MYAPP", service="myapp"))`。

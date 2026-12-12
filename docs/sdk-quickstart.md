@@ -537,7 +537,22 @@ go run ./cmd/tracekit query --dir ./out --event 'queue.*' --format text
 `ext.call.error`、`cert.renew`、`udp.deliver`、`tool.call` 事件，可用同一个
 CLI 查询。
 
+这 9 个业务事件的名称、级别、字段和数值类型固定在
+[`testdata/quickstart-events.json`](../testdata/quickstart-events.json)，由 Go
+测试、Python 测试和 `./scripts/verify-quickstart.sh` 三端共用。CLI 作为第三个
+消费端读取两个示例的落盘结果，并逐条比对事件集合，避免文档、Go SDK、Python
+SDK 各自漂移。
+
 ## 9. 验证清单
+
+一条命令校验 README 3 步快速上手与 SDK quickstart（Go/Python 示例、CLI
+查询、共享事件清单）：
+
+```bash
+./scripts/verify-quickstart.sh
+```
+
+也可以分开跑：
 
 ```bash
 # 文档与示例逐字一致，并实际执行两个示例
@@ -554,6 +569,8 @@ go test . -run 'TestDocs' -v
 通过标准：
 
 - `go test ./example/sdk-quickstart` 中文档片段与源码逐字一致；
+- `./scripts/verify-quickstart.sh` 用 `testdata/quickstart-events.json` 校验
+  Go、Python、CLI 三端的事件集合、级别、字段与数值类型一致；
 - Go/Python 示例都能被 CLI 查询到同一组事件；
 - `dur` 在两条链路上都是 JSON 数字（纳秒），`--agg p95` 有样本；
 - 关闭后 emit 只增加 `rejected`，不 panic、不写事件。
