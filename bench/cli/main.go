@@ -171,6 +171,7 @@ func scenarios(since string) []scenario {
 		{name: "time-window", flags: []string{"--dir", "%DIR%", "--since", since}},
 		{name: "limit-100", flags: []string{"--dir", "%DIR%", "--event", "queue.*", "--limit", "100"}},
 		{name: "text-1000", flags: []string{"--dir", "%DIR%", "--event", "http.*", "--limit", "1000", "--format", "text"}},
+		{name: "agg-p95-dur", flags: []string{"--dir", "%DIR%", "--event", "http.*", "--agg", "p95", "--agg-field", "dur"}},
 		{name: "stdin-glob", flags: []string{"-", "--event", "http.*"}, stdin: true},
 	}
 }

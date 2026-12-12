@@ -2,6 +2,7 @@ package tracekitx
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -66,8 +67,11 @@ func TestInitRejectsNegativeConfig(t *testing.T) {
 		if err == nil {
 			t.Fatalf("%s: Init = nil error", name)
 		}
-		if !strings.Contains(err.Error(), "tracekitx: initialize") {
-			t.Fatalf("%s: error = %v, want tracekitx: initialize prefix", name, err)
+		if !errors.Is(err, ErrInvalidConfig) {
+			t.Fatalf("%s: error = %v, want ErrInvalidConfig", name, err)
+		}
+		if !strings.Contains(err.Error(), "tracekitx: invalid config") {
+			t.Fatalf("%s: error = %v, want tracekitx: invalid config prefix", name, err)
 		}
 	}
 }

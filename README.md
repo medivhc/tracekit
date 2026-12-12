@@ -202,7 +202,8 @@ tracer.close()
 
 SDK 设计见 [`sdk/README.md`](sdk/README.md)、[`docs/t03-sdk.md`](docs/t03-sdk.md)
 与 [`docs/t04-sdk-robust.md`](docs/t04-sdk-robust.md)；Go SDK 的 v0.2 公开面与
-兼容策略见 [`docs/sdk-api-v0.2.md`](docs/sdk-api-v0.2.md)。
+兼容策略见 [`docs/sdk-api-v0.2.md`](docs/sdk-api-v0.2.md)，可直接复制的接入模板
+与错误语义见 [`docs/sdk-integration.md`](docs/sdk-integration.md)。
 
 ## 查询 CLI
 
@@ -219,6 +220,9 @@ tracekit query --dir /var/log/tracekit --last 10m --format text
 
 # 单行 logfmt：一行一个 key=value，适合 grep/awk
 tracekit query --dir /var/log/tracekit --last 10m --format logfmt
+
+# 聚合一个数值字段：sum | avg | p95（默认字段 dur）
+tracekit query --dir /var/log/tracekit --event 'http.*' --agg p95 --agg-field dur
 
 # 不确定参数/过滤写法时看示例
 tracekit query --help
@@ -241,11 +245,17 @@ tracekit version
 | `--kv k` / `!k` | 字段存在/不存在 |
 | `--since/--until` | RFC3339、日期、Unix、相对时间（`10m`、`1h30m`） |
 | `--last 10m` | 等价 `--since now-10m --until now` |
+| `--agg sum\|avg\|p95` | 聚合 `--agg-field`（默认 `dur`）的数值；p95 用 nearest-rank |
 
 `--format jsonl`（默认）保持管道友好：stdin 读入、stdout 输出都是 NDJSON，
 可直接接 `jq`、`grep` 或再次喂给 `query`；`--format text` 输出对齐表头与缩进
 kv；`--format logfmt` 输出单行 `key=value`，适合 `grep`/`awk`，同时保留
 trace/span、level 与全部 kv。三种格式只改变展示，不改变筛选语义。
+
+`--agg sum|avg|p95` 不输出逐条事件，而是输出一个汇总对象（JSON/text/logfmt
+由 `--format` 决定）：`events` 是命中事件数，`samples` 是参与聚合的数值数，
+`skipped` 是缺失或非数值字段数，`value` 是结果。`p95` 使用 nearest-rank
+（排序后取 `ceil(0.95*n)`），未命中样本时 `value=0`。
 
 `--help` 和 `--examples` 给出可直接复制的排障命令；参数拼错会提示
 `did you mean --format?`，`--dir`/`--file` 不存在会在扫描前直接报错，而不是
@@ -275,8 +285,9 @@ zcat old.ndjson.gz | tracekit query - --since 2026-12-01 --format text
 过滤，`--json` 输出带 `"project"` 归属的规范化 JSON。完整参数见
 [docs/p1-query-extras.md](docs/p1-query-extras.md)、
 [docs/p2-query-hardening.md](docs/p2-query-hardening.md)、
-[docs/p3-query-ux.md](docs/p3-query-ux.md) 与
-[docs/t07-query-cli-ux.md](docs/t07-query-cli-ux.md)，可运行示例见
+[docs/p3-query-ux.md](docs/p3-query-ux.md)、
+[docs/t07-query-cli-ux.md](docs/t07-query-cli-ux.md) 与
+[docs/t09-query-polish.md](docs/t09-query-polish.md)，可运行示例见
 [example/demo](example/demo)。
 
 ## 历史查询：NDJSON → SQLite 桥

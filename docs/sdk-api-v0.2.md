@@ -29,6 +29,7 @@
 | `Clip` | 按 UTF-8 边界截断诊断字符串 |
 | `TraceID` | 从 context 取 `0x` trace id；无 span 返回 `""` |
 | `ErrClosed` | `Flush` 在关闭后返回的哨兵错误 |
+| `ErrInvalidConfig` | 配置校验失败（`Init`/`InitFromEnv` 包装）的哨兵错误 |
 | `Version` | SDK/模块版本，当前 `0.2.0` |
 
 ### Runtime 方法
@@ -85,7 +86,21 @@ Close:
 - `Flush` 在关闭后返回 `ErrClosed`；`Snapshot/Query/Stats/LastError` 仍可用。
 - `Stats.Closed` 在关闭后为 true。
 
-### 2.4 环境变量
+### 2.4 错误语义
+
+| 入口 | 契约 |
+| --- | --- |
+| `Init` / `New` | 负 `Capacity`/`SegmentBytes`/`FlushInterval` 包装 `ErrInvalidConfig`；目录创建等 I/O 错误保留底层 `%w` |
+| `InitFromEnv` | 非法级别/容量/分段/刷新间隔包装 `ErrInvalidConfig`，错误文本带变量名和值 |
+| `Flush` | 关闭后返回 `ErrClosed`；写盘错误来自 sink，可用 `errors.Is` 判断 |
+| `Query` | 统一加 `tracekitx: query:` 前缀，底层错误保留可 `errors.Is/As` |
+| `Close` | 幂等，重复调用返回同一错误；不重复写 `trace.stop` |
+| `LastError` | 返回最近一次 sink 写/flush 错误；只用于诊断，不参与 emit 返回值 |
+
+所有配置错误都满足 `errors.Is(err, ErrInvalidConfig)`；关闭错误都满足
+`errors.Is(err, ErrClosed)`。SDK 的 emit/span 入口不返回 error、不 panic。
+
+### 2.5 环境变量
 
 `InitFromEnv(prefix, service)` 读取：
 
@@ -104,7 +119,7 @@ Close:
 - 非法数值/级别/时长返回错误，不静默降级。
 - 未配置 `DIR`/`PATH` 时默认 `./out`。
 
-### 2.5 事件兼容
+### 2.6 事件兼容
 
 - SDK 不改变核心编码：NDJSON schema 仍为 `v:1`。
 - 新增事件名/字段属于加法；读取方必须忽略未知 kv 字段。
@@ -128,6 +143,7 @@ Close:
 go test ./sdk/go/tracekitx
 go test -race ./sdk/go/tracekitx
 go test -run 'TestVersionMatchesModule|TestInitRejectsNegativeConfig|TestContextContract' ./sdk/go/tracekitx -v
+go test -run 'TestErrInvalidConfig|TestInitFromEnvInvalidConfig|TestQueryError' ./sdk/go/tracekitx -v
 ```
 
 `stability_test.go` 用编译期函数类型断言固定上述签名；删除或改签名会直接

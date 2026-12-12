@@ -24,10 +24,11 @@
 //
 // The exported surface is stable for the v0.2.x series: New, Init, InitFromEnv,
 // Config, Runtime and its methods, the Level/Field/Span/Stats/Event aliases,
-// ErrClosed, Version and the field constructors. Changes in v0.2.x are additive
-// and keep the NDJSON schema at v:1. A nil *Runtime and a disabled runtime are
-// no-ops; Start always returns a non-nil context; Close is idempotent and
-// rejects later emits with Stats.Rejected.
+// ErrClosed, ErrInvalidConfig, Version and the field constructors. Changes in
+// v0.2.x are additive and keep the NDJSON schema at v:1. A nil *Runtime and a
+// disabled runtime are no-ops; Start always returns a non-nil context; Close is
+// idempotent and rejects later emits with Stats.Rejected. Configuration
+// failures wrap ErrInvalidConfig; query failures wrap "tracekitx: query".
 //
 // See docs/sdk-api-v0.2.md for the full contract.
 package tracekitx
@@ -118,10 +119,29 @@ type Runtime struct {
 	closeErr  error
 }
 
+// validateConfig rejects negative sizes before touching the filesystem or the
+// core tracer. All failures wrap ErrInvalidConfig so callers have one stable
+// check for bad configuration.
+func validateConfig(cfg Config) error {
+	if cfg.Capacity < 0 {
+		return fmt.Errorf("%w: capacity must be >= 0, got %d", ErrInvalidConfig, cfg.Capacity)
+	}
+	if cfg.SegmentBytes < 0 {
+		return fmt.Errorf("%w: segment bytes must be >= 0, got %d", ErrInvalidConfig, cfg.SegmentBytes)
+	}
+	if cfg.FlushInterval < 0 {
+		return fmt.Errorf("%w: flush interval must be >= 0, got %s", ErrInvalidConfig, cfg.FlushInterval)
+	}
+	return nil
+}
+
 // Init creates a tracer, installs it as tracekit's process default and creates
 // a root span named after Config.Service. The caller must Close the runtime to
 // flush pending events.
 func Init(cfg Config) (*Runtime, error) {
+	if err := validateConfig(cfg); err != nil {
+		return nil, err
+	}
 	service := strings.TrimSpace(cfg.Service)
 	if service == "" {
 		service = "service"
@@ -191,28 +211,32 @@ func InitFromEnv(prefix, service string) (*Runtime, error) {
 	if raw := get("_TRACE_LEVEL"); raw != "" {
 		level, ok := tracekit.ParseLevel(strings.ToLower(raw))
 		if !ok {
-			return nil, fmt.Errorf("tracekitx: invalid %s_TRACE_LEVEL %q", prefix, raw)
+			return nil, fmt.Errorf("%w: %s_TRACE_LEVEL=%q (want trace|debug|info|warn|error|fatal)",
+				ErrInvalidConfig, prefix, raw)
 		}
 		cfg.MinLevel = level
 	}
 	if raw := get("_TRACE_CAPACITY"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 0 {
-			return nil, fmt.Errorf("tracekitx: invalid %s_TRACE_CAPACITY %q", prefix, raw)
+			return nil, fmt.Errorf("%w: %s_TRACE_CAPACITY=%q (want a non-negative integer)",
+				ErrInvalidConfig, prefix, raw)
 		}
 		cfg.Capacity = n
 	}
 	if raw := get("_TRACE_SEGMENT_BYTES"); raw != "" {
 		n, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || n < 0 {
-			return nil, fmt.Errorf("tracekitx: invalid %s_TRACE_SEGMENT_BYTES %q", prefix, raw)
+			return nil, fmt.Errorf("%w: %s_TRACE_SEGMENT_BYTES=%q (want a non-negative integer)",
+				ErrInvalidConfig, prefix, raw)
 		}
 		cfg.SegmentBytes = n
 	}
 	if raw := get("_TRACE_FLUSH"); raw != "" {
 		d, err := time.ParseDuration(raw)
 		if err != nil || d <= 0 {
-			return nil, fmt.Errorf("tracekitx: invalid %s_TRACE_FLUSH %q", prefix, raw)
+			return nil, fmt.Errorf("%w: %s_TRACE_FLUSH=%q (want a positive duration such as 100ms)",
+				ErrInvalidConfig, prefix, raw)
 		}
 		cfg.FlushInterval = d
 	}
@@ -535,7 +559,11 @@ func (r *Runtime) Query(f tracekit.QueryFilter) ([]Event, error) {
 	if !r.ready() {
 		return nil, nil
 	}
-	return r.tracer.Query(f)
+	events, err := r.tracer.Query(f)
+	if err != nil {
+		return nil, fmt.Errorf("tracekitx: query: %w", err)
+	}
+	return events, nil
 }
 
 // Stats returns tracekit counters, including Dropped/Rejected/Closed. It

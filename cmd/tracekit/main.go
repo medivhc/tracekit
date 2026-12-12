@@ -93,6 +93,8 @@ Query flags:
   --format FORMAT    jsonl (default; one event per line, pipe-friendly)
                      text (aligned, human-readable) or logfmt (one line of
                      key=value pairs, grep/awk-friendly)
+  --agg MODE         aggregate a numeric kv field: sum|avg|p95
+  --agg-field KEY    numeric field for --agg (default dur)
   --examples         print runnable query examples and exit
   Positional files are treated like --file; "-" reads stdin.
   Default output is NDJSON, so query is a filter in a pipeline.
@@ -147,6 +149,8 @@ func runQuery(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	addFilterFlags(fs, &o)
 	limit := fs.Int("limit", 0, "maximum matches")
 	format := fs.String("format", "jsonl", "output format: jsonl|text|logfmt")
+	agg := fs.String("agg", "", "aggregate numeric field: sum|avg|p95")
+	aggField := fs.String("agg-field", "dur", "numeric kv field for --agg")
 	examples := fs.Bool("examples", false, "print examples and exit")
 	// Go's flag package stops at the first positional argument, so a bare "-"
 	// written before the filters would otherwise swallow them. Pull it out
@@ -190,6 +194,29 @@ func runQuery(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	}
 	if err := validateQuerySources(f); err != nil {
 		return err
+	}
+
+	if *agg == "" {
+		if *aggField != "dur" {
+			return errors.New("--agg-field requires --agg")
+		}
+	} else {
+		if err := validateAgg(*agg); err != nil {
+			return err
+		}
+		field := strings.TrimSpace(*aggField)
+		if field == "" {
+			return errors.New("--agg-field: field name must not be empty")
+		}
+		res, err := aggregateQuery(f, stdin, useStdin, *agg, field)
+		if err != nil {
+			return err
+		}
+		w := bufio.NewWriterSize(stdout, 64<<10)
+		if err := writeAggResult(w, res, *format); err != nil {
+			return err
+		}
+		return w.Flush()
 	}
 
 	w := bufio.NewWriterSize(stdout, 64<<10)

@@ -38,6 +38,10 @@ Output:
                           jsonl  one JSON event per line, pipe-friendly
                           text   aligned header + indented kv (human-friendly)
                           logfmt one key=value line, grep/awk-friendly
+  --agg MODE            aggregate one numeric kv field: sum | avg | p95
+  --agg-field KEY       numeric field to aggregate (default: dur)
+                          p95 uses nearest-rank; missing/non-numeric fields
+                          are counted in "skipped", not treated as zero
   --examples            print examples and exit
 
 Examples:
@@ -57,6 +61,9 @@ Examples:
 
   # machine-readable output for jq
   tracekit query --dir ./out --since 2026-12-01 | jq .
+
+  # aggregate one numeric field (sum/avg/p95)
+  tracekit query --dir ./out --event 'http.*' --agg p95 --agg-field dur
 
 All conditions are AND; repeat --kv for more fields. Use --skip-bad for live
 or partially written segments. Run 'tracekit query --examples' for more.
@@ -83,6 +90,15 @@ const queryExamples = `tracekit query examples
 
   # JSONL is the default; jq/grep/another query can consume it
   tracekit query --dir ./out --level warn | jq -c '{event, kv}'
+
+  # aggregate latency for a time window (sum, avg, or p95)
+  tracekit query --dir ./out --event 'http.*' \
+    --since 2026-12-01T00:00:00Z --until 2026-12-01T01:00:00Z \
+    --agg p95 --agg-field dur --format text
+
+  # average queue wait over the last 15 minutes
+  tracekit query --dir ./out --event 'queue.*' --last 15m \
+    --agg avg --agg-field wait
 
 Tips:
   - all conditions are AND; repeat --kv for more fields
