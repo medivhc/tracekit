@@ -257,6 +257,14 @@ class ReaderTest(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             Reader(files=[os.path.join(self.dir, "missing.ndjson")]).query()
 
+    def test_dir_pointing_at_file_is_rejected(self):
+        path = os.path.join(self.dir, "tracekit-1.ndjson")
+        with self.assertRaises(QueryError) as ctx:
+            Reader(dir=path).query()
+        self.assertIn("is a file", str(ctx.exception))
+        self.assertIn("files=", str(ctx.exception))
+        self.assertEqual(len(Reader(files=[path]).query()), 3)
+
     def test_skip_bad_and_partial_last_line(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "tracekit-1.ndjson")

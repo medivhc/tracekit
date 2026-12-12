@@ -215,7 +215,9 @@ print(st.emitted, st.rejected, st.closed)
 tracer = Tracer(Config.from_env("CERTWARDEN", service="certwarden-agent"))
 ```
 
-非法级别/数值/时长在构造 `Config` 时抛 `ValueError`，与 Go 返回错误一致。
+非法级别/数值/时长在构造 `Config` 时抛 `ValueError`，与 Go 返回错误一致；
+构造器错误带 `tracekit_embed: invalid config:` 前缀和字段名，环境变量错误带
+完整变量名（例如 `<PREFIX>_TRACE_FLUSH`）。
 
 ## 与 Go SDK 的差异
 
@@ -241,7 +243,8 @@ tracer = Tracer(Config.from_env("CERTWARDEN", service="certwarden-agent"))
 | 关闭后 emit 无效果 | `close()` 已开始 | 属预期：只累计 `stats().rejected`，不抛异常 |
 | `flush()` 抛 `ErrClosed` | 在 `close()` 之后调用 | 把 `flush()` 放在 `close()` 前 |
 | 写入成为热路径瓶颈 | Python 每次 emit 都做 JSON 编码 | 热路径改用 Go SDK；Python 只用于控制面/批处理 |
-| 配置启动即失败 | 非法级别/容量/刷新间隔 | 按 `ValueError` 文本里的变量名修正 |
+| 配置启动即失败 | 非法级别/容量/刷新间隔 | 按 `ValueError` 文本里的变量名/字段名修正；前缀为 `tracekit_embed: invalid config:` |
+| `QueryError: dir ... is a file` | 把单个 `.ndjson` 传给 `dir` | 目录才传 `dir`；单文件用 `Reader(files=[...])` |
 
 完整排障表见 [`docs/sdk-quickstart.md`](../../docs/sdk-quickstart.md#7-常见错误按症状)。
 

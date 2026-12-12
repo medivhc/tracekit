@@ -419,6 +419,8 @@ tracekit bridge sync --db /var/lib/tracekit/trace.db --dir /var/log/tracekit --f
 [docs/integration-guide-v2.md](docs/integration-guide-v2.md)；5 个项目的
 10 分钟可复制接入片段见 [docs/adoption/](docs/adoption/README.md)；
 T-12 下游接入演示的交付与验证见 [docs/t12-adoption.md](docs/t12-adoption.md)；
+P18 接入方常见坑与 SDK 错误文案改进见
+[docs/p18-adoption-iter.md](docs/p18-adoption-iter.md)；
 P7 SDK 生态迭代见 [docs/p7-ecosystem.md](docs/p7-ecosystem.md)，T-07 审计整改
 回访见 [docs/integration-audit-followup.md](docs/integration-audit-followup.md)，
 五项目最新覆盖巡检见 [docs/integration-audit.md](docs/integration-audit.md)；

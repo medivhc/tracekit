@@ -36,6 +36,7 @@
 - [fwdstack（Go）](adoption/fwdstack.md)
 - [certwarden（Go）](adoption/certwarden.md)
 - [T-12 接入演示交付说明](t12-adoption.md)
+- [P18 接入方坑清单与 SDK 错误改进](p18-adoption-iter.md)：五项目走查、28 条 checklist、错误文案改动。
 - [可运行示例](../example/adoption/README.md)
 
 ## SDK
@@ -93,6 +94,7 @@
 ## 历史工作包
 
 - [WT-A 接入覆盖巡检](integration-audit.md)：五项目关键事件 ≥3 类、生产接线与全量测试复核。
+- [P18 接入方坑清单](p18-adoption-iter.md)：从五项目用法反推的常见坑与 SDK 错误文案改进。
 - [T-07 集成审计](integration-audit-t07.md)：原始五项目审计的过程与结论。
 - [集成审计整改回访](integration-audit-followup.md)：T-07 整改项在 v0.2.0 后的复核。
 - [T-14 v0.2 发布准备](t14-release-v02.md)：版本/发布元数据对齐、CLI 查询基线

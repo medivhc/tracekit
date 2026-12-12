@@ -561,6 +561,14 @@ func (r *Runtime) Query(f tracekit.QueryFilter) ([]Event, error) {
 	if !r.ready() {
 		return nil, nil
 	}
+	// QueryFilter.Dir means a segment directory. Passing a single *.ndjson
+	// file used to glob "<file>/*.ndjson" and return zero events with no
+	// explanation; point the caller at Files instead.
+	if f.Dir != "" {
+		if info, err := os.Stat(f.Dir); err == nil && !info.IsDir() {
+			return nil, fmt.Errorf("tracekitx: query: dir %q is a file; use Files for a single segment", f.Dir)
+		}
+	}
 	events, err := r.tracer.Query(f)
 	if err != nil {
 		return nil, fmt.Errorf("tracekitx: query: %w", err)
