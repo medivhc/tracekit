@@ -313,7 +313,8 @@ trace/span、level 与全部 kv。三种格式只改变展示，不改变筛选�
 
 `--help` 和 `--examples` 给出可直接复制的排障命令；参数拼错会提示
 `did you mean --format?`，`--dir`/`--file` 不存在会在扫描前直接报错，而不是
-静默返回空结果。
+静默返回空结果。完整语法、5 个典型查询场景与性能提示见
+[docs/query-cli-guide.md](docs/query-cli-guide.md)。
 
 ```bash
 # tail -f 持续过滤（- 表示 stdin；也可写 --file -）
