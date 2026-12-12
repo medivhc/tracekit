@@ -76,6 +76,20 @@ finally:
 `StartSpanContext` 一样新开一条 trace（`parent` 为 `0`）；要挂到进程根 span
 下用 `child(tracer.root, name)` 或显式传 `parent=`。
 
+错误事件有三种写法，均落在 `error` 级别：
+
+```python
+from tracekit_embed import Str
+
+tracer.emit_error("cert.issue.error", exc)                 # 当前 context span
+tracer.emit_error_span(span, "cert.issue.error", exc)      # 指定 span
+tracer.emit_error_root("process.error", exc)               # 进程根 span
+```
+
+`emit_error*` 会自动追加截断到 160 UTF-8 字节的 `error` 字段（与 Go
+`tracekitx.EmitError` 一致）；`error=None` 时只发事件不加字段，调用方已显式
+传 `Str("error", ...)` 时不会重复。
+
 事件示例（与 Go 写出格式相同）：
 
 ```json
@@ -244,6 +258,10 @@ tracer = Tracer(Config.from_env("CERTWARDEN", service="certwarden-agent"))
 | `flush()` 抛 `ErrClosed` | 在 `close()` 之后调用 | 把 `flush()` 放在 `close()` 前 |
 | 写入成为热路径瓶颈 | Python 每次 emit 都做 JSON 编码 | 热路径改用 Go SDK；Python 只用于控制面/批处理 |
 | 配置启动即失败 | 非法级别/容量/刷新间隔 | 按 `ValueError` 文本里的变量名/字段名修正；前缀为 `tracekit_embed: invalid config:` |
+| `event name must be a non-empty string` | 事件名为空或不是字符串 | 用 `module.action` 形式，例如 `queue.enqueue` |
+| `emit fields must be Field values` | 位置参数传了裸值 | 用 `Str/Int/Uint/Bool/Float/Dur`，或改 `**kwargs` |
+| `duplicate field key` | 位置字段与 `**kwargs` 重复 | 每个 key 只传一次；`Dur` 等已类型化字段直接透传 |
+| `Config.dir ... is not a directory` | 把单个 `.ndjson` 传给 `Config.dir` | 目录才传 `dir`；单文件读写用 `Reader(files=[...])` |
 | `QueryError: dir ... is a file` | 把单个 `.ndjson` 传给 `dir` | 目录才传 `dir`；单文件用 `Reader(files=[...])` |
 
 完整排障表见 [`docs/sdk-quickstart.md`](../../docs/sdk-quickstart.md#7-常见错误按症状)。
@@ -251,8 +269,13 @@ tracer = Tracer(Config.from_env("CERTWARDEN", service="certwarden-agent"))
 ## 测试
 
 ```bash
-python3 -m unittest discover -s sdk/python/tests -t sdk/python -v
+PYTHONPATH=sdk/python python3 -m pytest sdk/python/tests -q
+# 或仅用标准库：
+PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -t sdk/python -v
 ```
+
+测试同时覆盖全部 `sdk/python/examples/` 与 `example/` 下的 Python 示例：
+语法编译、真实落盘以及 CLI 读回，改示例后无需手工冒烟。
 
 - `test_tracekit_embed.py`：schema、持久化、轮转、并发、环境变量。
 - `test_go_alignment.py`：根 span 顺序、span 关联、关闭后拒绝计数、

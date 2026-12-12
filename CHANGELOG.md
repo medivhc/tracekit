@@ -74,9 +74,23 @@ version and remains `1`.
 - Python SDK：新增 `ErrInvalidConfig` 哨兵（`ValueError` 子类），把配置校验和
   `Config.from_env` 的启动错误统一为与 Go `tracekitx.ErrInvalidConfig` 对齐的
   类型；`parse_duration` 支持 `1h30m`、`1m30s` 等复合 Go-style 时长（T-02）。
+- Python SDK emit 便捷 API（t16）：新增 `Tracer.emit_error_span` /
+  `emit_error_root`，可把错误事件写到显式 span 或进程根 span；`emit_error*`
+  统一追加 160 UTF-8 字节截断的 `error` 字段，`None` 错误不写字段，调用方显式
+  传入的 `error` 不重复。
+- Python examples 回归（t16）：`sdk/python/tests/test_examples.py` 编译仓库内
+  全部 Python 文件，并真实运行 `sdk/python/examples/`、`example/ecosystem`、
+  `example/adoption/platoon` 与 bench，断言落盘事件，示例过期即测试失败。
 
 ### Changed
 
+- Python SDK 错误文案（t16）：非法 `*_TRACE_LEVEL` 列出允许值；容量/分段/刷新
+  间隔提示 `0` 表示默认值；`Config.dir` 指向文件时提示改用 `Reader(files=[...])`；
+  emit 的空事件名、非 `Field` 位置参数、空 key 与重复 key 都给出修复建议；
+  `flush()` 在 `close()` 后的 `ErrClosed` 明确提示顺序。
+- Python SDK 测试入口（t16）：文档与 CI 统一推荐
+  `PYTHONPATH=sdk/python python3 -m pytest sdk/python/tests -q`，
+  stdlib `unittest` 仍可直接运行同一套用例。
 - 落盘从 `Tracer` 内联的文件/缓冲区字段迁移到 `Sink` 接口；默认
   `NDJSONBackend` 的文件名、轮转阈值与错误统计语义保持不变，`Config` 仅新增
   可选 `Backend` 字段（零值行为与 v0.2.0 一致）。
