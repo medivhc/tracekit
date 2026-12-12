@@ -92,7 +92,8 @@
 
 ## 历史工作包
 
-- [集成审计](integration-audit.md)：五项目接入审计的过程与结论。
+- [WT-A 接入覆盖巡检](integration-audit.md)：五项目关键事件 ≥3 类、生产接线与全量测试复核。
+- [T-07 集成审计](integration-audit-t07.md)：原始五项目审计的过程与结论。
 - [集成审计整改回访](integration-audit-followup.md)：T-07 整改项在 v0.2.0 后的复核。
 - [T-14 v0.2 发布准备](t14-release-v02.md)：版本/发布元数据对齐、CLI 查询基线
   回归门槛与 docs 索引收口。

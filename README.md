@@ -393,7 +393,8 @@ tracekit bridge sync --db /var/lib/tracekit/trace.db --dir /var/log/tracekit --f
 10 分钟可复制接入片段见 [docs/adoption/](docs/adoption/README.md)；
 T-12 下游接入演示的交付与验证见 [docs/t12-adoption.md](docs/t12-adoption.md)；
 P7 SDK 生态迭代见 [docs/p7-ecosystem.md](docs/p7-ecosystem.md)，T-07 审计整改
-回访见 [docs/integration-audit-followup.md](docs/integration-audit-followup.md)；
+回访见 [docs/integration-audit-followup.md](docs/integration-audit-followup.md)，
+五项目最新覆盖巡检见 [docs/integration-audit.md](docs/integration-audit.md)；
 v0.2.0 发布回归、bridge 长跑与 SDK/CLI 契约见
 [docs/t11-release-regression.md](docs/t11-release-regression.md)；
 emit/查询/Python SDK/SQLite 桥的实测数据见 [docs/benchmarks.md](docs/benchmarks.md)；
