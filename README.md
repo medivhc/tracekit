@@ -399,6 +399,7 @@ P7 SDK 生态迭代见 [docs/p7-ecosystem.md](docs/p7-ecosystem.md)，T-07 审�
 v0.2.0 发布回归、bridge 长跑与 SDK/CLI 契约见
 [docs/t11-release-regression.md](docs/t11-release-regression.md)；
 emit/查询/Python SDK/SQLite 桥的实测数据见 [docs/benchmarks.md](docs/benchmarks.md)；
+P17 固定负载集可一条命令复跑 ingest/query：`go run ./bench/iter -count 5`。
 query CLI 的 10 MB/100 MB 端到端耗时与 RSS 可用
 `go run ./bench/cli -count 7` 复现。
 

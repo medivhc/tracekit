@@ -7,6 +7,9 @@
 > §1–§4 沿用 T-05 基线（另一 worker 环境）；§5 的 CLI 数据由 T-09 在本机
 > （Go 1.23.1）实测，T-14 复核并增加自动回归门槛
 > （`TestQueryCLIPerformanceRegression`）。
+>
+> §9 是 P17 固定负载集复测（本机 Go 1.22.5）：同一份 20k 混合语料同时跑
+> ingest 与 query，并与 §2/§6 的旧 20k 语料做同形态对照。
 
 ## 环境
 
@@ -276,6 +279,9 @@ CLI 端到端（100k 条 / 19.4 MiB，warm page cache）：
 - CLI 基准（§5）用 `go run ./bench/cli -count 7` 生成 10 MB/100 MB 数据集；
   默认写临时目录并清理，`-dir ... -keep` 可保留数据与二进制。重复使用同一
   目录时会先删除本工具生成的 `tracekit-<baseTime>-*.ndjson`，不会碰其它分段。
+- P17 固定负载集（§9）用 `go run ./bench/iter -count 5` 同时跑 ingest/query；
+  默认 20k 条、单段，`-events 100000` 可放大。语料生成器在
+  `bench/workload`，SHA-256 会打印到 stderr，便于确认两次测量是同一负载。
 - `BenchmarkEmitParallel` 使用 `b.RunParallel`，`ns/op` 为墙钟/事件；比较扩展比
   时同时看单线程 `BenchmarkEmit`。
 - `BenchmarkQueryLimit100` 不设置 `SetBytes`，因此不报告 MB/s（它没有读完整段）。
@@ -299,6 +305,119 @@ benchstat old.txt new.txt
 | T-03（Go 1.22.5，另一 worker 环境） | 104–112 ns/op | 106–115 ns/op | — | SDK 包装，未改 emit |
 | T-04（Go 1.23.1，本机） | 111–114 ns/op | 114–116 ns/op | 94–95 ms | 增加关闭水位/in-flight 计数 |
 | T-05（Go 1.23.1，本机） | **108.8–113.6 ns/op** | **111.4–127.4 ns/op** | **81.9–97.9 ms** | SDK API 稳定化；查询增加 QPS 报告 |
+| P17（Go 1.22.5，本机） | — | — | 85 ms（20k 混合语料） | 固定负载集 ingest/query；见 §9 |
 
 T-05 未修改 ring 写入和查询实现；差异主要来自机器噪声。热路径仍为
-`<200ns`、0 alloc，全量查询约 10–12 QPS。
+`<200ns`、0 alloc，全量查询约 10–12 QPS。P17 新增固定负载集：ring
+emit+flush 约 560 ns/event，SQLite ingest 约 26.0k events/s；与旧语料的
+同形态对照见 §9.5。
+
+## 9. P17 固定负载集：ingest / query 两路径
+
+> 测量：2026-12-12（P17 轮次）；本机 Go 1.22.5、i7-12700（20 线程）、32 GB、
+> NVMe。共享机器，测量时 load average 约 3–5；绝对耗时是趋势数据。
+>
+> 目标：把“每次基准临时生成不同数据”收敛成一份可复现语料。`bench/workload`
+> 用同一个 `At(i)` 序列同时喂 ingest 与 query，默认 20,000 条，与 §2/§6 的旧
+> 20k 语料同量级。
+
+### 9.1 固定语料
+
+```bash
+go run ./bench/iter -count 5
+```
+
+| 项 | 值 |
+| --- | --- |
+| 事件数 | 20,000 |
+| 字节数 | 5,152,537（约 4.9 MiB） |
+| 分段数 | 1（8 MiB/段） |
+| SHA-256 | `9e6adaa5f029bfd4289e891c530a2f701df45fb53d702646cfe5fb850466be5a` |
+| 事件混合 | 60% `http.request`、20% `queue.drop`、20% `db.query` |
+| 级别混合 | 约 83% info、8% warn、2% error、7% debug |
+| 字段 | HTTP 6 个、queue 4 个、DB 5 个；数值字段可直接做 `--kv`/聚合 |
+
+生成器在 [`bench/workload/workload.go`](../bench/workload/workload.go)，单元测试
+校验序列确定性、NDJSON 可被 `tracekit.Query` 读回，以及 `EmitAll` 与磁盘语料
+逐条同名同级别。换规模只需 `-events`，SHA 会随语料变化。
+
+### 9.2 ingest
+
+```bash
+go run ./bench/iter -count 5            # 命令行：ingest + query 两张表
+go test ./bench/workload -run '^$' -bench 'Ingest' -benchmem -benchtime=3x
+go test ./bridge -run '^$' -bench 'IngestFixedWorkload' -benchmem -benchtime=3x
+```
+
+| 路径 | 场景 | 事件数 | 中位耗时 | 吞吐 | ns/event |
+| --- | --- | ---: | ---: | ---: | ---: |
+| tracer | `EmitAll` + `Flush` + `Close` | 20,000 | **11.2 ms** | **1.79M events/s（460.2 MB/s）** | **560** |
+| bridge | NDJSON → SQLite `SyncDir`（默认 batch 512） | 20,000 | **768 ms** | **26.0k events/s（6.7 MB/s）** | **38.4µs** |
+
+进程内基准复核：`bench/workload.BenchmarkIngestFixedWorkloadFlush` 为 10.5 ms/op、
+491.6 MB/s、524 ns/event；`bridge.BenchmarkIngestFixedWorkload` 为 779 ms/op、
+25.7k events/s。两者与命令行的中位值同量级。
+
+### 9.3 query
+
+| 路径 | 场景 | 输入事件 | 中位耗时 | 输入吞吐 | QPS |
+| --- | --- | ---: | ---: | ---: | ---: |
+| ndjson | `Scan` 全部 | 20,000 | 78.9 ms | 253k events/s | 12.7 |
+| ndjson | `Query` 全部 | 20,000 | 85.0 ms | 235k events/s | 11.8 |
+| ndjson | `level>=warn` + `http.request` | 20,000 | 78.4 ms | 255k events/s | 12.8 |
+| ndjson | `Limit=100` | 20,000 | **0.40 ms** | — | **2,503** |
+| sqlite | `Query` 全部 | 20,000 | 106.0 ms | 189k events/s | 9.4 |
+| sqlite | `level>=warn` + `http.request` | 20,000 | 15.5 ms | 1.29M events/s | 64.6 |
+| sqlite | `Limit=100` | 20,000 | **0.54 ms** | — | **1,845** |
+
+- NDJSON 全量约 **3.9–4.2µs/事件**；SQLite 全量约 **5.3µs/事件**，与 NDJSON
+  同量级，但索引预过滤把 `level+event` 查询降到 **0.77µs/输入事件**（约 65 QPS）。
+- 两条路径的 `Limit=100` 都在 **0.4–0.5 ms**，说明提前退出有效；SQLite 仍要先
+  走索引/时间排序，因此略慢于 NDJSON 顺序读。
+- 共享机器波动明显：同一命令的另一轮 count=5 曾得到 NDJSON 全量 101–122 ms；
+  本表取较新的 count=7 中位，比较趋势时请以同一轮输出为准。
+- 进程内基准的分配：NDJSON 全量约 **878k allocs/20k**（43.9/事件），SQLite
+  全量约 **1.16M allocs/20k**（57.9/事件）；SQLite ingest 约 **1.76M allocs/20k**
+  （88/事件）。比 §2/§6 的旧语料高，原因是本语料每条有 4–6 个 KV 字段。
+
+### 9.4 与上轮数字对比
+
+上轮取 §2/§6 区间中值。**注意语料形态不同**：上轮是单事件名 + 2 个 KV 字段，
+本轮是 3 类事件 + 4–6 个字段，因此解码/编码/入库成本天然更高，不能只看百分比
+判定回归；同形态对照见 9.5。
+
+| 指标 | 上轮中值 | P17 固定语料 | 变化 |
+| --- | ---: | ---: | ---: |
+| NDJSON `Scan` 每事件 | 5,050 ns | 3,946 ns | -21.9% |
+| NDJSON `Query` 每事件 | 4,500 ns | 4,249 ns | -5.6% |
+| NDJSON `Limit=100` | 0.635 ms | 0.400 ms | -37.1% |
+| SQLite ingest | 35,000 events/s | 26,044 events/s | -25.6% |
+| SQLite `Query` 每事件 | 4,300 ns | 5,299 ns | +23.2% |
+| SQLite filtered 每事件 | 600 ns | 774 ns | +29.0% |
+
+### 9.5 同形态对照（旧基准复跑）
+
+在同一分支重跑 §2/§6 的旧基准（仍用旧的简化语料），确认 P17 没有改动运行时
+路径、也没有数量级回归：
+
+| 基准 | 上轮 | 本轮复跑 | 结论 |
+| --- | ---: | ---: | --- |
+| `BenchmarkSync`（20k 冷 ingest） | 0.56–0.57 s | 0.60–0.61 s（首轮 1.85 s 为 WAL checkpoint） | 同量级（+6–9%） |
+| `BenchmarkBridgeQueryAll` | 82–89 ms | 81–94 ms | 持平 |
+| `BenchmarkBridgeQueryFiltered` | 12.0–12.4 ms | 12.2–12.6 ms | 持平 |
+| `BenchmarkQuery` | 81.9–97.9 ms | 71.8–75.5 ms | 更快（机器/负载差异） |
+| `BenchmarkScan` | 84.6–118.9 ms | 64.8–79.4 ms | 更快 |
+| `BenchmarkQueryLimit100` | 0.46–0.81 ms | 0.34–0.36 ms | 更快 |
+
+### 9.6 结论与下一步
+
+- 固定语料让 ingest 与 query 使用同一份数据；SHA-256 可直接判断两次测量是否
+  真在比同一负载。默认 20k 便于和 §2/§6 对齐，`-events 100000` 可做规模外推。
+- 热路径 emit+flush 约 **560 ns/事件**（1.79M events/s）；SQLite ingest 约
+  **38µs/事件**（26.0k events/s），成本主要在 JSON 解码、KV 重编码和事务提交。
+- 查询侧 NDJSON 全量约 **4µs/事件**、SQLite 索引过滤约 **0.8µs/输入事件**；
+  `Limit=100` 仍是毫秒级排障路径。
+- 本轮未改 emit/query 实现，因此 9.5 的旧基准复跑是“无回归”的主要证据；9.4
+  的差异来自语料更丰富，而不是代码退化。
+- 下一步若要比较优化收益，用 `benchstat` 对同一语料的前后输出做统计对比，不要
+  把本页绝对值固化成 CI 门槛。

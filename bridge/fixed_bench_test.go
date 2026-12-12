@@ -1,0 +1,144 @@
+package bridge
+
+import (
+	"fmt"
+	"path/filepath"
+	"testing"
+
+	"medivhc/tracekit"
+	"medivhc/tracekit/bench/workload"
+)
+
+func fixedCorpus(b *testing.B) workload.Spec {
+	b.Helper()
+	spec, err := workload.WriteNDJSON(filepath.Join(b.TempDir(), "corpus"), workload.DefaultEvents, workload.DefaultSegmentBytes)
+	if err != nil {
+		b.Fatalf("WriteNDJSON: %v", err)
+	}
+	return spec
+}
+
+// BenchmarkIngestFixedWorkload measures a cold SQLite ingest of the same
+// deterministic corpus used by the NDJSON query benchmarks.
+func BenchmarkIngestFixedWorkload(b *testing.B) {
+	spec := fixedCorpus(b)
+	tmp := b.TempDir()
+	b.SetBytes(spec.Bytes)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		b.StopTimer()
+		store, err := Open(filepath.Join(tmp, fmt.Sprintf("ingest-%d.db", i)))
+		if err != nil {
+			b.Fatal(err)
+		}
+		b.StartTimer()
+		results, err := store.SyncDir(spec.Dir, SyncOptions{})
+		b.StopTimer()
+		store.Close()
+		if err != nil {
+			b.Fatalf("SyncDir: %v", err)
+		}
+		inserted := int64(0)
+		for _, res := range results {
+			inserted += res.Inserted
+		}
+		if inserted != int64(spec.Events) {
+			b.Fatalf("inserted = %d, want %d", inserted, spec.Events)
+		}
+		b.StartTimer()
+	}
+	b.StopTimer()
+	b.ReportMetric(float64(b.N*spec.Events)/b.Elapsed().Seconds(), "events/s")
+}
+
+func seededStore(b *testing.B, spec workload.Spec) *Store {
+	b.Helper()
+	store, err := Open(filepath.Join(b.TempDir(), "query.db"))
+	if err != nil {
+		b.Fatal(err)
+	}
+	results, err := store.SyncDir(spec.Dir, SyncOptions{})
+	if err != nil {
+		b.Fatalf("SyncDir: %v", err)
+	}
+	inserted := int64(0)
+	for _, res := range results {
+		inserted += res.Inserted
+	}
+	if inserted != int64(spec.Events) {
+		b.Fatalf("inserted = %d, want %d", inserted, spec.Events)
+	}
+	b.Cleanup(func() { store.Close() })
+	return store
+}
+
+// BenchmarkBridgeQueryFixedWorkload reads the whole corpus back through the
+// SQLite and JSON decode path.
+func BenchmarkBridgeQueryFixedWorkload(b *testing.B) {
+	spec := fixedCorpus(b)
+	store := seededStore(b, spec)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		n, err := store.Query(tracekit.QueryFilter{}, func(Row) error { return nil })
+		if err != nil {
+			b.Fatal(err)
+		}
+		if n != spec.Events {
+			b.Fatalf("matched = %d, want %d", n, spec.Events)
+		}
+	}
+	b.StopTimer()
+	b.ReportMetric(float64(b.N*spec.Events)/b.Elapsed().Seconds(), "events/s")
+}
+
+// BenchmarkBridgeQueryFilteredFixedWorkload exercises the indexed level
+// pre-filter plus the shared MatchEvent path.
+func BenchmarkBridgeQueryFilteredFixedWorkload(b *testing.B) {
+	spec := fixedCorpus(b)
+	store := seededStore(b, spec)
+	warn := tracekit.LevelWarn
+	f := tracekit.QueryFilter{MinLevel: &warn, Event: "http.request"}
+	want := 0
+	for i := 0; i < spec.Events; i++ {
+		s := workload.At(i)
+		if s.Level >= warn && s.Event == "http.request" {
+			want++
+		}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		n, err := store.Query(f, func(Row) error { return nil })
+		if err != nil {
+			b.Fatal(err)
+		}
+		if n != want {
+			b.Fatalf("matched = %d, want %d", n, want)
+		}
+	}
+	b.StopTimer()
+	b.ReportMetric(float64(b.N*spec.Events)/b.Elapsed().Seconds(), "events/s")
+}
+
+// BenchmarkBridgeQueryLimit100FixedWorkload measures the early-exit path on
+// the indexed store.
+func BenchmarkBridgeQueryLimit100FixedWorkload(b *testing.B) {
+	spec := fixedCorpus(b)
+	store := seededStore(b, spec)
+	f := tracekit.QueryFilter{Limit: 100}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		n, err := store.Query(f, func(Row) error { return nil })
+		if err != nil {
+			b.Fatal(err)
+		}
+		if n != 100 {
+			b.Fatalf("matched = %d, want 100", n)
+		}
+	}
+	b.StopTimer()
+	b.ReportMetric(float64(b.N)/b.Elapsed().Seconds(), "queries/s")
+}
