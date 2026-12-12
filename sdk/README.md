@@ -5,12 +5,24 @@
 
 Go SDK 的公开面与兼容策略固定在 [`docs/sdk-api-v0.2.md`](../docs/sdk-api-v0.2.md)：
 v0.2.x 只做加法，`Version` 与模块版本一致（当前 `0.2.0`）。Python SDK 与 Go
-的生命周期/关闭语义对齐见 [`docs/t06-python-sdk.md`](../docs/t06-python-sdk.md)。
+的生命周期/关闭语义对齐见 [`docs/t06-python-sdk.md`](../docs/t06-python-sdk.md)；
+Python 读写分层与跨语言契约见 [`docs/t12-sdk.md`](../docs/t12-sdk.md)。
 
-| SDK | 路径 | 适用 | 热路径 |
-| --- | --- | --- | --- |
-| Go | [`sdk/go/tracekitx`](go/tracekitx) | Go 服务/数据面 | 是（0 alloc，约 110–123ns/事件） |
-| Python | [`sdk/python`](python) | 控制面、脚本、批处理 | 否（约 8µs/事件；v0.2 生命周期对齐） |
+| SDK | 路径 | 适用 | 写入 | 读取/查询 | 热路径 |
+| --- | --- | --- | --- | --- | --- |
+| Go | [`sdk/go/tracekitx`](go/tracekitx) | Go 服务/数据面 | 是 | `tracekit.Query` / CLI | 是（0 alloc，约 110–123ns/事件） |
+| Python | [`sdk/python`](python) | 控制面、脚本、批处理 | 是 | `Reader` / `query` / `aggregate` / CLI | 否（约 8µs/事件；v0.2 生命周期对齐） |
+
+Python 读侧直接解析同一批 NDJSON，不依赖 Go 二进制或子进程：
+
+```python
+from tracekit_embed import Reader
+
+reader = Reader("./out")
+for ev in reader.scan(event="queue.*", kv=["len>=64"], min_level="warn"):
+    print(ev.ts_ns, ev.name, ev.kv)
+print(reader.aggregate(mode="p95", field="dur", event="http.*").to_dict())
+```
 
 ## 事件兼容性
 

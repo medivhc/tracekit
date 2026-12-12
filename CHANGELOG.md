@@ -11,6 +11,14 @@ version and remains `1`.
 
 ### Added
 
+- Python 读写 SDK：新增 `Reader`/`QueryFilter`/`KVFilter`/`Event`、
+  `scan/query/count/aggregate` 与 `sum/avg/p95` 聚合；过滤语义与
+  `tracekit query` 对齐（event glob、kv 全语法、level、trace/span/parent、
+  时间窗、limit、skip_bad），不依赖 Go 二进制。
+- 跨语言读契约：Go 写 → Python 读（`TestPythonReadSDKInterop`），以及 Python
+  Reader 与 CLI 的过滤/聚合逐条对比（`test_cli_contract.py`）。
+- 读 SDK 示例：`sdk/python/examples/read_events.py`（查询目录、jsonl/logfmt/
+  agg）与 `query_demo.py`（写后读闭环）；设计说明 `docs/t12-sdk.md`。
 - bridge 长时间稳定性回归：并发 Open 的 WAL 重试、持续追加+定期重开+并发读者、
   SIGKILL 中断后续传的恰好一次验证（`bridge/stability_test.go`）。
 - Go/Python/CLI 契约回归：共享线格式字段、版本三处一致、CLI 读取两种 SDK

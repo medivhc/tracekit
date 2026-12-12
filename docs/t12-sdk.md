@@ -1,0 +1,188 @@
+# T-12 · 跨语言 SDK 设计与 Python 读写 SDK MVP
+
+> 分支：`t12-sdk`（基于 T-11）
+> 范围：固定跨语言 SDK 的分层与兼容策略；在已有 Python 写入端上补齐
+> **读**侧（查询/过滤/聚合）和可运行示例。NDJSON schema 不变（`v:1`），
+> Go/Python 继续共用同一分段目录和 CLI。
+
+## 1. 目标与非目标
+
+T-03/T-06 已经交付 Go/Python 写入 SDK，T-11 固化了 Go/Python/CLI 的线格式
+契约。Python 侧能写但读只能靠 `load_events()` 全量返回 dict，无法按
+event/kv/level/trace/时间过滤，也没有与 `tracekit query` 对齐的聚合。
+
+T-12 的目标是让 Python 服务在不依赖 Go 二进制、不启动子进程的前提下完成：
+
+1. 写入：沿用现有 `Tracer`（后台 writer + 有界 ring + 轮转分段）；
+2. 读取：按 Go `QueryFilter` 语义选择事件，支持重复 `kv` 过滤；
+3. 聚合：`sum`/`avg`/`p95` 与 CLI `--agg` 对齐；
+4. 示例：真实目录查询 + 写后读闭环。
+
+非目标：
+
+- 不复制 Go 热路径 ring/编码实现；Python 仍是便利优先。
+- 不做远程 exporter、OpenTelemetry 兼容层或实时 `tail -f`（需要跟随偏移/
+  轮转的复杂度，继续用 CLI）。
+- 不为 Python 引入第三方依赖；仍要求 Python 3.8+ 与标准库。
+
+## 2. 设计：线格式是唯一契约
+
+```text
+             NDJSON v:1（唯一跨语言契约）
+        ┌──────────────────────────────┐
+        │ {"v":1,"ts":...,"kv":{...}}  │
+        └──────────────┬───────────────┘
+                       │
+      ┌────────────────┴────────────────┐
+      │                                 │
+  Go writer                        Python writer
+  tracekitx / ring                 Tracer / _tracer.py
+      │                                 │
+  Go reader                        Python reader
+  tracekit.Query                   Reader / _read.py
+      │                                 │
+      └────────── tracekit CLI ─────────┘
+```
+
+约束：
+
+- 顶层字段、类型、id 表示（`0` 或 `0x` 十六进制）、`dur` 纳秒整数不变；
+  新增 kv 字段属于加法，读取方忽略未知字段。
+- 两套读侧都按**文件名顺序**流式读取，只消费完整行；文件末尾未换行的半行
+  留到下次读取（适合仍在写入的段）。
+- 过滤条件全部 AND；`--kv` 可重复；`exists`/`!exists`、字符串、子串、
+  数值/时长比较语义与 Go `matchKV` 一致。
+- 显式 `files` 中的缺失路径报错；目录不存在时按“暂无分段”返回空结果，
+  与 Go `collectFiles` 一致。
+- Python 读取端按需解析，不加载整目录到内存；`limit` 跨文件累计并可提前
+  停止迭代。
+
+### 2.1 版本与兼容
+
+读 SDK 是 Python 包内的加法 API，不改 Go 模块版本或事件 schema：
+
+| 变更 | 策略 |
+| --- | --- |
+| 新增 `Reader`/`QueryFilter`/`KVFilter`/`Event`/`aggregate` | 加法，旧 `load_events()` 保留 |
+| 过滤语义 | 以 Go `query.go`/`scan.go` 为准；跨语言测试守卫 |
+| 文件布局 | 继续使用 `tracekit-<start_ns>-<seq>.ndjson` |
+| 未来破坏性变更 | 提升 Python 包 minor，并保留旧入口至少一个周期 |
+
+## 3. Python 读 API
+
+```python
+from tracekit_embed import Reader, Level
+
+reader = Reader("./out")
+
+# 精确名/glob、多个 kv 条件（AND）、最小级别
+for ev in reader.scan(event="queue.*", kv=["queue=inbound", "len>=64"],
+                      min_level="warn"):
+    print(ev.ts_ns, ev.name, ev.kv)
+
+# 按 trace/span 关联；limit 跨文件累计
+events = reader.query(trace="0x9f2c01ac", limit=100)
+
+# 时间窗：RFC3339、datetime、Unix 秒/纳秒、相对时长
+recent = reader.query(since="10m")
+
+# 聚合一个数值字段（字符串形式的 Go 时长也可比较）
+avg = reader.aggregate(mode="avg", field="dur", event="http.*")
+print(avg.to_dict())
+```
+
+### 3.1 类型
+
+| 名称 | 说明 |
+| --- | --- |
+| `Event` | 解码后的事件：`version/ts/ts_ns/level/trace_id/span_id/parent_id/name/kv/truncated`；`trace/span/parent` 为线上字符串 |
+| `QueryFilter` | `dir/files/trace/span/parent/event/kv/since/until/min_level/limit/skip_bad` |
+| `KVFilter` | `key/value/op`；`KVFilter.parse("len>=64")` |
+| `Reader` | 绑定目录的 `scan/query/count/aggregate/files`；也可用顶层 `scan/query/aggregate` |
+| `AggResult` | `agg/field/events/samples/skipped/value`，JSON 字段与 CLI 一致 |
+
+### 3.2 kv 语法
+
+与 `tracekit query --kv` 相同：
+
+```text
+key          存在
+!key         不存在
+key=v        精确匹配
+key!=v       不等（缺失也算不等）
+key~substr   子串
+key!~substr  子串不存在（缺失也算不存在）
+key>=n 等    数值/时长比较；非数值字段不匹配
+```
+
+`dur` 在线上是纳秒整数，比较值可写 `1ms`、`1.5s`、`1h30m`，解析后按纳秒
+比较，例如 `kv="dur>=1ms"`。
+
+### 3.3 错误
+
+- `QueryError`：非法 JSON、坏过滤、`since > until`、超长行等；消息带
+  `<path>:<line>`，便于定位半写入/坏段。
+- `skip_bad=True` 跳过坏行/超长行，继续扫描；默认立即失败，与 CLI 相同。
+- 显式文件不存在抛 `FileNotFoundError`；空目录返回空结果。
+
+## 4. 示例
+
+| 示例 | 说明 |
+| --- | --- |
+| [`sdk/python/examples/read_events.py`](../sdk/python/examples/read_events.py) | 查询任意 SDK 写出的目录；支持 event/kv/level/trace/time/limit/agg，输出 jsonl 或 logfmt |
+| [`sdk/python/examples/query_demo.py`](../sdk/python/examples/query_demo.py) | 写事件后用 `Reader` 做过滤、级别、聚合与 trace 关联 |
+
+```bash
+PYTHONPATH=sdk/python python3 sdk/python/examples/query_demo.py
+PYTHONPATH=sdk/python python3 sdk/python/examples/read_events.py \
+  --dir ./out --event 'queue.*' --kv 'len>=64' --format logfmt
+PYTHONPATH=sdk/python python3 sdk/python/examples/read_events.py \
+  --dir ./out --event 'http.*' --agg p95 --agg-field dur
+```
+
+`read_events.py` 的默认输出是 NDJSON，可继续管道给 `jq` 或再次进入
+`tracekit query`。
+
+## 5. 测试
+
+### 5.1 Python 单元测试
+
+`sdk/python/tests/test_reader.py`：
+
+- 解码、`to_dict/to_json`、id/RFC3339/时长解析；
+- event glob（含 `*`/`?` 不跨 `/` 的 Go `path.Match` 语义）；
+- kv 全语法与缺失键语义、AND 组合；
+- level/trace/span/parent/时间窗/limit/去重/空目录/缺失文件；
+- 坏行、无换行半行与 `skip_bad`；
+- 写后读回、关闭后读取、`sum/avg/p95` 与 skipped 计数。
+
+### 5.2 跨语言契约
+
+| 测试 | 方向 | 断言 |
+| --- | --- | --- |
+| `TestPythonSDKInterop`（已有） | Python 写 → Go `Query` | schema、span 关联、`dur>=1ms` |
+| `TestPythonReadSDKInterop`（新增） | Go 写 → Python `read_events.py` | event/kv/trace 过滤、`avg dur` 结果 |
+| `test_python_reader_matches_cli_query` | Python 写 → CLI vs Python Reader | 9 组过滤结果逐条一致 |
+| `test_python_reader_matches_cli_aggregate` | 同上 | `sum/avg/p95` JSON 完全一致 |
+| `test_skip_bad_parity` | 同上 | 坏行默认失败、`--skip-bad` 结果一致 |
+
+## 6. 验证
+
+```bash
+go build ./...
+go vet ./...
+go test -count=1 ./...
+go test -race -count=1 ./...
+
+go build -o /tmp/tracekit ./cmd/tracekit
+PYTHONPATH=sdk/python TRACEKIT_BIN=/tmp/tracekit \
+  python3 -m unittest discover -s sdk/python/tests -t sdk/python -v
+```
+
+## 7. 后续
+
+- 若 Python 需要实时消费，增加 `tail`/轮转跟随接口，复用 CLI 的偏移策略。
+- 统计摘要（`stats --by level|event|span`）可按需加入读 SDK；当前用
+  `count`/`aggregate` 覆盖 MVP。
+- 其他语言（Node/Rust）按同一分层实现：writer 产生 v:1，reader 复刻
+  `QueryFilter` 语义，并用跨语言契约测试固定。

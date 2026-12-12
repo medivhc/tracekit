@@ -199,7 +199,7 @@ tracekit tail  --dir /var/log/tracekit -n 0 --level error
 | SDK | 路径 | 用法 |
 | --- | --- | --- |
 | Go | [`sdk/go/tracekitx`](sdk/go/tracekitx) | `tracekitx.InitFromEnv("MYAPP", "myapp")`，带根 span、上下文、HTTP 中间件 |
-| Python | [`sdk/python`](sdk/python) | `new("myapp", "./out")` / `Tracer(Config.from_env("MYAPP"))`，v0.2 生命周期与 Go 对齐 |
+| Python | [`sdk/python`](sdk/python) | `new("myapp", "./out")` / `Tracer(Config.from_env("MYAPP"))`；`Reader` 读取/过滤/聚合 |
 
 最小 Go 接入（服务名 + 输出目录两参数）：
 
@@ -228,7 +228,19 @@ with tracer.span("job.run"):
 tracer.close()
 ```
 
-两个 SDK 写出完全相同的 NDJSON；跨语言契约由 `TestPythonSDKInterop` 验证。
+两个 SDK 写出完全相同的 NDJSON；跨语言契约由 `TestPythonSDKInterop` 与
+`TestPythonReadSDKInterop`（Go 写 → Python 读）双向验证。
+
+Python 侧还能直接读取分段，过滤/聚合语义与 CLI 对齐：
+
+```python
+from tracekit_embed import Reader
+
+reader = Reader("./out")
+for ev in reader.scan(event="queue.*", kv="len>=64", min_level="warn"):
+    print(ev.ts_ns, ev.name, ev.kv)
+print(reader.aggregate(mode="p95", field="dur", event="http.*").to_dict())
+```
 
 可直接运行的示例：
 
@@ -238,11 +250,14 @@ tracer.close()
 | [`example/sdk-http`](example/sdk-http) | HTTP 中间件 + context span + 错误路径 |
 | [`example/sdk-workers`](example/sdk-workers) | 多 goroutine 写入 + ring 满 + 关闭后拒绝 |
 | [`example/fleet-integration`](example/fleet-integration) | fwdstack 数据面 + certwarden 控制面真实模板 |
+| [`sdk/python/examples/read_events.py`](sdk/python/examples/read_events.py) | Python 读 SDK 查询目录，jsonl/logfmt/agg |
+| [`sdk/python/examples/query_demo.py`](sdk/python/examples/query_demo.py) | 写后读、过滤、聚合、trace 关联闭环 |
 
-SDK 设计见 [`sdk/README.md`](sdk/README.md)、[`docs/t03-sdk.md`](docs/t03-sdk.md)
-与 [`docs/t04-sdk-robust.md`](docs/t04-sdk-robust.md)；Go SDK 的 v0.2 公开面与
-兼容策略见 [`docs/sdk-api-v0.2.md`](docs/sdk-api-v0.2.md)，可直接复制的接入模板
-与错误语义见 [`docs/sdk-integration.md`](docs/sdk-integration.md)。
+SDK 设计见 [`sdk/README.md`](sdk/README.md)、[`docs/t03-sdk.md`](docs/t03-sdk.md)、
+[`docs/t04-sdk-robust.md`](docs/t04-sdk-robust.md) 与
+[`docs/t12-sdk.md`](docs/t12-sdk.md)；Go SDK 的 v0.2 公开面与兼容策略见
+[`docs/sdk-api-v0.2.md`](docs/sdk-api-v0.2.md)，可直接复制的接入模板与错误语义
+见 [`docs/sdk-integration.md`](docs/sdk-integration.md)。
 
 ## 查询 CLI
 

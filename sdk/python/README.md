@@ -1,15 +1,19 @@
 # tracekit embed SDK (Python)
 
-零依赖的 Python 写入端，生成与 Go tracer 完全一致的 NDJSON 事件，因此可以
+零依赖的 Python 读写 SDK，生成与 Go tracer 完全一致的 NDJSON 事件，因此可以
 
 - 用 Go 版 `tracekit query/stats/tail` 直接查询；
+- 用 Python `Reader`/`query`/`aggregate` 在自己的进程里过滤和聚合；
 - 与 Go 服务共用 `./out` 分段目录；
 - 在 Python 服务（certwarden agent、脚本、批处理）里补 span/事件。
 
-当前版本 **v0.2.0**，与 Go `tracekitx` v0.2 的生命周期/关闭语义对齐。
+当前版本 **v0.2.0**，与 Go `tracekitx` v0.2 的生命周期/关闭语义对齐；读侧是
+v0.2.x 的加法 API，不改变 NDJSON schema。
 
-> 跨语言约束：`sdk/python/tests/test_go_alignment.py` +
-> 仓库根目录 `TestPythonSDKInterop`。
+> 跨语言约束：`sdk/python/tests/test_go_alignment.py`、
+> `sdk/python/tests/test_reader.py`、`test_cli_contract.py` +
+> 仓库根目录 `TestPythonSDKInterop` / `TestPythonReadSDKInterop`。
+> 设计说明见 [`docs/t12-sdk.md`](../../docs/t12-sdk.md)。
 
 ## 安装
 
@@ -64,6 +68,65 @@ finally:
 
 `Dur` 接收秒数或 `datetime.timedelta`，上线为整数纳秒；回归查询可直接用
 `tracekit query --kv 'dur>=1ms'`。
+
+## 读取与查询
+
+`Reader` 流式读取同一批分段，过滤语义与 Go `QueryFilter`/`tracekit query`
+一致，不需要 Go 二进制或子进程：
+
+```python
+from tracekit_embed import Reader
+
+reader = Reader("./out")
+
+# event glob + 多个 kv 条件（AND）+ 最小级别
+for ev in reader.scan(event="queue.*", kv=["queue=inbound", "len>=64"],
+                      min_level="warn"):
+    print(ev.ts_ns, ev.name, ev.kv)
+
+# trace/span 关联、limit 跨文件累计
+events = reader.query(trace="0x9f2c01ac", limit=100)
+
+# 时间窗支持 RFC3339、datetime、Unix 秒/纳秒、相对时长（10m）
+recent = reader.query(since="10m", until="now")
+
+# sum/avg/p95 与 CLI --agg 输出字段一致
+result = reader.aggregate(mode="avg", field="dur", event="http.*")
+print(result.to_dict())  # {"agg":"avg","field":"dur",...}
+```
+
+也可以直接用顶层函数或绑定到 tracer：
+
+```python
+from tracekit_embed import query, scan
+
+events = query("./out", event="queue.*", kv="dur>=1ms")
+tracer.query(event="trace.*")       # 读取 tracer.dir，close() 后仍可读
+```
+
+| 过滤 | 写法 |
+| --- | --- |
+| 事件 | `event="queue.*"`、`"*drop*"`；`*`/`?` 不跨 `/` |
+| 字段 | `kv="len>=64"`、`kv=["queue=inbound", "!error"]` |
+| 级别 | `min_level="warn"` / `Level.WARN` |
+| 关联 | `trace=0x...`、`span=...`、`parent=...` |
+| 时间 | `since`/`until`，支持 `1ms`/`1h30m` 形式的数值比较 |
+| 其他 | `limit`、`skip_bad`、`files=[...]`、`dir=...` |
+
+`Event` 提供 `name/kv/level/trace_id/span_id/parent_id/ts_ns` 和线上字符串
+`trace/span/parent`；`to_json()` 输出规范 NDJSON。坏行默认抛 `QueryError`
+（带 `<path>:<line>`），`skip_bad=True` 跳过；文件末尾未换行的半行会被忽略，
+适合读取仍在写入的段。
+
+可运行示例：
+
+```bash
+PYTHONPATH=sdk/python python3 sdk/python/examples/query_demo.py
+PYTHONPATH=sdk/python python3 sdk/python/examples/read_events.py \
+  --dir ./out --event 'queue.*' --kv 'len>=64' --format logfmt
+PYTHONPATH=sdk/python python3 sdk/python/examples/read_events.py \
+  --dir ./out --event 'http.*' --agg p95 --agg-field dur
+```
 
 ## 生命周期（与 Go v0.2 对齐）
 
@@ -138,6 +201,10 @@ python3 -m unittest discover -s sdk/python/tests -t sdk/python -v
 - `test_tracekit_embed.py`：schema、持久化、轮转、并发、环境变量。
 - `test_go_alignment.py`：根 span 顺序、span 关联、关闭后拒绝计数、
   `ErrClosed`、级别快捷方法、非法配置、`dir="-"`。
+- `test_reader.py`：解码、event glob、kv 全语法、时间窗、limit、坏行/
+  半行、写后读回、`sum/avg/p95`。
+- `test_cli_contract.py`：设置 `TRACEKIT_BIN` 后对比 Python Reader 与
+  `tracekit query` 的过滤结果和聚合输出。
 
-互相兼容性由仓库根目录的 Go 测试 `TestPythonSDKInterop` 验证：它调用
-`python3` 生成事件，再用 Go `Query` 读回并断言。
+互相兼容性由仓库根目录的 Go 测试双向验证：`TestPythonSDKInterop` 用
+Python 写、Go 读；`TestPythonReadSDKInterop` 用 Go 写、Python 读。

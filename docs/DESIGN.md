@@ -276,8 +276,8 @@ tracekit tail --dir ./trace-data -f -n 0 --level warn
 ### 7.3 多语言 SDK
 
 - Go：`sdk/go/tracekitx`。在 tracekit 之上提供环境变量配置（`<PREFIX>_TRACE*`）、进程根 span、nil-safe 的 `Emit/EmitError/Start/End`、`http.request.start/end` 中间件与 `X-Trace-ID`。热路径仍是 0 alloc。
-- Python：`sdk/python/tracekit_embed`。仅 stdlib，后台线程 + 有界 ring + 轮转 NDJSON；schema 与 Go 完全一致，`Dur` 编码为纳秒整数。
-- 跨语言契约：`TestPythonSDKInterop` 调用 `python3` 生成事件后用 Go `Query` 读回，校验字段、span 归属和 `--kv dur>=1ms`。
+- Python：`sdk/python/tracekit_embed`。仅 stdlib，后台线程 + 有界 ring + 轮转 NDJSON；schema 与 Go 完全一致，`Dur` 编码为纳秒整数。读侧 `Reader/QueryFilter/KVFilter` 复刻 Go 查询语义，支持 `scan/query/count/aggregate`（`sum/avg/p95`）。
+- 跨语言契约：`TestPythonSDKInterop` 调用 `python3` 生成事件后用 Go `Query` 读回，校验字段、span 归属和 `--kv dur>=1ms`；`TestPythonReadSDKInterop` 反向用 Go 写、Python 读；Python/CLI 过滤与聚合结果逐条对比见 `test_cli_contract.py`。
 - 真实接入模板：`example/fleet-integration` 复刻 fwdstack（采样/conntrack/NAT/queue drop）与 certwarden（ACME/保存/分发/重载/HTTP 中间件）。
 
 ### 7.4 SQLite 历史桥（P5）
@@ -344,6 +344,8 @@ T-02 补充了 ring 查询、NDJSON 查询与 flush 基准；完整机器环境�
 - `TestRuntimeRingFullDropCount` / `TestEmitErrorDoesNotMutateCallerKV`：ring 满计数与错误字段合并不改调用方切片。
 - `example/sdk-{minimal,http,workers}`：三个最小 SDK 示例的确定性测试。
 - `TestPythonSDKInterop`：Python SDK 产出 → Go `Query` 的跨语言契约。
+- `TestPythonReadSDKInterop`：Go SDK 产出 → Python `Reader` 的事件/kv/trace 过滤与聚合契约。
+- `test_reader.py` / `test_cli_contract.py`：Python 读侧单测与 CLI 过滤/聚合一致性。
 - `example/fleet-integration`：fwdstack + certwarden 双链路事件与 HTTP 中间件 smoke。
 - `bridge`：幂等/增量/半行等待/坏行与超长行/截断重放/`--from end`/过滤语义/统计。
 - `cmd/tracekit` bridge：sync→query/stats/info、`--watch` 跟随追加、参数校验。
