@@ -1,11 +1,12 @@
 # tracekit 性能基准
 
-> 测量日期：2026-12-12　代码：`main`（含 T-08）+ `t09-query-polish`
+> 测量日期：2026-12-12　代码：`main`（含 T-08/T-09）+ T-14
 > 版本：v0.2.0　目的：给出可复现的 ring 写入、并发、查询 QPS、SDK 与
-> CLI 端到端基线；不是 CI 门槛。
+> CLI 端到端基线；绝对耗时是趋势数据，不是 CI 门槛。
 >
 > §1–§4 沿用 T-05 基线（另一 worker 环境）；§5 的 CLI 数据由 T-09 在本机
-> （Go 1.23.1）重新实测，命令与数据集随仓库提供。
+> （Go 1.23.1）实测，T-14 复核并增加自动回归门槛
+> （`TestQueryCLIPerformanceRegression`）。
 
 ## 环境
 
@@ -193,6 +194,23 @@ go run ./bench/cli -dir /tmp/tracekit-bench -count 5 -keep
 - **stdin 多一次管道复制**：100 MB `stdin + http.*` 3.09 s，同过滤文件路径
   2.58 s，慢约 20%；仍与解码/输出同量级，适合 `tail -f`/`zcat` 管道。
 
+### 回归门槛（T-14）
+
+上表的毫秒数是趋势基线，**不直接作为 CI 断言**：共享机器的 CPU 频率、页缓存和
+后台负载都会让绝对耗时抖动。T-14 新增
+`TestQueryCLIPerformanceRegression`（`cmd/tracekit/query_perf_test.go`），在进程内
+对 20,000 条确定性分段（60% HTTP / 20% queue / 20% DB，与 `bench/cli` 同类）跑
+两条代表性路径，只断言相对关系与数量级：
+
+| 断言 | 门槛 | 当前实测 | 目的 |
+| --- | --- | --- | --- |
+| `--limit 100` 提前退出 | 全量耗时的 1/5 以内 | 约 1/55（54.7×） | 防止 `--limit` 退化成全量解码 |
+| 全量每事件墙钟 | < 250 µs（`-race` 放宽到 3 ms） | 约 7.8 µs（`-race` 约 47 µs） | 捕捉数量级退化，不追绝对数值 |
+| 全量每事件分配 | < 128 allocs/event | 约 47 | 捕捉解码/聚合路径的新增大分配 |
+
+门槛留了 2 倍以上余量，CPU/GC/共享负载变化不会造成假阳性；`-short` 时跳过。
+需要判断真实性能变化时仍用 `benchstat` 对比（见 §7），不要把这些数字改成硬断言。
+
 ### 优化建议（当前未超阈值，按收益排序）
 
 1. **保留原始行，跳过重编码**：当过滤不改变事件时，输出可直接写回原始 NDJSON
@@ -257,6 +275,9 @@ CLI 端到端（100k 条 / 19.4 MiB，warm page cache）：
 - `BenchmarkEmitParallel` 使用 `b.RunParallel`，`ns/op` 为墙钟/事件；比较扩展比
   时同时看单线程 `BenchmarkEmit`。
 - `BenchmarkQueryLimit100` 不设置 `SetBytes`，因此不报告 MB/s（它没有读完整段）。
+- CLI 回归门槛单独用
+  `go test ./cmd/tracekit -run '^TestQueryCLIPerformanceRegression$' -count=1`
+  运行；它故意只做相对/分配断言，避免把本页毫秒数固化到 CI。
 - 如需更稳定的统计，可使用：
 
 ```bash
