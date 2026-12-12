@@ -43,8 +43,14 @@ replace medivhc/tracekit => github.com/medivhc/tracekit vX.Y.Z
    go vet ./...
    go test -count=1 ./...
    go test -race -count=1 ./...
-   python3 -m unittest discover -s sdk/python/tests -t sdk/python -v
+
+   go build -o /tmp/tracekit ./cmd/tracekit
+   PYTHONPATH=sdk/python TRACEKIT_BIN=/tmp/tracekit \
+     python3 -m unittest discover -s sdk/python/tests -t sdk/python -v
    ```
+
+   设置 `TRACEKIT_BIN` 后，Python 套件会额外运行 Go/Python/CLI 契约用例；
+   未设置时这些用例跳过。
 
 5. 从干净目录做一次消费者冒烟（不要依赖本地 `replace` 缓存）：
 
@@ -79,8 +85,8 @@ git push origin vX.Y.Z
 
 tag 必须是 `vX.Y.Z` 格式。`.github/workflows/release.yml` 在 tag 推送后：
 
-- 再跑一次 build/vet/test；
-- 校验 tag 与 `tracekit version` 输出一致；
+- 再跑一次 build/vet/test 和 Python SDK/CLI 契约测试；
+- 校验 tag 与 `tracekit version` 输出一致，并重跑 `TestReleaseMetadata`；
 - 交叉编译 Linux/macOS/Windows（amd64/arm64）；
 - 生成 `SHA256SUMS`；
 - 用 `docs/releases/vX.Y.Z.md` 创建 GitHub Release。
@@ -103,8 +109,8 @@ python3 -m venv .venv
 .venv/bin/python -c 'import tracekit_embed; print(tracekit_embed.__version__)'
 ```
 
-再检查 GitHub Release 的 5 个平台资产与 `SHA256SUMS` 均存在，且 Release 正文
-来自 `docs/releases/vX.Y.Z.md`。
+再检查 GitHub Release 的 6 个平台资产（Linux/macOS/Windows × amd64/arm64）
+与 `SHA256SUMS` 均存在，且 Release 正文来自 `docs/releases/vX.Y.Z.md`。
 
 ## 5. 回滚与补丁
 

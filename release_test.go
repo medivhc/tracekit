@@ -70,6 +70,62 @@ func TestReleaseMetadata(t *testing.T) {
 		}
 		readRepoFile(t, filepath.Join("docs", "releasing.md"))
 	})
+
+	t.Run("readme install", func(t *testing.T) {
+		body := readRepoFile(t, "README.md")
+		version := tracekit.Version
+		for _, want := range []string{
+			"releases/tag/v" + version,
+			"SHA256SUMS",
+			"replace medivhc/tracekit => github.com/medivhc/tracekit v" + version,
+			`pip install "git+https://github.com/medivhc/tracekit@v` + version + `#subdirectory=sdk/python"`,
+			"go install github.com/medivhc/tracekit/cmd/tracekit@v" + version,
+			"Linux/macOS/Windows（amd64/arm64）",
+		} {
+			if !strings.Contains(body, want) {
+				t.Fatalf("README install section missing %q", want)
+			}
+		}
+	})
+
+	t.Run("workflows", func(t *testing.T) {
+		release := readRepoFile(t, filepath.Join(".github", "workflows", "release.yml"))
+		for _, want := range []string{
+			"tags:",
+			"'v*'",
+			"go run ./cmd/tracekit version",
+			"go test -run '^TestReleaseMetadata$'",
+			"go test -race -count=1 ./...",
+			"unittest discover -s sdk/python/tests",
+			"linux/amd64 linux/arm64",
+			"darwin/amd64 darwin/arm64",
+			"windows/amd64 windows/arm64",
+			"SHA256SUMS",
+			"--verify-tag",
+			"--notes-file",
+		} {
+			if !strings.Contains(release, want) {
+				t.Fatalf("release workflow missing %q", want)
+			}
+		}
+		ci := readRepoFile(t, filepath.Join(".github", "workflows", "ci.yml"))
+		for _, want := range []string{
+			"unittest discover -s sdk/python/tests",
+			"TRACEKIT_BIN",
+			"go build -o /tmp/tracekit ./cmd/tracekit",
+		} {
+			if !strings.Contains(ci, want) {
+				t.Fatalf("CI workflow missing %q", want)
+			}
+		}
+	})
+
+	t.Run("releasing assets", func(t *testing.T) {
+		body := readRepoFile(t, filepath.Join("docs", "releasing.md"))
+		if !strings.Contains(body, "6 个平台资产") {
+			t.Fatal("docs/releasing.md must expect six release assets")
+		}
+	})
 }
 
 func assertVersionMatch(t *testing.T, body string, re *regexp.Regexp, what string) {

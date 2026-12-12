@@ -36,3 +36,30 @@ jobs:
 
       - name: Test (race)
         run: go test -race -count=1 ./...
+
+  python-sdk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Build CLI
+        run: go build -o /tmp/tracekit ./cmd/tracekit
+
+      - name: Test Python SDK and CLI contract
+        env:
+          PYTHONPATH: sdk/python
+          TRACEKIT_BIN: /tmp/tracekit
+        run: python3 -m unittest discover -s sdk/python/tests -t sdk/python -v

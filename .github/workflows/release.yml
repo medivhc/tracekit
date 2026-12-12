@@ -28,6 +28,11 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
       - name: Check tag matches module version
         run: |
           set -eu
@@ -42,6 +47,16 @@ jobs:
           go build ./...
           go vet ./...
           go test -count=1 ./...
+          go test -race -count=1 ./...
+
+      - name: Verify release metadata
+        run: go test -run '^TestReleaseMetadata$' -count=1 -v .
+
+      - name: Test Python SDK and CLI contract
+        run: |
+          go build -o /tmp/tracekit ./cmd/tracekit
+          PYTHONPATH=sdk/python TRACEKIT_BIN=/tmp/tracekit \
+            python3 -m unittest discover -s sdk/python/tests -t sdk/python -v
 
       - name: Build release binaries
         run: |
