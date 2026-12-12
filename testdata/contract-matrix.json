@@ -1,0 +1,243 @@
+{
+  "version": 1,
+  "description": "Cross-surface contract matrix for the Go SDK, Python SDK and tracekit query CLI. Events use fixed timestamps so field and event cases are reproducible; relative-time and error cases live in the surface-specific tests.",
+  "events": [
+    {
+      "id": "e-http-error",
+      "event": "http.request",
+      "level": "error",
+      "trace": "0x1",
+      "span": "0x11",
+      "parent": "0",
+      "ts_ns": 1700000000000000000,
+      "kv": {
+        "status": 500,
+        "path": "/api/x",
+        "ok": false,
+        "dur": 1500000,
+        "note": "a b"
+      }
+    },
+    {
+      "id": "e-http-ok",
+      "event": "http.request",
+      "level": "info",
+      "trace": "0x1",
+      "span": "0x12",
+      "parent": "0x11",
+      "ts_ns": 1700000001000000000,
+      "kv": {
+        "status": 200,
+        "path": "/healthz",
+        "ok": true,
+        "dur": 100000,
+        "note": "ok"
+      }
+    },
+    {
+      "id": "e-queue",
+      "event": "queue.drop",
+      "level": "warn",
+      "trace": "0x2",
+      "span": "0x21",
+      "parent": "0",
+      "ts_ns": 1700000002000000000,
+      "kv": {
+        "queue": "outbound",
+        "len": 64,
+        "reason": "backpressure",
+        "ratio": 0.5
+      }
+    },
+    {
+      "id": "e-db",
+      "event": "db.query",
+      "level": "debug",
+      "trace": "0x2",
+      "span": "0x22",
+      "parent": "0x21",
+      "ts_ns": 1700000003000000000,
+      "kv": {
+        "op": "select",
+        "rows": 10,
+        "ok": true,
+        "ratio": 1.25
+      }
+    },
+    {
+      "id": "e-bare",
+      "event": "bare",
+      "level": "info",
+      "trace": "0x3",
+      "span": "0x31",
+      "parent": "0",
+      "ts_ns": 1700000004000000000,
+      "kv": {}
+    }
+  ],
+  "field_operators": [
+    {
+      "id": "eq-number",
+      "filters": ["status=500"],
+      "kv": [{"key": "status", "op": "", "value": "500"}],
+      "want": ["e-http-error"]
+    },
+    {
+      "id": "eq-double",
+      "filters": ["status==500"],
+      "kv": [{"key": "status", "op": "", "value": "500"}],
+      "want": ["e-http-error"]
+    },
+    {
+      "id": "eq-double-string",
+      "filters": ["path==/api/x"],
+      "kv": [{"key": "path", "op": "", "value": "/api/x"}],
+      "want": ["e-http-error"]
+    },
+    {
+      "id": "ne-number",
+      "filters": ["status!=500"],
+      "kv": [{"key": "status", "op": "!=", "value": "500"}],
+      "want": ["e-http-ok", "e-queue", "e-db", "e-bare"]
+    },
+    {
+      "id": "exists",
+      "filters": ["status"],
+      "kv": [{"key": "status", "op": "exists", "value": ""}],
+      "want": ["e-http-error", "e-http-ok"]
+    },
+    {
+      "id": "not-exists",
+      "filters": ["!status"],
+      "kv": [{"key": "status", "op": "!exists", "value": ""}],
+      "want": ["e-queue", "e-db", "e-bare"]
+    },
+    {
+      "id": "substring",
+      "filters": ["path~api"],
+      "kv": [{"key": "path", "op": "~", "value": "api"}],
+      "want": ["e-http-error"]
+    },
+    {
+      "id": "not-substring",
+      "filters": ["path!~api"],
+      "kv": [{"key": "path", "op": "!~", "value": "api"}],
+      "want": ["e-http-ok", "e-queue", "e-db", "e-bare"]
+    },
+    {
+      "id": "bool-true",
+      "filters": ["ok=true"],
+      "kv": [{"key": "ok", "op": "", "value": "true"}],
+      "want": ["e-http-ok", "e-db"]
+    },
+    {
+      "id": "bool-false",
+      "filters": ["ok=false"],
+      "kv": [{"key": "ok", "op": "", "value": "false"}],
+      "want": ["e-http-error"]
+    },
+    {
+      "id": "not-equal-bool",
+      "filters": ["ok!=true"],
+      "kv": [{"key": "ok", "op": "!=", "value": "true"}],
+      "want": ["e-http-error", "e-queue", "e-bare"]
+    },
+    {
+      "id": "duration-gte",
+      "filters": ["dur>=1ms"],
+      "kv": [{"key": "dur", "op": ">=", "value": "1ms"}],
+      "want": ["e-http-error"]
+    },
+    {
+      "id": "duration-lt",
+      "filters": ["dur<1ms"],
+      "kv": [{"key": "dur", "op": "<", "value": "1ms"}],
+      "want": ["e-http-ok"]
+    },
+    {
+      "id": "duration-range",
+      "filters": ["dur>=1ms", "dur<2ms"],
+      "kv": [
+        {"key": "dur", "op": ">=", "value": "1ms"},
+        {"key": "dur", "op": "<", "value": "2ms"}
+      ],
+      "want": ["e-http-error"]
+    },
+    {
+      "id": "int-gte",
+      "filters": ["len>=64"],
+      "kv": [{"key": "len", "op": ">=", "value": "64"}],
+      "want": ["e-queue"]
+    },
+    {
+      "id": "float-gt",
+      "filters": ["ratio>1"],
+      "kv": [{"key": "ratio", "op": ">", "value": "1"}],
+      "want": ["e-db"]
+    },
+    {
+      "id": "float-lte",
+      "filters": ["ratio<=0.5"],
+      "kv": [{"key": "ratio", "op": "<=", "value": "0.5"}],
+      "want": ["e-queue"]
+    },
+    {
+      "id": "nonnumeric-order",
+      "filters": ["path>a"],
+      "kv": [{"key": "path", "op": ">", "value": "a"}],
+      "want": []
+    },
+    {
+      "id": "missing-ne",
+      "filters": ["missing!=x"],
+      "kv": [{"key": "missing", "op": "!=", "value": "x"}],
+      "want": ["e-http-error", "e-http-ok", "e-queue", "e-db", "e-bare"]
+    },
+    {
+      "id": "missing-not-exists",
+      "filters": ["!missing"],
+      "kv": [{"key": "missing", "op": "!exists", "value": ""}],
+      "want": ["e-http-error", "e-http-ok", "e-queue", "e-db", "e-bare"]
+    },
+    {
+      "id": "string-with-space",
+      "filters": ["note=a b"],
+      "kv": [{"key": "note", "op": "", "value": "a b"}],
+      "want": ["e-http-error"]
+    },
+    {
+      "id": "and-status-path",
+      "filters": ["status>=500", "path~api"],
+      "kv": [
+        {"key": "status", "op": ">=", "value": "500"},
+        {"key": "path", "op": "~", "value": "api"}
+      ],
+      "want": ["e-http-error"]
+    },
+    {
+      "id": "empty-value",
+      "filters": ["reason="],
+      "kv": [{"key": "reason", "op": "", "value": ""}],
+      "want": []
+    }
+  ],
+  "event_patterns": [
+    {"filter": "http.*", "want": ["e-http-error", "e-http-ok"]},
+    {"filter": "*drop*", "want": ["e-queue"]},
+    {"filter": "bare", "want": ["e-bare"]}
+  ],
+  "levels": [
+    {"input": "trace", "wire": "trace", "core_valid": true},
+    {"input": "debug", "wire": "debug", "core_valid": true},
+    {"input": "info", "wire": "info", "core_valid": true},
+    {"input": "warn", "wire": "warn", "core_valid": true},
+    {"input": "error", "wire": "error", "core_valid": true},
+    {"input": "fatal", "wire": "fatal", "core_valid": true},
+    {"input": "warning", "wire": "warn", "core_valid": true},
+    {"input": "err", "wire": "error", "core_valid": true},
+    {"input": "critical", "wire": "fatal", "core_valid": true},
+    {"input": "crit", "wire": "fatal", "core_valid": true},
+    {"input": "WARN", "wire": "warn", "core_valid": false},
+    {"input": "bogus", "wire": "", "core_valid": false}
+  ]
+}

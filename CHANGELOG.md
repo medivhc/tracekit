@@ -55,6 +55,13 @@ version and remains `1`.
   默认 NDJSON 分段实现改为 `NDJSONBackend`；`Config.Backend` 可替换落盘目标，
   `Stats.Persist`/`Segments` 对自定义后端同样生效。契约与自定义示例见
   `docs/backends.md`，回归见 `backend_test.go`（T-10 backend）。
+- 跨端契约矩阵：新增 `testdata/contract-matrix.json` 与
+  `docs/contract-matrix.md`，由 Go 核心、Go SDK、CLI、Python SDK 四端共享同一
+  份 fixture，覆盖字段算子、级别别名、事件 glob、时间窗、编码、流式边界与
+  错误语义（T-02）。
+- Python SDK：新增 `ErrInvalidConfig` 哨兵（`ValueError` 子类），把配置校验和
+  `Config.from_env` 的启动错误统一为与 Go `tracekitx.ErrInvalidConfig` 对齐的
+  类型；`parse_duration` 支持 `1h30m`、`1m30s` 等复合 Go-style 时长（T-02）。
 
 ### Changed
 
@@ -73,9 +80,17 @@ version and remains `1`.
   `testdata/quickstart-events.json` 与 `scripts/verify-quickstart.sh`；
   `docs/sdk-quickstart.md` §8/§9、`sdk/README.md`、`sdk/python/README.md`
   同步三端统一示例说明，CI 增加 quickstart 校验步骤（T-15 docsite）。
+- CLI 错误处理更可诊断：`stats` 对缺失的 `--dir`/`--file` 报错而不是“无分段”，
+  `tail --follow=false` 在快照模式校验源路径，`bridge query/stats/info` 拒绝
+  不存在的数据库（只允许 `bridge sync` 创建），避免拼写错误被静默当成空结果。
+- 文档同步：`docs/sdk-quickstart.md`、`sdk/python/README.md` 更新
+  `ErrInvalidConfig` 与跨端契约入口。
 
 ### Fixed
 
+- Python `emit(**kv)` 把已类型化的 `Dur`/`Int` 等 `Field` 再次包装成字符串，
+  导致 `--agg` 的 `samples=0`；现在同名/改名 kwarg 都保留类型化值，并有
+  `test_emit_kwargs.py` 回归。
 - CLI `--since 0` / `--until 0` 按 Unix epoch 解析（之前 `time.ParseDuration("0")`
   会把 `--since 0` 当成“现在”），`--kv k==v` 成为 `=` 的正式别名，显式写
   `--agg-field dur` 而不给 `--agg` 会报错而不是被默认值掩盖。

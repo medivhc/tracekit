@@ -45,6 +45,9 @@ func runStats(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if err := validateQuerySources(f); err != nil {
+		return err
+	}
 	switch *by {
 	case "", "level", "event", "span", "trace", "none":
 	default:
@@ -55,9 +58,8 @@ func runStats(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if len(files) == 0 {
-		return fmt.Errorf("no *.ndjson segments selected")
-	}
+	// An existing but empty directory is a valid "no data yet" result, just
+	// like `query`; a missing --dir/--file is rejected above.
 
 	res := statsResult{
 		Segments:     len(files),

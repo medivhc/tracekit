@@ -259,6 +259,9 @@ python3 -m unittest discover -s sdk/python/tests -t sdk/python -v
   `ErrClosed`、级别快捷方法、非法配置、`dir="-"`。
 - `test_reader.py`：解码、event glob、kv 全语法、时间窗、limit、坏行/
   半行、写后读回、`sum/avg/p95`。
+- `test_contract_matrix.py`：与 Go 核心/Go SDK/CLI 共享
+  `testdata/contract-matrix.json` 的字段算子、级别别名、编码、流式边界与
+  错误语义。
 - `test_cli_contract.py`：设置 `TRACEKIT_BIN` 后对比 Python Reader 与
   `tracekit query` 的过滤结果和聚合输出。
 

@@ -124,8 +124,8 @@ finally:
 - `DIR` 为空或 `-`：仅内存 ring，不创建文件；`TRACE=off`：完全禁用，不创建
   文件也不产生事件。
 - 非法级别、容量、分段、刷新间隔是**启动错误**：Go 返回
-  `errors.Is(err, ErrInvalidConfig)`，Python 抛 `ValueError`，错误文本带变量名
-  和实际值。
+  `errors.Is(err, ErrInvalidConfig)`，Python 抛 `ErrInvalidConfig`（`ValueError`
+  子类，兼容旧代码），错误文本带变量名和实际值。
 - 关闭后 `Stats/Snapshot/Query/LastError` 仍可读；`Flush` 返回
   `ErrClosed`（Python `ErrClosed`）。
 
@@ -284,7 +284,7 @@ tracekit query --dir ./out --event 'http.request.end' --agg p95 --agg-field dur
 
 | 症状 | 根因 | 正确处理 |
 | --- | --- | --- |
-| 没有任何文件 | `dir` 为空/`-`、`*_TRACE=off`，或初始化失败被忽略 | 检查 `rt.Dir()`/`tracer.dir` 与 `Enabled()`；配置错误必须处理 `ErrInvalidConfig`/`ValueError` |
+| 没有任何文件 | `dir` 为空/`-`、`*_TRACE=off`，或初始化失败被忽略 | 检查 `rt.Dir()`/`tracer.dir` 与 `Enabled()`；配置错误必须处理 `ErrInvalidConfig`（Go/Python 同名） |
 | 文件写到了意外位置 | 把单个 `*.ndjson` 当目录，或 `PATH` 取了父目录 | 传分段目录；单文件路径用 `*_TRACE_PATH` 并确认父目录 |
 | 一次请求碎成多条 trace | 每层都 `context.Background()` / 新建 span | 入口 `Start` 一次，把 `ctx`/`span` 传到所有子调用 |
 | 子事件丢了 trace 关联 | 传入 `Span{}`/`None` 或零值 | 用 `EmitContext`/`emit_span`；后台用 `Child(rt.Root(), ...)` |

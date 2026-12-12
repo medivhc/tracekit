@@ -58,6 +58,8 @@
 
 ### 设计与稳定性
 
+- [跨端契约矩阵](contract-matrix.md)：Go 核心/Go SDK/CLI/Python 共用
+  `testdata/contract-matrix.json` 的字段算子、级别、时间窗与错误语义。
 - [T-03 SDK 设计](t03-sdk.md)：值类型、span、上下文与 wire schema。
 - [T-04 SDK 健壮性](t04-sdk-robust.md)：ring 满、并发 writer、Close 竞态。
 - [存储后端 Backend/Sink](backends.md)：可插拔落盘目标、默认 NDJSON 实现与自定义示例。
@@ -94,6 +96,7 @@
 
 ## 历史工作包
 
+- [T-02 产品化冲刺](t02-productize.md)：v0.2 缺口审计、跨端契约矩阵与接入反馈。
 - [WT-A 接入覆盖巡检](integration-audit.md)：五项目关键事件 ≥3 类、生产接线与全量测试复核。
 - [P18 接入方坑清单](p18-adoption-iter.md)：从五项目用法反推的常见坑与 SDK 错误文案改进。
 - [T-07 集成审计](integration-audit-t07.md)：原始五项目审计的过程与结论。
