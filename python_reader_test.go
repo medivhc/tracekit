@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"medivhc/tracekit/internal/tkwire"
 )
 
 // TestPythonReadSDKInterop is the reverse of TestPythonSDKInterop: Go writes
@@ -78,7 +80,7 @@ func TestPythonReadSDKInterop(t *testing.T) {
 
 	// Trace correlation crosses the language boundary: Python receives a Go
 	// span id and returns only events from that trace.
-	out = run("--trace", formatID(span.TraceID), "--event", "queue.*", "--format", "jsonl")
+	out = run("--trace", tkwire.FormatID(span.TraceID), "--event", "queue.*", "--format", "jsonl")
 	var byTrace []Event
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		if strings.TrimSpace(line) == "" {
@@ -91,7 +93,7 @@ func TestPythonReadSDKInterop(t *testing.T) {
 		byTrace = append(byTrace, ev)
 	}
 	if len(byTrace) != 1 || byTrace[0].Name != "queue.error" || byTrace[0].TraceID != span.TraceID {
-		t.Fatalf("trace %s = %+v, want queue.error", formatID(span.TraceID), byTrace)
+		t.Fatalf("trace %s = %+v, want queue.error", tkwire.FormatID(span.TraceID), byTrace)
 	}
 
 	// Aggregation must match the Go CLI's sum/avg/p95 result shape.

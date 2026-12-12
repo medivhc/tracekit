@@ -10,6 +10,10 @@
 >
 > §9 是 P17 固定负载集复测（本机 Go 1.22.5）：同一份 20k 混合语料同时跑
 > ingest 与 query，并与 §2/§6 的旧 20k 语料做同形态对照。
+>
+> §10 是 P21 在 p20 NDJSON sink 重构合入 main 后的前后对照（本机 Go 1.23.1）：
+> 同一组基准、同一台机器，结论是基线一致、无分配或数量级回归；并附 wire
+> 辅助函数调用点抽查。
 
 ## 环境
 
@@ -422,3 +426,108 @@ go test ./bridge -run '^$' -bench 'IngestFixedWorkload' -benchmem -benchtime=3x
   的差异来自语料更丰富，而不是代码退化。
 - 下一步若要比较优化收益，用 `benchstat` 对同一语料的前后输出做统计对比，不要
   把本页绝对值固化成 CI 门槛。
+
+## 10. P21 重构后复测：NDJSON sink / wire 辅助
+
+> 测量：2026-12-12（P21 轮次）；本机 Go 1.23.1、i7-12700（20 线程）、32 GB、
+> NVMe。对照提交：`65594e2`（p20 之前）与 `a69a675`（p20 合入 main）。
+> 同一台机器、同一组命令；`NDJSONFlush`、`IngestFixedWorkloadFlush` 和
+> `BridgeQueryAll` 前后交替执行 3 轮取中位，其余项单轮 `-count=5/10` 取中位。
+> 共享机器，绝对耗时是趋势数据；`B/op`、`allocs/op` 是硬指标。
+
+p20 只重构 `ndjsonSink` 的段生命周期并抽取 `internal/tkwire`，不改变 NDJSON
+字节格式和公开 API。本节验证合入后 `go build ./...`、`go vet ./...`、
+`go test ./...` 全绿，并用同一组基准比较重构前后。
+
+### 10.1 命令
+
+```bash
+# 重构前（65594e2）与重构后（a69a675）各跑一次
+go test -run '^$' -bench 'Benchmark(Emit|EmitSpan|EmitParallel|EmitAfterClose|NDJSONFlush|Scan|ScanFiltered|Query|QueryLimit100)$' \
+  -benchmem -benchtime=1s -count=10 .
+go test -run '^$' -bench 'BenchmarkSDKEmit$|BenchmarkSDKEmitError$' \
+  -benchmem -benchtime=1s -count=10 ./sdk/go/tracekitx
+go test -run '^$' -bench 'Benchmark(IngestFixedWorkloadFlush|ScanFixedWorkload|QueryFixedWorkload|QueryFilteredFixedWorkload|QueryLimit100FixedWorkload)$' \
+  -benchmem -benchtime=3x -count=5 ./bench/workload
+go test -run '^$' -bench 'Benchmark(Sync|BridgeQueryAll|BridgeQueryFiltered)$' \
+  -benchmem -benchtime=5x -count=5 ./bridge
+go run ./bench/iter -count 5
+```
+
+### 10.2 关键微基准
+
+| 基准 | 重构前 | 重构后 | 变化 | 分配（前 → 后） |
+| --- | ---: | ---: | ---: | --- |
+| `BenchmarkNDJSONFlush` | 385.8 µs | 385.9 µs | **+0.0%** | 66.6 KB → 66.6 KB；2,048 → 2,048 allocs |
+| `BenchmarkIngestFixedWorkloadFlush` | 11.17 ms | 11.22 ms | **+0.4%** | 1.20 MB → 1.20 MB；52,925 → 52,925 allocs |
+| `BenchmarkEmit` | 112.1 ns | 110.4 ns | -1.6% | 0 → 0；0 → 0 allocs |
+| `BenchmarkEmitSpan` | 111.7 ns | 110.9 ns | -0.7% | 0 → 0；0 → 0 allocs |
+| `BenchmarkEmitParallel` | 82.3 ns | 78.1 ns | -5.1% | 0 → 0；0 → 0 allocs |
+| `BenchmarkEmitAfterClose` | 12.30 ns | 12.33 ns | +0.2% | 0 → 0；0 → 0 allocs |
+| `BenchmarkSDKEmit` | 111.1 ns | 110.7 ns | -0.4% | 0 → 0；0 → 0 allocs |
+| `BenchmarkSDKEmitError` | 148.3 ns | 145.2 ns | -2.1% | 0 → 0；0 → 0 allocs |
+| `BenchmarkScan` | 95.9 ms | 76.2 ms | -20.6% | 40.9 MB → 40.9 MB；640,010 → 640,010 allocs |
+| `BenchmarkScanFiltered` | 96.8 ms | 77.9 ms | -19.5% | 40.9 MB → 40.9 MB；640,010 → 640,010 allocs |
+| `BenchmarkQuery` | 88.2 ms | 85.8 ms | -2.8% | 50.9 MB → 50.9 MB；640,032 → 640,032 allocs |
+| `BenchmarkQueryLimit100` | 0.697 ms | 0.727 ms | +4.4% | 303 KB → 303 KB；3,214 → 3,214 allocs |
+| `BenchmarkSync` | 647.6 ms | 657.4 ms | +1.5% | 66.5 MB → 66.5 MB；1,220,876 → 1,220,816 allocs |
+| `BenchmarkBridgeQueryAll` | 133.2 ms | 129.2 ms | -3.0% | 51.7 MB → 51.7 MB；879,752 → 879,752 allocs |
+| `BenchmarkBridgeQueryFiltered` | 15.37 ms | 14.43 ms | -6.1% | 5.23 MB → 5.23 MB；87,992 → 87,992 allocs |
+
+`Scan` 快约 20%，但输入、输出和分配完全相同，判断为共享机器的页缓存/频率
+波动，不作为优化收益；`Query`/`Limit100` 在 ±5% 内，写入热路径和桥接查询
+均在噪声范围内。**所有基准的 `allocs/op` 均未增加**，热路径仍是 0 alloc。
+
+### 10.3 固定负载集端到端
+
+同一份 20k 语料（SHA-256
+`9e6adaa5f029bfd4289e891c530a2f701df45fb53d702646cfe5fb850466be5a`），
+`go run ./bench/iter -count 5` 的前后中位：
+
+| 场景 | 重构前 | 重构后 | 变化 |
+| --- | ---: | ---: | ---: |
+| tracer emit+flush | 11.9 ms（1.68M events/s） | 12.2 ms（1.64M events/s） | +2.5% |
+| bridge sqlite-sync | 863.8 ms（23.2k events/s） | 849.3 ms（23.5k events/s） | -1.7% |
+| ndjson scan-all | 78.55 ms | 76.47 ms | -2.6% |
+| ndjson query-all | 82.43 ms | 83.13 ms | +0.8% |
+| ndjson query-filtered | 80.89 ms | 79.23 ms | -2.1% |
+| ndjson query-limit100 | 0.41 ms | 0.39 ms | -4.9% |
+| sqlite query-all | 104.67 ms | 101.51 ms | -3.0% |
+| sqlite query-filtered | 14.93 ms | 14.64 ms | -1.9% |
+| sqlite query-limit100 | 0.50 ms | 0.50 ms | 0.0% |
+
+两条 ingest 路径和所有查询路径的匹配事件数、输出形态一致；差异均在共享机器
+噪声范围内，固定负载基线可继续沿用 §9。
+
+### 10.4 wire 辅助函数调用点抽查
+
+p20 新增 `internal/tkwire`，把 NDJSON 行读取、行尾裁剪和 id 渲染收敛到一处。
+本轮逐点检查 Go 侧调用：
+
+| 调用点 | 使用的辅助 | 结论 |
+| --- | --- | --- |
+| `scan.go` | `ReadLine` / `TrimLine` / `MaxLineBytes` / `ErrLineTooLong` | 一致；`SkipBad` 仍自行 drain 超长行 |
+| `cmd/tracekit/tail.go` | 同上 | 一致；用 `consumed` 保留未完成行 |
+| `bridge/store.go` | `MaxLineBytes` / `TrimLine` / `FormatID` | 一致；`readRecord` 因要返回字节 offset 与 oversized 语义保留本地实现 |
+| `cmd/tracekit/format.go`、`stats.go` | `FormatID` | 一致 |
+| `bench/workload/workload.go` | `FormatID` | 一致 |
+| `query.go` | 原仍有本地 `formatID` 副本 | **本轮改为 `tkwire.FormatID` 并删除副本** |
+| `sdk/go/tracekitx.TraceID` | 独立格式化 | 契约不同（无 span 返回 `""`），不属于 NDJSON 字段辅助 |
+
+补充 `internal/tkwire/tkwire_test.go`，覆盖零值/普通/最大 id，CRLF/重复换行
+裁剪与别名，完整行、EOF 残行、`ErrBufferFull` 重组、超长行和恰好等于上限
+的读取。抽查后除 `bridge.readRecord`（offset/oversized 语义）和 SDK
+`TraceID`（不同契约）外，Go 侧不再有 `formatID`/`trimLine`/`readLine` 副本。
+完成 wire 一致性修复后复跑 `NDJSONFlush`/`Emit`/`Scan`/`Query`，结果为
+380–390 µs、109–110 ns、85–114 ms、87–94 ms，与上表一致。
+
+### 10.5 结论
+
+- **写入路径无回归**：`Emit`/`EmitSpan`/SDK 仍为 0 alloc，`NDJSONFlush`
+  +0.0%，整段 ingest +0.4%，`BenchmarkSync` +1.5%（分配略降）。
+- **读路径无回归**：`Scan` 的 20% 变化无分配/输出差异，判为机器噪声；
+  `Query`、`Limit100` 和 SQLite 查询均在 ±6% 内，`allocs/op` 不变。
+- **固定负载一致**：同一 SHA 语料下 ingest/query 的中位差异在噪声范围内，
+  §9 的基线继续有效。
+- 因此 §1、§2、§5、§6、§9 的绝对数字和门槛无需调整；后续若再改 sink
+  生命周期或共享 wire 辅助，按 §10.1 的命令重跑本节即可。

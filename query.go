@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"medivhc/tracekit/internal/tkwire"
 )
 
 // KVFilter matches a decoded kv pair by its string representation.
@@ -349,18 +351,11 @@ func (e Event) MarshalJSON() ([]byte, error) {
 		TS:      time.Unix(0, tsNS).UTC().Format(time.RFC3339Nano),
 		TSNS:    tsNS,
 		Level:   e.Level.String(),
-		Trace:   formatID(e.TraceID),
-		Span:    formatID(e.SpanID),
-		Parent:  formatID(e.ParentID),
+		Trace:   tkwire.FormatID(e.TraceID),
+		Span:    tkwire.FormatID(e.SpanID),
+		Parent:  tkwire.FormatID(e.ParentID),
 		Event:   e.Name,
 		KV:      e.KV,
 		Trunc:   e.Truncated,
 	})
-}
-
-func formatID(id uint64) string {
-	if id == 0 {
-		return "0"
-	}
-	return "0x" + strconv.FormatUint(id, 16)
 }
