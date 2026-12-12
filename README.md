@@ -4,7 +4,46 @@
 
 > 当前版本：**v0.2.0**（`tracekit version`）。生态接入见
 > [`docs/integration-guide-v2.md`](docs/integration-guide-v2.md)，变更见
-> [`CHANGELOG.md`](CHANGELOG.md)。
+> [`CHANGELOG.md`](CHANGELOG.md)，发布说明见
+> [`docs/releases/v0.2.0.md`](docs/releases/v0.2.0.md)。
+
+## 安装
+
+### CLI
+
+从 [v0.2.0 Release](https://github.com/medivhc/tracekit/releases/tag/v0.2.0)
+下载对应平台的 `tracekit` 二进制和 `SHA256SUMS`，或从源码构建：
+
+```bash
+go build -o ./bin/tracekit ./cmd/tracekit
+./bin/tracekit version
+```
+
+当前不能用 `go install github.com/medivhc/tracekit/cmd/tracekit@v0.2.0`：
+模块声明路径是 `medivhc/tracekit`，与仓库 URL 不同。发布流水线会为
+Linux/macOS/Windows（amd64/arm64）构建二进制，避免用户受本地工具链影响。
+
+### Go 库
+
+```go
+// go.mod
+require medivhc/tracekit v0.2.0
+replace medivhc/tracekit => github.com/medivhc/tracekit v0.2.0
+```
+
+`replace` 是模块声明路径与仓库 URL 不一致时的标准用法；v0.2.0 的 Go SDK
+（`medivhc/tracekit/sdk/go/tracekitx`）随同一 module 发布。
+
+### Python SDK
+
+```bash
+pip install "git+https://github.com/medivhc/tracekit@v0.2.0#subdirectory=sdk/python"
+
+# 或直接从仓库使用，无需安装
+PYTHONPATH=/path/to/tracekit/sdk/python python3 your_service.py
+```
+
+维护者发版流程见 [`docs/releasing.md`](docs/releasing.md)。
 
 ## 快速上手（3 步）
 
