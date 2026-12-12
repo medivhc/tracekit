@@ -21,6 +21,19 @@
 - [示例 demo](../example/demo/README.md)：确定性事件生成器与查询演练。
 - [五项目接入指南 v2](integration-guide-v2.md)：platoon、tun-cake 等项目的实测配置。
 
+## 五项目接入（adoption）
+
+面向“已有服务、想在一个迭代内接上 tracekit”的 10 分钟指南：
+
+- [接入指南总览](adoption/README.md)：选型表、共同 10 分钟路径、span 语义与统一目录。
+- [platoon（Python）](adoption/platoon.md)
+- [tun-cake（Go）](adoption/tun-cake.md)
+- [agent-runtime（Go）](adoption/agent-runtime.md)
+- [fwdstack（Go）](adoption/fwdstack.md)
+- [certwarden（Go）](adoption/certwarden.md)
+- [T-12 接入演示交付说明](t12-adoption.md)
+- [可运行示例](../example/adoption/README.md)
+
 ## SDK
 
 ### Go
@@ -66,6 +79,7 @@
 - [设计文档 DESIGN](DESIGN.md)：事件模型、ring buffer、落盘与查询实现。
 - [发布流程](releasing.md)：版本号、tag、产物与回归清单。
 - [v0.2.0 发布说明](releases/v0.2.0.md)：本版本的公开面与兼容承诺。
+- [产品视角验收（v0.2.0）](product-acceptance.md)：从 README 出发逐条跑通用户路径。
 - [CHANGELOG](../CHANGELOG.md)：按版本累积的变更记录。
 
 ## 历史工作包

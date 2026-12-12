@@ -16,7 +16,7 @@ import sys
 import time
 from typing import Any
 
-from tracekit_embed import Bool, Config, Dur, Float, Int, Level, Str, Tracer
+from tracekit_embed import Bool, Config, Dur, Field, Float, Int, Level, Str, Tracer
 
 _SERVICE = "platoon"
 _tracer: Tracer | None = None
@@ -48,7 +48,11 @@ def emit(level: Level, event: str, **kv: Any) -> None:
     for key, value in kv.items():
         if value is None:
             continue
-        if isinstance(value, bool):
+        if isinstance(value, Field):
+            # Already typed (for example Dur(...) -> integer nanoseconds);
+            # wrapping it again would stringify the Field object.
+            fields.append(value)
+        elif isinstance(value, bool):
             fields.append(Bool(key, value))
         elif isinstance(value, int):
             fields.append(Int(key, value))
