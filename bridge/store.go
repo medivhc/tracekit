@@ -70,7 +70,7 @@ func Open(path string) (*Store, error) {
 		"PRAGMA synchronous=NORMAL",
 		"PRAGMA foreign_keys=ON",
 	} {
-		if _, err := db.Exec(pragma); err != nil {
+		if err := execPragma(db, pragma); err != nil {
 			db.Close()
 			return nil, fmt.Errorf("bridge: %s: %w", pragma, err)
 		}
@@ -89,6 +89,38 @@ func (s *Store) Close() error {
 		return nil
 	}
 	return s.db.Close()
+}
+
+// execPragma retries the WAL switch when another process is opening the same
+// database at the same time. SQLite's busy_timeout covers statement locks but
+// "PRAGMA journal_mode=WAL" can still return SQLITE_BUSY immediately while a
+// second opener transitions the journal. The bridge CLI and query tool are
+// expected to race like this, so wait for the short transition instead of
+// making watch mode exit on a transient lock.
+func execPragma(db *sql.DB, stmt string) error {
+	const retryWindow = 5 * time.Second
+	deadline := time.Now().Add(retryWindow)
+	delay := 10 * time.Millisecond
+	for {
+		_, err := db.Exec(stmt)
+		if err == nil {
+			return nil
+		}
+		if !sqliteBusy(err) || !time.Now().Before(deadline) {
+			return err
+		}
+		time.Sleep(delay)
+		if delay < 100*time.Millisecond {
+			delay *= 2
+		}
+	}
+}
+
+func sqliteBusy(err error) bool {
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "database is locked") ||
+		strings.Contains(msg, "sqlite_busy") ||
+		strings.Contains(msg, "database table is locked")
 }
 
 // Path returns the database path.
