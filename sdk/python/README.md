@@ -272,6 +272,22 @@ tracer = Tracer(Config.from_env("CERTWARDEN", service="certwarden-agent"))
 Python 侧 3 个具体例子见
 [§7.1](../../docs/sdk-quickstart.md#71-python-侧常见错误3-例)。
 
+## 基准
+
+写入与读取都有可复现脚本，数字写入
+[`docs/benchmarks.md` §3](../../docs/benchmarks.md#3-python-embed-sdk)：
+
+```bash
+# 写入：内存 ring 与 NDJSON 落盘
+PYTHONPATH=sdk/python python3 sdk/python/bench/bench_emit.py \
+  --count 100000 --persist-count 50000
+
+# 读取：固定 20k 语料的 scan/query/filter/limit/aggregate
+PYTHONPATH=sdk/python python3 sdk/python/bench/bench_read.py --runs 5
+```
+
+绝对耗时是趋势数据，不是 CI 门槛；热路径请继续用 Go SDK。
+
 ## 测试
 
 ```bash
@@ -294,7 +310,8 @@ PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -t sdk/py
 - `test_cli_contract.py`：设置 `TRACEKIT_BIN` 后对比 Python Reader 与
   `tracekit query` 的过滤结果和聚合输出。
 - `test_wire_alignment.py`：NDJSON 顶层字段顺序/类型、Go 行解码、未知
-  加法字段忽略、`trunc_kv` 位置。
+  加法字段忽略、`trunc_kv`/`trunc_name`/legacy `trunc`、缺省字段、空 `kv`
+  与零 id、Unicode/控制字符往返、uint64 id。
 - `test_error_messages.py`：读侧错误文本带字段名、`<path>:<line>` 与修复
   建议（空过滤、坏行、超长行、非法级别/时间）。
 

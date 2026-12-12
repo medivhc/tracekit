@@ -135,6 +135,12 @@ class ExamplesRunnableTest(unittest.TestCase):
         self.assertIn("persist", proc.stdout)
         self.assertIn("events/s", proc.stdout)
 
+        proc = _run("sdk/python/bench/bench_read.py",
+                    "--events", "500", "--runs", "1")
+        self.assertIn("scan-all", proc.stdout)
+        self.assertIn("query-limit100", proc.stdout)
+        self.assertIn("sha256=", proc.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

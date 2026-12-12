@@ -101,6 +101,12 @@ version and remains `1`.
 - Python 读侧错误提示（T17）：新增 `test_error_messages.py`，坏行/非对象
   行、空 kv 过滤、非法 `min_level`/`since`、超长行、`dir` 指向文件与空聚合
   字段现在都带字段名、`<path>:<line>` 和修复建议。
+- Python SDK 读侧基准（P24）：新增 `sdk/python/bench/bench_read.py`，用固定
+  20k 语料复测 `scan`/`query`/过滤/`limit`/`agg p95`，写入
+  `docs/benchmarks.md` §3.2；写入侧同时复测，数值与 T-03 基线一致。
+- Python NDJSON 契约测试迭代（P24）：`test_wire_alignment.py` 增加
+  `trunc_kv`/`trunc_name`/legacy `trunc`、缺省可选字段、空 `kv` 与零 id、
+  Unicode/控制字符往返、uint64 id 渲染覆盖；不改变写入字节格式。
 
 ### Changed
 
