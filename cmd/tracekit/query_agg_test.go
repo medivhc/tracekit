@@ -176,6 +176,7 @@ func TestQueryAggregateEmptyAndValidation(t *testing.T) {
 		{"unknown mode", []string{"--dir", dir, "--agg", "median"}, []string{"--agg", "median", "sum", "avg", "p95"}},
 		{"empty field", []string{"--dir", dir, "--agg", "sum", "--agg-field", ""}, []string{"--agg-field", "empty"}},
 		{"field without agg", []string{"--dir", dir, "--agg-field", "wait"}, []string{"--agg-field", "--agg"}},
+		{"default field without agg", []string{"--dir", dir, "--agg-field", "dur"}, []string{"--agg-field", "--agg"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
