@@ -11,6 +11,12 @@ version and remains `1`.
 
 ### Added
 
+- 文档站第二轮迭代（p23-docsite-iter2）：新增
+  [`docs/sdk-wire-contract.md`](docs/sdk-wire-contract.md)，固化跨语言 NDJSON
+  顶层字段顺序/类型、kv 编码、8 MiB 行上限与加法兼容规则，并汇总 Python
+  读写侧错误文案、`emit_error*` helper 以及 p20 重构、p21 复测、p22
+  quickstart、p23 wire 契约的入口；`docs/index.md`、`sdk/README.md`、
+  README 与 query CLI 指南同步导航。
 - Windows/Android 跨平台交付（W-40）：落盘路径改用 `filepath.Join`，信号注册
   抽到 `internal/platform`（Unix/Android 支持 `SIGTERM`，Windows 使用
   `os.Interrupt`）；CI 增加 Linux/Windows 原生矩阵、Android arm64 交叉编译与

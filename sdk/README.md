@@ -6,7 +6,9 @@
 Go SDK 的公开面与兼容策略固定在 [`docs/sdk-api-v0.2.md`](../docs/sdk-api-v0.2.md)：
 v0.2.x 只做加法，`Version` 与模块版本一致（当前 `0.2.0`）。Python SDK 与 Go
 的生命周期/关闭语义对齐见 [`docs/t06-python-sdk.md`](../docs/t06-python-sdk.md)；
-Python 读写分层与跨语言契约见 [`docs/t12-sdk.md`](../docs/t12-sdk.md)。
+Python 读写分层与跨语言契约见 [`docs/t12-sdk.md`](../docs/t12-sdk.md)；
+逐字段的线格式、错误语义与加法兼容规则见
+[`docs/sdk-wire-contract.md`](../docs/sdk-wire-contract.md)。
 
 ## 版本号
 
@@ -50,6 +52,18 @@ for ev in reader.scan(levels="warn,error"):
 print(reader.aggregate(mode="p95", field="dur", event="http.*").to_dict())
 ```
 
+Python 写侧的错误事件有三个入口，共享 160 UTF-8 字节截断、`None` 不写字段和
+显式 `error` 不重复的规则：
+
+```python
+tracer.emit_error("tool.call.error", exc, Str("tool", "planner"))       # 当前 span
+tracer.emit_error_span(span, "tool.call.error", exc)                    # 指定 span
+tracer.emit_error_root("process.error", exc)                           # 进程根 span
+```
+
+`Reader`/`decode_line` 的坏行错误会带 `<path>:<line>` 和修复提示；完整错误表见
+[`docs/sdk-wire-contract.md`](../docs/sdk-wire-contract.md)。
+
 ## 事件兼容性
 
 两种语言都写出：
@@ -58,9 +72,17 @@ print(reader.aggregate(mode="p95", field="dur", event="http.*").to_dict())
 {"v":1,"ts":"...","ts_ns":...,"level":"info","trace":"0x...","span":"0x...","parent":"0x...","event":"module.action","kv":{...}}
 ```
 
-`Dur` 统一编码为整数纳秒；`trace/span/parent` 统一为十进制 `0` 或 `0x` 十六进制。
-Go 测试 `TestPythonSDKInterop` 会调用 `python3` 生成事件，再用 Go `Query`
-读回并校验字段、span 归属和 `--kv dur>=1ms`，作为跨语言契约测试。
+顶层字段顺序固定为 `v,ts,ts_ns,level,trace,span,parent,event,kv`（可选
+`trunc_kv` 在最后）。`Dur` 统一编码为整数纳秒；`trace/span/parent` 统一为
+十进制 `0` 或 `0x` 十六进制。
+
+跨语言契约由两组测试钉住：
+
+- `TestPythonSDKInterop` 调用 `python3` 生成事件，再用 Go `Query` 读回并校验
+  字段、span 归属和 `--kv dur>=1ms`；
+- `TestPythonSDKNDJSONFieldAlignment` 与 Python `test_wire_alignment.py`
+  各写真实分段，逐行比较顶层 key 顺序和 JSON 类型，并验证读取端忽略未知加法
+  字段。详见 [`docs/sdk-wire-contract.md`](../docs/sdk-wire-contract.md)。
 
 ## 配置对齐
 

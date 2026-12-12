@@ -552,4 +552,8 @@ tail -f /var/log/tracekit/*.ndjson \
 
 ## 工作包
 
-见 docs/coordinator/00-overview.md 与 issues。
+完整导航见 [docs/index.md](docs/index.md)，任务拆分见
+[docs/coordinator/00-overview.md](docs/coordinator/00-overview.md) 与 issues。
+SDK/CLI 的线格式与错误语义收口在
+[docs/sdk-wire-contract.md](docs/sdk-wire-contract.md)；p20–p23 的迭代结果也在
+该页有入口。
