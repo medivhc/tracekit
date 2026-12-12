@@ -36,6 +36,27 @@ version and remains `1`.
   `ErrClosed`、级别快捷方法，以及关闭后 `rejected` 计数。
 - Python 行为对齐测试 `sdk/python/tests/test_go_alignment.py`；Go 侧
   `TestPythonSDKInterop` 增加根 span、`span.end` 关联与字段断言。
+- `tracekit query --format logfmt`：单行 `key=value`，字段与 kv 顺序稳定，
+  仅在需要时加引号，便于 `grep`/`awk`。
+- `tracekit query --examples` 与 `tracekit help query`：内置过滤语法、管道与
+  排障示例；`--help` 对拼写错误、缺值、坏 glob/level、缺失目录等给出可执行
+  提示，`--last` 与 `--since/--until` 冲突时直接报错。
+- `tracekit query --agg sum|avg|p95` + `--agg-field`（默认 `dur`）：流式聚合
+  数值字段，输出 `events/samples/skipped/value`，支持 jsonl/text/logfmt；
+  p95 使用 nearest-rank。
+- Go SDK `ErrInvalidConfig`：`Init`/`InitFromEnv` 的配置错误统一可
+  `errors.Is` 判断；`Runtime.Query` 错误带 `tracekitx: query:` 前缀并保留
+  底层错误链。
+- 《Go SDK 对接示例与错误语义》`docs/sdk-integration.md`：最小服务、span、
+  HTTP、worker、错误语义与排障模板。
+- `example/demo/seed` 演示数据生成器：确定性生成带真实感的 NDJSON，覆盖
+  HTTP/cache/DB/外部调用/队列、慢调用、4xx/5xx 与 `queue.drop`，默认最近
+  15 分钟并按 256 KiB 滚动分段。
+- README 5 分钟上手：build → capture → query 三步，以及空结果、落盘时机、
+  分段、`dur`、多项目、管道、容量、时间边界等 FAQ。
+- 发布产品化：`docs/releases/v0.2.0.md` 发布说明、`docs/releasing.md` 发版
+  流程、tag 触发的 `Release` workflow（六平台二进制 + `SHA256SUMS` +
+  GitHub Release），以及 `TestReleaseMetadata` 版本一致性守卫。
 
 ### Changed
 
@@ -50,19 +71,29 @@ version and remains `1`.
 - Python SDK 生命周期与 Go v0.2 对齐：构造时先发根 `span.start` 再发
   `trace.start`；`span.end` 只写 `dur`；关闭后 `emit` 计入 `rejected`，
   `flush()` 抛 `ErrClosed`；非法容量/段大小/刷盘间隔在构造时抛 `ValueError`。
+- README 增加安装章节，明确 Release 二进制、Go module `replace` 与 Python
+  `pip install git+...` 的消费方式；发布说明记录 v0.1.0 升级影响。
+- `docs/benchmarks.md` 增加聚合场景（`agg-p95-dur`）并刷新本轮 CLI 实测数据。
 
 ### Fixed
 
 - `tail --project` 在跟随模式下每轮重新发现项目目录，新建项目/新分段会被
   自动拾取；显式 `--file` 输入按父目录判定项目归属。
+- `bridge` 首次打开 SQLite 时对 `PRAGMA journal_mode=WAL` 的 `SQLITE_BUSY`
+  做 5 秒有界重试，避免与另一个 opener 竞争时 `--watch` 直接退出。
 
 ### Compatibility
 
-- 模块 `go 1.22`，仅依赖标准库。
+- 模块 `go 1.22`；核心库与 Go/Python SDK 仅依赖标准库，可选 `bridge` 使用纯
+  Go SQLite 驱动（无 cgo）。
 - `query`/`stats` 行为与参数不变；新增参数均可选。
 - Go/Python SDK 写出的 NDJSON 字段与顺序不变，跨语言互操作测试继续通过。
+- 已发布 tag 不复用；修复通过下一个 patch 版本发布（见 `docs/releasing.md`）。
 
 ## [0.1.0] - 2026-12-10
 
 首个可用版本：ring buffer、span、NDJSON 分段落盘、`query`/`stats` CLI、
 Go/Python SDK、关闭与并发语义加固、基准与 CI。
+
+[0.2.0]: https://github.com/medivhc/tracekit/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/medivhc/tracekit/releases/tag/v0.1.0
