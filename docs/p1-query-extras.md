@@ -140,6 +140,9 @@ curl -s localhost:8080/healthz
 - `/panic` 演示 error/fatal 事件（recover 后返回 500）。
 - 退出时 `tracekit.Close()`，保证 ring 落盘。
 - 配套 `example/demo/README.md` 给出 `stats`/`tail`/`query` 联调命令。
+- `example/demo/seed` 可离线生成一份可复现、带真实感的 NDJSON（含 4xx/5xx、
+  queue.drop、慢调用），方便不启服务直接练习查询；详见
+  [docs/t08-onboarding.md](t08-onboarding.md)。
 - `example` 不引入新依赖，不注册全局副作用；`go build ./...` 必须包含它。
 
 ## 7. 验收

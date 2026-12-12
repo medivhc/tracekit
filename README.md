@@ -6,6 +6,56 @@
 > [`docs/integration-guide-v2.md`](docs/integration-guide-v2.md)，变更见
 > [`CHANGELOG.md`](CHANGELOG.md)。
 
+## 快速上手（3 步）
+
+目标：不写代码、不启服务，5 分钟内走完 build → capture → query 的排障闭环。
+
+### 第 1 步：构建 CLI
+
+```bash
+go build -o ./bin/tracekit ./cmd/tracekit
+./bin/tracekit version
+```
+
+### 第 2 步：采集一份演示数据
+
+`example/demo/seed` 生成可复现、带真实感的 NDJSON：每个请求一条 trace，覆盖
+HTTP、cache、DB、外部调用与队列；包含慢调用、4xx/5xx、`queue.drop` 等错误
+路径，默认分布在最近 15 分钟并按 256 KiB 滚动分段。
+
+```bash
+go run ./example/demo/seed -dir ./traces -events 2000
+```
+
+也可以启动真实 demo 服务，用 curl 触发请求：
+
+```bash
+go run ./example/demo -addr :8080 -dir ./traces
+
+# 另一个终端
+curl -s 'localhost:8080/job?id=42'
+curl -s 'localhost:8080/job?id=43&fail=1'
+```
+
+### 第 3 步：查询
+
+```bash
+# 最近 30 分钟的 warn/error，人类可读
+./bin/tracekit query --dir ./traces --last 30m --level warn --format text
+
+# 5xx 请求；默认输出 NDJSON，可继续接 jq
+./bin/tracekit query --dir ./traces --event 'http.request.done' --kv 'status>=500'
+
+# 按事件汇总 / 实时跟随
+./bin/tracekit stats --dir ./traces --by event --top 10
+./bin/tracekit tail  --dir ./traces -n 0 --level warn
+```
+
+完整参数见 `./bin/tracekit query --help`，过滤语法见下方「查询 CLI」小节；更多
+可运行示例见 [`example/demo/README.md`](example/demo/README.md)，生成器设计与
+测试见 [`docs/t08-onboarding.md`](docs/t08-onboarding.md)。`./traces/` 已在
+`.gitignore` 中，不会误提交。
+
 ## 设计原则
 
 1. **机器可读，不为人读优化**：事件是紧凑结构（单行 JSON/二进制流），检索靠 jq/脚本/查询工具，不排版、不加颜色
@@ -15,7 +65,7 @@
 5. **查询**：`tracekit query --file --span --event --kv k=v --since --until`；导出 JSONL
 6. **核心零依赖**：库与 SDK 仅 stdlib；可选 SQLite 历史桥使用纯 Go 驱动（无 cgo），见 [docs/p5-bridge.md](docs/p5-bridge.md)
 
-## 快速开始
+## 库接入最小示例
 
 ```go
 tk, err := tracekit.Init(tracekit.Config{
@@ -38,9 +88,7 @@ tk.EmitSpan(span, tracekit.LevelInfo, "queue.enqueue",
 
 包级默认实例：`tracekit.Init(...)` 后可直接 `tracekit.Emit(...)` / `tracekit.StartSpanContext(...)`。
 
-## 接入三步（onboarding）
-
-## 接入三步
+## 接入自己的服务（三步）
 
 ### 第一步：进程启动时初始化一次
 
@@ -156,7 +204,7 @@ SDK 设计见 [`sdk/README.md`](sdk/README.md)、[`docs/t03-sdk.md`](docs/t03-sd
 与 [`docs/t04-sdk-robust.md`](docs/t04-sdk-robust.md)；Go SDK 的 v0.2 公开面与
 兼容策略见 [`docs/sdk-api-v0.2.md`](docs/sdk-api-v0.2.md)。
 
-查询：
+## 查询 CLI
 
 ```bash
 go build -o tracekit ./cmd/tracekit
@@ -287,6 +335,72 @@ if err := rt.Close(); err != nil { slog.Error("tracekit close", "err", err) }
 - 每个项目 `internal/` 直接 `go get medivhc/tracekit`
 - 关键事件点：模块边界（入队/出队/丢弃/重试）、错误路径、状态迁移、外部调用耗时
 - 项目 CI 必须 `go vet` + tracekit 事件覆盖 smoke test
+
+## 常见问题 FAQ
+
+**Q1. `query` 明明刚跑过，为什么没有结果？**
+
+先 `tracekit stats --dir ./traces` 确认目录里有事件。常见原因：
+
+- `--dir` 指向错目录；单个分段用 `--file`。用 `ls ./traces/*.ndjson` 核对。
+- 时间窗：`--last 10m` 只查最近 10 分钟；演示数据默认分布在生成前的 15 分钟。
+- `--level` 是“最低级别”，`--level warn` 不会返回 info/debug。
+- `--event` 是精确名或 glob：`http.request.done`、`http.*` 都能匹配，`request` 不能。
+- 服务还在运行且未 flush：等一个 `FlushInterval`（默认 100ms），或正常退出触发
+  `Close()`；实时观察用 `tail -f`。
+
+**Q2. 事件什么时候落盘？`kill -9` 会丢多少？**
+
+后台按 `FlushInterval` 落盘；`Close()` 会停止后台、drain ring、flush 并关段。
+正常退出（Ctrl-C）不会丢已进 ring 且未超容量的事件；`kill -9` 可能丢掉最后
+一次 flush 之后的数据。ring 满时按“丢最旧”策略丢弃，只在 `Stats().Dropped`
+计数，不阻塞业务。
+
+**Q3. 为什么目录里有多个 `.ndjson` 文件？**
+
+按 `SegmentBytes` 滚动（库默认约 8 MiB，演示生成器默认 256 KiB）。`query --dir`
+按文件名顺序读取全部段；分段名带纳秒时间戳，因此顺序与写入时间一致。
+
+**Q4. 重复生成演示数据会怎样？**
+
+生成器只创建新的 `tracekit-*.ndjson`，不会删除目录里的其它文件；重复跑会累加。
+需要干净数据时用新目录（`-dir ./traces-a`），或先 `rm -rf ./traces`（仅演示
+目录）。不要对生产日志目录这么做。
+
+**Q5. `dur` 为什么是很大的整数？**
+
+落盘保持原始纳秒整数，避免编码/解析开销。查询支持时长比较：
+`--kv 'dur>=5ms'`、`--kv 'dur<1s'`；展示层原样输出数值，不改变数据。
+
+**Q6. 多个服务/项目如何共用一个 trace 根目录？**
+
+推荐 `<root>/<project>/*.ndjson`。`tail --project fwdstack` 只读对应子目录；
+`query --dir <root>/<project>` 查单个项目，也可以重复 `--file` 合并多个目录或
+文件。
+
+**Q7. 能在管道里用吗？**
+
+可以。默认输出 NDJSON：
+
+```bash
+tail -f /var/log/tracekit/*.ndjson \
+  | tracekit query - --event 'queue.*' --kv 'len>=64' \
+  | jq -c '{event, kv}'
+```
+
+`-` 必须是唯一输入源，不能同时给 `--dir`/`--file`；管道最后一行即使没有换行
+也会解析。`--format text` 只改展示，不改过滤结果。
+
+**Q8. 生产环境会不会拖慢业务？**
+
+热路径只做定长 `Field` 拷贝 + ring 入队，不持有全局锁、不格式化、不写盘；写盘在
+后台 goroutine。ring 满丢最旧并计数（`Stats().Dropped`），不会阻塞业务。定位
+丢包或写错误时看 `Stats()` 与 `LastError()`。
+
+**Q9. 时间边界包含端点吗？**
+
+`--since/--until` 都是闭区间；`--last D` 等价于 `--since now-D --until now`。
+时间支持 RFC3339(Nano)、日期、Unix 秒/纳秒和 `10m`/`1h30m`。
 
 ## 工作包
 
