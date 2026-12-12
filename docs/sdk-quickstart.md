@@ -260,22 +260,37 @@ tracer.close()                 # 幂等；写 trace.stop、drain、flush、关�
 events = tracer.query()        # 关闭后仍可读
 ```
 
-验证命令：
+验证命令需要 CLI。若还没安装 release 版，先在仓库根目录构建一次（后文统一用
+`./bin/tracekit`；已安装时把下面的 `./bin/tracekit` 换成 `tracekit` 即可）：
+
+```bash
+go build -o ./bin/tracekit ./cmd/tracekit
+./bin/tracekit version        # tracekit 0.2.0
+```
 
 ```bash
 # 本进程写到哪、根 span 叫什么
 # Go: rt.Dir() / rt.Service()；Python: tracer.dir / tracer.service
 
-# 事件是否落盘
-tracekit query --dir ./out --event 'trace.*' --format text
-tracekit stats --dir ./out --by event
+# 事件是否落盘（trace.start / trace.stop 也在内）
+./bin/tracekit query --dir ./out --event 'trace.*' --format text
+./bin/tracekit stats --dir ./out --by event
 
-# 串起一次请求
-tracekit query --dir ./out --trace 0x9f2c01ac --format text
+# 串起一次请求：示例输出里的 trace=0x... 就是 job.handle 的 trace。
+# 也可以从 span.start 事件取；不要误用 trace.start 的进程根 trace。
+TRACE=$(./bin/tracekit query --dir ./out --event span.start \
+  | sed -n '/"name":"job.handle"/s/.*"trace":"\([^"]*\)".*/\1/p' | head -n1)
+./bin/tracekit query --dir ./out --trace "$TRACE" --format text
 
 # 延迟分位数（dur 是纳秒）
-tracekit query --dir ./out --event 'http.request.end' --agg p95 --agg-field dur
+./bin/tracekit query --dir ./out --event 'http.request.end' --agg p95 --agg-field dur
 ```
+
+预期结果（空目录、只跑 Go 示例）：`stats` 显示 `events 16`（9 个业务事件 +
+2 个 trace 边界 + 5 个 span 边界）；`--trace "$TRACE"` 能看到 `job.handle` 及其
+`queue.*`、`http.request.end`、`ext.call.error`；聚合输出的 `samples` 为 `1`，
+`value` 是纳秒整数。如果 Go/Python 两个示例共用 `./out`，事件会累加（第二次
+`stats` 为 32），这是共享分段目录的预期行为，不是重复写入。
 
 注意：`--dir` 指向**分段目录**，不是单个 `*.ndjson` 文件；单文件用
 `--file`。目录不存在时会像其它坏路径一样在扫描前报错；空目录才返回空结果。
@@ -439,9 +454,20 @@ func tracedWork(rt *tracekitx.Runtime) (string, error) {
 
 ```bash
 go run ./example/sdk-quickstart -dir ./out
-go run ./cmd/tracekit stats --dir ./out --by event
-go run ./cmd/tracekit query --dir ./out --event 'queue.*' --format text
+./bin/tracekit stats --dir ./out --by event
+./bin/tracekit query --dir ./out --event 'queue.*' --format text
 ```
+
+预期输出（空目录首次运行；`trace` 每次运行都不同，`events` 固定为 16）：
+
+```text
+dir=./out events=16 trace=0x... dropped=false rejected_after_close=1
+```
+
+`rejected_after_close=1` 不是写失败：示例在 `Close()` 之后故意 emit 了一次
+`late.event`，用来演示关闭后的拒绝计数；它不会落盘。`events=16` 包含 9 个业务
+事件、`trace.start/stop` 和 `span.start/end`，用 `--event` 过滤后只会看到业务
+子集。
 
 ### Python
 
@@ -530,9 +556,19 @@ if __name__ == "__main__":
 ```
 
 ```bash
-PYTHONPATH=sdk/python python3 sdk/python/examples/quickstart.py --dir ./out
-go run ./cmd/tracekit query --dir ./out --event 'queue.*' --format text
+PYTHONPATH=sdk/python python3 sdk/python/examples/quickstart.py --dir ./out/py
+./bin/tracekit query --dir ./out/py --event 'queue.*' --format text
 ```
+
+Python 示例的预期输出少两个 Go 专有字段（`trace`、`dropped`），但落盘事件相同：
+
+```text
+dir=./out/py events=16 rejected_after_close=1
+```
+
+如果想验证两个 SDK 共用一个目录，把 `./out/py` 换成 `./out` 即可；此时第二次
+运行会把前一次的事件一起读进来（`events` 累加为 32），这是共享目录的正常结果。
+`./out/` 已在 `.gitignore` 中，不会误提交。
 
 两个示例写出同样的 `queue.*`、`pipeline.stage.end`、`http.request.end`、
 `ext.call.error`、`cert.renew`、`udp.deliver`、`tool.call` 事件，可用同一个
@@ -575,3 +611,69 @@ go test . -run 'TestDocs' -v
 - Go/Python 示例都能被 CLI 查询到同一组事件；
 - `dur` 在两条链路上都是 JSON 数字（纳秒），`--agg p95` 有样本；
 - 关闭后 emit 只增加 `rejected`，不 panic、不写事件。
+
+## 10. 新用户接入 FAQ（5 条）
+
+以下问题按“第一次跑 quickstart 最容易卡住”的顺序排列。更多按症状排查见本文
+第 7 节，以及 [README 的常见问题 FAQ](../README.md) 和
+[Go 接入模板与错误语义](sdk-integration.md)。
+
+**Q1. 执行 `tracekit query ...` 提示 `command not found`？**
+
+SDK 示例只需要 Go/Python SDK，`tracekit` CLI 是独立二进制，不会随示例自动安装。
+在仓库根目录构建一次，然后用 `./bin/tracekit`：
+
+```bash
+go build -o ./bin/tracekit ./cmd/tracekit
+./bin/tracekit version        # tracekit 0.2.0
+```
+
+也可以把命令里的 `./bin/tracekit` 换成 `go run ./cmd/tracekit`；从 Release
+安装过 CLI 的环境可直接用 `tracekit`。
+
+**Q2. 对模块声明路径执行 `go get` 报 `malformed module path`？**
+
+这是预期行为。模块声明路径是 `medivhc/tracekit`，仓库 URL 是
+`github.com/medivhc/tracekit`，两者不同，不能对声明路径直接 `go get`。外部
+服务按 Step 1 用 `require` + 版本化 `replace` 引入：
+
+```bash
+go mod edit -require=medivhc/tracekit@v0.2.0
+go mod edit -replace=medivhc/tracekit=github.com/medivhc/tracekit@v0.2.0
+go mod tidy
+```
+
+仓库内开发用本地路径 `replace medivhc/tracekit => ../tracekit` 即可。
+
+**Q3. 示例输出 `events=16`、`rejected_after_close=1`，和文档说的 9 个业务事件矛盾吗？**
+
+不矛盾。空目录首次运行时，16 个事件由 9 个业务事件、2 个 trace 边界
+（`trace.start`/`trace.stop`）和 5 个 span 边界（3 个 `span.start`、2 个
+`span.end`）组成；用 `--event 'queue.*'` 等过滤后只剩业务子集。若 Go/Python
+共用 `./out`，第二次运行会读到前一次的事件（32 个），这是共享分段目录的预期
+行为。
+`rejected_after_close=1` 是示例在 `Close()` 后故意 emit `late.event` 的结果，
+只增加拒绝计数，不会落盘，也不是写失败。真实写盘错误看
+`rt.LastError()`/`Stats().WriteErrors`（Python：`tracer.last_error`/
+`stats().write_errors`）。
+
+**Q4. `query --trace 0x...` 明明刚跑过却查不到？**
+
+文档里的 `0x9f2c01ac` 是占位示例，trace ID 每次运行都会变。用示例输出里的
+`trace=0x...`，或按 Step 5 从 `span.start` 取 `job.handle` 的 trace。`--trace`
+只匹配 trace ID，匹配 span 要用 `--span`。
+
+另外，示例有意产生两条 trace：`job.handle` 请求从 `Start(context.Background())`
+起一条新 trace，后台 `worker` 挂在进程根 `trace.start` 下。因此拿
+`trace.start` 的 ID 查不到 `queue.*`/`http.request.end`；要让一次请求的所有
+事件共用一个 trace，入口收到上游 `ctx` 时直接 `Start(ctx, ...)`，后台任务用
+`Child(rt.Root(), ...)`。
+
+**Q5. Python 报 `ModuleNotFoundError`，或 `query` 结果为空？**
+
+- Python import 失败：在仓库根目录运行并设置
+  `PYTHONPATH=sdk/python`，或执行 `pip install -e sdk/python`。
+- 查询为空：先 `./bin/tracekit stats --dir ./out` 确认目录有事件；`--dir` 只收
+  分段目录，单个 `*.ndjson` 用 `--file`；检查 `*_TRACE=off`、`DIR` 为空（仅内存）
+  或进程尚未 flush（等待 `FlushInterval`，或正常 `Close()`）；再用
+  `--event '*'`、`--last 1h` 排除事件名和时间窗问题。

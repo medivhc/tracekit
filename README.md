@@ -481,6 +481,10 @@ if err := rt.Close(); err != nil { slog.Error("tracekit close", "err", err) }
 
 ## 常见问题 FAQ
 
+SDK 接入（Go/Python）专属问题见
+[`docs/sdk-quickstart.md` 的新用户接入 FAQ](docs/sdk-quickstart.md)。下面是
+CLI/运行时通用问题。
+
 **Q1. `query` 明明刚跑过，为什么没有结果？**
 
 先 `tracekit stats --dir ./traces` 确认目录里有事件。常见原因：

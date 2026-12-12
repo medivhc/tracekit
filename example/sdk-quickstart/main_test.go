@@ -167,8 +167,10 @@ func TestRunPersistsQueryableEvents(t *testing.T) {
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
-	if s.Events < 10 {
-		t.Fatalf("persisted %d events, want at least the documented set", s.Events)
+	// The guide prints events=16: 9 business events + trace.start/stop +
+	// 3 span.start + 2 span.end. Keep the documented output pinned here.
+	if s.Events != 16 {
+		t.Fatalf("persisted %d events, want the documented 16", s.Events)
 	}
 	if s.Rejected != 1 {
 		t.Fatalf("rejected after close = %d, want 1 (late.event)", s.Rejected)

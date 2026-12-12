@@ -43,7 +43,7 @@
 
 ## SDK
 
-- [SDK 接入 5 步（Go/Python）](sdk-quickstart.md)：初始化、span、五项目关键事件、关闭与常见错误。
+- [SDK 接入 5 步（Go/Python）](sdk-quickstart.md)：初始化、span、五项目关键事件、关闭与常见错误，附 5 条新用户接入 FAQ。
 
 ### Go
 

@@ -59,6 +59,10 @@ version and remains `1`.
   Python SDK、CLI 共用的 9 个业务事件契约，Go/Python 示例测试与
   `scripts/verify-quickstart.sh` 都从该文件断言事件名、级别、字段和数值类型；
   脚本一条命令跑完 build → Go/Python 示例 → CLI 查询（T-15 docsite）。
+- SDK quickstart 上手体验（P22 docsite）：统一 `./bin/tracekit` 调用方式并补充
+  构建步骤，给出 Go/Python 示例的预期输出与 `rejected_after_close` 解释，修正
+  trace ID 占位示例，新增 5 条新用户接入 FAQ；Go 示例测试固定文档中的 16 事件
+  输出，避免命令与输出再次漂移。
 - 存储后端抽象：新增公开的 `Backend`/`Sink`/`BackendConfig`/`SinkStatser`，
   默认 NDJSON 分段实现改为 `NDJSONBackend`；`Config.Backend` 可替换落盘目标，
   `Stats.Persist`/`Segments` 对自定义后端同样生效。契约与自定义示例见
