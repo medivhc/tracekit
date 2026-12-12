@@ -68,6 +68,41 @@ func TestQueryTimeRangeAndLast(t *testing.T) {
 	}
 }
 
+func TestQueryUnixEpochBound(t *testing.T) {
+	dir := t.TempDir()
+	writeSeg(t, dir, "tracekit-1.ndjson",
+		testLine(1_000_000_000, "info", "first", ``, 1, 1),
+		testLine(2_000_000_000, "info", "second", ``, 1, 2),
+	)
+
+	// A bare 0 is Unix epoch, not "now". It should keep every event.
+	lines, _, err := queryLines(t, dir, "--since", "0")
+	if err != nil {
+		t.Fatalf("--since 0: %v", err)
+	}
+	if len(lines) != 2 {
+		t.Fatalf("--since 0 lines = %d, want 2: %v", len(lines), lines)
+	}
+
+	// --until 0 is the epoch, so everything later is excluded.
+	lines, _, err = queryLines(t, dir, "--until", "0")
+	if err != nil {
+		t.Fatalf("--until 0: %v", err)
+	}
+	if len(lines) != 0 {
+		t.Fatalf("--until 0 lines = %v, want none", lines)
+	}
+
+	// A zero relative duration still means "now", distinct from the epoch.
+	lines, _, err = queryLines(t, dir, "--since", "0s")
+	if err != nil {
+		t.Fatalf("--since 0s: %v", err)
+	}
+	if len(lines) != 0 {
+		t.Fatalf("--since 0s lines = %v, want none", lines)
+	}
+}
+
 func TestQueryKVOperators(t *testing.T) {
 	dir := t.TempDir()
 	writeSeg(t, dir, "tracekit-1.ndjson",
@@ -85,6 +120,7 @@ func TestQueryKVOperators(t *testing.T) {
 	}{
 		{"gte", []string{"--kv", "status>=500"}, 2, ""},
 		{"lt", []string{"--kv", "status<300"}, 1, ""},
+		{"double-equals", []string{"--kv", "status==500"}, 1, ""},
 		{"substring", []string{"--kv", "path~health"}, 1, ""},
 		{"bool", []string{"--kv", "ok=false"}, 1, ""},
 		{"not-equal-missing", []string{"--kv", "ok!=true"}, 3, ""},
@@ -127,6 +163,7 @@ func TestParseKVFilter(t *testing.T) {
 		in, key, val, op string
 	}{
 		{"k=v", "k", "v", ""},
+		{"k==v", "k", "v", ""},
 		{"k!=v", "k", "v", "!="},
 		{"k~sub", "k", "sub", "~"},
 		{"k!~sub", "k", "sub", "!~"},

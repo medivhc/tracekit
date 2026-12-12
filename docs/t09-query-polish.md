@@ -53,6 +53,13 @@ agg=p95 field=dur value=200 events=2 samples=2 skipped=0
 - `--agg median` → `--agg: unknown "median" (want "sum", "avg", or "p95")`
 - `--agg-field ""` → `--agg-field: field name must not be empty`
 - 只给 `--agg-field` 不给 `--agg` → `--agg-field requires --agg`
+  （显式写 `--agg-field dur` 也会报错，避免拼写错误被默认值掩盖）
+
+时间边界与 kv 语法细节：
+
+- `--since 0` / `--until 0` 是 Unix epoch，不是“现在”；`--since 0s` 才是
+  `now`（零长度窗口）。
+- `--kv k==v` 与 `--kv k=v` 等价，`==` 是 `=` 的正式别名。
 
 实现位于 `cmd/tracekit/agg.go`，复用 query 的 `eachEvent` 流式路径；sum/avg
 O(1) 内存，p95 仅为样本保留一个 `[]float64`。
@@ -63,7 +70,11 @@ O(1) 内存，p95 仅为样本保留一个 `[]float64`。
 
 - 最小服务、`InitFromEnv`、请求/任务 span、HTTP 中间件、后台 worker；
 - 启动/关闭模板、排障命令；
-- v0.2 错误语义表与 `errors.Is` 用法。
+- v0.2 错误语义表与 `errors.Is` 用法；
+- 可运行错误示例 [`example/sdk-errors`](../example/sdk-errors/main.go)：
+  `go run ./example/sdk-errors -dir ./out` 依次触发配置错误、关闭后 flush、
+  缺失查询源，并断言 `ErrInvalidConfig` / `ErrClosed` / `fs.ErrNotExist` 与
+  `tracekitx: query:` 前缀。
 
 错误语义统一：
 
@@ -87,18 +98,18 @@ O(1) 内存，p95 仅为样本保留一个 `[]float64`。
 并用 `-count 5` 重跑 10 MB / 100 MB 数据集。完整表格、阈值与结论写入
 [`benchmarks.md` §5](benchmarks.md#5-query-cli-端到端t-09)。
 
-关键数字（中位）：
+关键数字（中位，取两轮中较慢的一轮）：
 
 | 场景 | 10 MB | 100 MB |
 | --- | ---: | ---: |
-| 全量 `all` | 335 ms | 3,441 ms |
-| `http.*` | 297 ms | 2,578 ms |
-| `level>=warn` | 249 ms | 2,090 ms |
-| `kv status>=500` | 229 ms | 2,219 ms |
-| 时间窗 | 331 ms | 3,550 ms |
-| `--agg p95 dur` | 257 ms | 2,807 ms |
-| `--limit 100` | 5 ms | 6 ms |
-| 峰值 RSS | 12 MB | 12 MB（p95 15 MB） |
+| 全量 `all` | 358 ms | 3,611–3,756 ms |
+| `http.*` | 323 ms | 3,101–3,149 ms |
+| `level>=warn` | 232 ms | 2,330–2,415 ms |
+| `kv status>=500` | 221 ms | 2,207–2,243 ms |
+| 时间窗 | 358 ms | 3,470–3,485 ms |
+| `--agg p95 dur` | 247–271 ms | 2,810–2,907 ms |
+| `--limit 100` | 6–12 ms | 4–7 ms |
+| 峰值 RSS | 12 MB | 12 MB（p95 16 MB） |
 
 ## 4. 验证
 
@@ -120,9 +131,12 @@ go test ./sdk/go/tracekitx -run 'TestErrInvalidConfig|TestInitFromEnvInvalidConf
 - `TestQueryAggregateNearestRankP95`：1..100 样本 p95=95；
 - `TestQueryAggregateTimeWindowAndLimit`：`--since/--until` 与 `--limit` 组合；
 - `TestQueryAggregateOutputFormats`：JSON/text/logfmt；
-- `TestQueryAggregateEmptyAndValidation`：空结果、非法模式/字段；
+- `TestQueryAggregateEmptyAndValidation`：空结果、非法模式/字段、显式默认字段；
+- `TestQueryUnixEpochBound`：`--since 0` / `--until 0` / `--since 0s`；
+- `TestQueryKVOperators/double-equals`、`TestParseKVFilter/k==v`：`==` 别名；
 - `TestNumericValue`：number/字符串/duration/非数值；
 - `TestErrInvalidConfig` / `TestInitFromEnvInvalidConfigIsSentinel`：
   `errors.Is(..., ErrInvalidConfig)`；
 - `TestQueryErrorIsWrapped`：`tracekitx: query:` + `fs.ErrNotExist`；
-- `TestNilRuntimeQueryAndFlushErrors`：nil runtime 与关闭后 `ErrClosed`。
+- `TestNilRuntimeQueryAndFlushErrors`：nil runtime 与关闭后 `ErrClosed`；
+- `example/sdk-errors` 的 `TestRunDemonstratesErrorContract`：文档错误表可运行。
