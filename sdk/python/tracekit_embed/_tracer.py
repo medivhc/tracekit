@@ -360,6 +360,8 @@ class Tracer:
             service=self._service,
             dir=self._dir,
             persist=bool(self._dir),
+            sdk="python",
+            version=VERSION,
         )
 
     def _validate_config(self) -> None:

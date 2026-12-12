@@ -8,6 +8,22 @@ v0.2.x 只做加法，`Version` 与模块版本一致（当前 `0.2.0`）。Pyth
 的生命周期/关闭语义对齐见 [`docs/t06-python-sdk.md`](../docs/t06-python-sdk.md)；
 Python 读写分层与跨语言契约见 [`docs/t12-sdk.md`](../docs/t12-sdk.md)。
 
+## 版本号
+
+[`sdk/VERSION`](VERSION) 是跨语言的唯一版本源。Go、Python 与 CLI 的版本都由
+它派生，并由 Go 的 `TestReleaseMetadata` 和 Python 的
+`test_version_sync.py` 在 CI 中校验：
+
+| 位置 | 公开值 |
+| --- | --- |
+| `sdk/VERSION` | 唯一版本源，例如 `0.2.0` |
+| Go | `tracekit.Version` / `tracekitx.Version` |
+| Python | `tracekit_embed.VERSION` / `__version__`；`pyproject.toml` |
+| CLI | `tracekit version` |
+| 事件 | `trace.start.kv.version`（Go/Python 都写）以及 `kv.sdk=go\|python` |
+
+发版时只改 `sdk/VERSION` 和 Go/Python 两个常量，测试会阻止遗漏。
+
 | SDK | 路径 | 适用 | 写入 | 读取/查询 | 热路径 |
 | --- | --- | --- | --- | --- | --- |
 | Go | [`sdk/go/tracekitx`](go/tracekitx) | Go 服务/数据面 | 是 | `tracekit.Query` / CLI | 是（0 alloc，约 110–123ns/事件） |
@@ -56,6 +72,10 @@ Go `tracekitx.InitFromEnv(prefix, service)` 与 Python
 [`example/fleet-integration`](../example/fleet-integration) 复刻 fwdstack 数据面与
 certwarden 控制面的接入方式（采样的包事件、conntrack/NAT、ACME 签发/重载、
 HTTP 中间件），是复制到新项目的模板。
+
+[`example/ecosystem`](../example/ecosystem) 用一个 Go gateway + Python worker
+验证两种 SDK 写出相同的 schema、生命周期事件和 `sdk`/`version` 字段，并用
+`tracekit.Query` 从两个项目目录读回。
 
 最小 Go SDK 的三个递进示例：
 

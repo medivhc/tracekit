@@ -30,7 +30,7 @@
 | `TraceID` | 从 context 取 `0x` trace id；无 span 返回 `""` |
 | `ErrClosed` | `Flush` 在关闭后返回的哨兵错误 |
 | `ErrInvalidConfig` | 配置校验失败（`Init`/`InitFromEnv` 包装）的哨兵错误 |
-| `Version` | SDK/模块版本，当前 `0.2.0` |
+| `Version` | SDK/模块版本，当前 `0.2.0`，与仓库根 `sdk/VERSION` 一致 |
 
 ### Runtime 方法
 
@@ -123,7 +123,10 @@ Close:
 
 - SDK 不改变核心编码：NDJSON schema 仍为 `v:1`。
 - 新增事件名/字段属于加法；读取方必须忽略未知 kv 字段。
-- Go/Python SDK 写同一 schema，跨语言契约由 `TestPythonSDKInterop` 覆盖。
+- `trace.start` 固化 `service`/`dir`/`persist`/`sdk`/`version`；`sdk` 为
+  `go` 或 `python`，`version` 等于 `sdk/VERSION`。
+- Go/Python SDK 写同一 schema，跨语言契约由 `TestPythonSDKInterop` 覆盖；
+  版本一致性由 `TestReleaseMetadata` 与 `test_version_sync.py` 覆盖。
 
 ## 3. 兼容策略
 

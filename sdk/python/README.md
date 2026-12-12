@@ -133,7 +133,7 @@ PYTHONPATH=sdk/python python3 sdk/python/examples/read_events.py \
 ```text
 Tracer():
   span.start (进程根 span, name=service)
-  trace.start (service/dir/persist)
+  trace.start (service/dir/persist/sdk/version)
 Close():
   trace.stop
   drain + flush + 关闭段
@@ -190,7 +190,10 @@ tracer = Tracer(Config.from_env("CERTWARDEN", service="certwarden-agent"))
 - 写入使用后台线程 + 有界 ring，ring 满时丢最旧事件并在 `stats().dropped` 计数。
 - `trace.start` / `span.start` / `span.end` / `trace.stop` 事件命名与 Go 适配层一致。
 - 线程/协程传播使用 `contextvars`，`with tracer.span(...)` 对 asyncio 任务安全。
-- `VERSION`/`__version__` 为 `0.2.0`；`Stats` 新增 `rejected`/`closed`。
+- `VERSION`/`__version__` 为 `0.2.0`，与 `sdk/VERSION`、Go 模块版本一致；
+  `Stats` 新增 `rejected`/`closed`。
+- `trace.start` 写入 `sdk=python` 与 `version=VERSION`，与 Go 的
+  `sdk=go`/`version=Version` 对齐，便于按 SDK 版本审计混合语言目录。
 
 ## 测试
 

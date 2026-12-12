@@ -11,6 +11,7 @@ accounting and nil/no-op cases rather than implementation details.
 from __future__ import annotations
 
 import os
+import pathlib
 import tempfile
 import unittest
 
@@ -29,7 +30,8 @@ from tracekit_embed import (
 
 class GoAlignmentTest(unittest.TestCase):
     def test_version_tracks_go_module(self) -> None:
-        self.assertEqual(VERSION, "0.2.0")
+        canonical = (pathlib.Path(__file__).resolve().parents[3] / "sdk" / "VERSION")
+        self.assertEqual(VERSION, canonical.read_text(encoding="utf-8").strip())
 
     def test_lifecycle_order_and_root_span(self) -> None:
         tracer = Tracer(Config(capacity=64, service="align"))
@@ -39,6 +41,8 @@ class GoAlignmentTest(unittest.TestCase):
         self.assertEqual(root_start["kv"]["name"], "align")
         self.assertEqual(root_start["trace"], trace_start["trace"])
         self.assertEqual(root_start["span"], trace_start["span"])
+        self.assertEqual(trace_start["kv"].get("sdk"), "python")
+        self.assertEqual(trace_start["kv"].get("version"), VERSION)
         self.assertNotEqual(root_start["trace"], "0")
         tracer.info("app.info", Int("n", 1))
         self.assertEqual(tracer.stats().emitted, 3)

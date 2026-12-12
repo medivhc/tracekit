@@ -18,9 +18,17 @@ import (
 // version bump that forgets the Python SDK, changelog or release notes fails
 // before a tag is pushed.
 func TestReleaseMetadata(t *testing.T) {
-	if tracekit.Version != tracekitx.Version {
-		t.Fatalf("tracekit.Version = %q, tracekitx.Version = %q; want equal",
-			tracekit.Version, tracekitx.Version)
+	canonical := strings.TrimSpace(readRepoFile(t, filepath.Join("sdk", "VERSION")))
+	if canonical == "" {
+		t.Fatal("sdk/VERSION is empty")
+	}
+	if tracekit.Version != canonical {
+		t.Fatalf("tracekit.Version = %q, sdk/VERSION = %q; want equal",
+			tracekit.Version, canonical)
+	}
+	if tracekitx.Version != canonical {
+		t.Fatalf("tracekitx.Version = %q, sdk/VERSION = %q; want equal",
+			tracekitx.Version, canonical)
 	}
 
 	t.Run("python", func(t *testing.T) {
@@ -31,6 +39,24 @@ func TestReleaseMetadata(t *testing.T) {
 		pyproject := readRepoFile(t, "sdk/python/pyproject.toml")
 		assertVersionMatch(t, pyproject, regexp.MustCompile(`(?m)^version = "([^"]+)"$`),
 			"[project].version")
+
+		init := readRepoFile(t, "sdk/python/tracekit_embed/__init__.py")
+		if !strings.Contains(init, "__version__ = VERSION") {
+			t.Fatal("sdk/python/tracekit_embed/__init__.py must export __version__ = VERSION")
+		}
+	})
+
+	t.Run("sdk docs", func(t *testing.T) {
+		for _, name := range []string{
+			"sdk/README.md",
+			"sdk/python/README.md",
+			"docs/t06-python-sdk.md",
+		} {
+			body := readRepoFile(t, name)
+			if !strings.Contains(body, canonical) {
+				t.Fatalf("%s does not mention canonical SDK version %q", name, canonical)
+			}
+		}
 	})
 
 	t.Run("changelog", func(t *testing.T) {

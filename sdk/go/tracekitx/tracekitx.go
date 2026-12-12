@@ -170,6 +170,8 @@ func Init(cfg Config) (*Runtime, error) {
 		Str("service", service),
 		Str("dir", dir),
 		Bool("persist", dir != ""),
+		Str("sdk", "go"),
+		Str("version", Version),
 	)
 	return rt, nil
 }
