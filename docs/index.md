@@ -38,20 +38,9 @@
 - [T-12 接入演示交付说明](t12-adoption.md)
 - [可运行示例](../example/adoption/README.md)
 
-## 五项目接入（adoption）
-
-面向“已有服务、想在一个迭代内接上 tracekit”的 10 分钟指南：
-
-- [接入指南总览](adoption/README.md)：选型表、共同 10 分钟路径、span 语义与统一目录。
-- [platoon（Python）](adoption/platoon.md)
-- [tun-cake（Go）](adoption/tun-cake.md)
-- [agent-runtime（Go）](adoption/agent-runtime.md)
-- [fwdstack（Go）](adoption/fwdstack.md)
-- [certwarden（Go）](adoption/certwarden.md)
-- [T-12 接入演示交付说明](t12-adoption.md)
-- [可运行示例](../example/adoption/README.md)
-
 ## SDK
+
+- [SDK 接入 5 步（Go/Python）](sdk-quickstart.md)：初始化、span、五项目关键事件、关闭与常见错误。
 
 ### Go
 

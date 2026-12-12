@@ -258,8 +258,11 @@ print(reader.aggregate(mode="p95", field="dur", event="http.*").to_dict())
 | [`example/adoption`](example/adoption) | 5 个舰队项目的 10 分钟可复制片段（4 Go + 1 Python） |
 | [`sdk/python/examples/read_events.py`](sdk/python/examples/read_events.py) | Python 读 SDK 查询目录，jsonl/logfmt/agg |
 | [`sdk/python/examples/query_demo.py`](sdk/python/examples/query_demo.py) | 写后读、过滤、聚合、trace 关联闭环 |
+| [`example/sdk-quickstart`](example/sdk-quickstart) | Go/Python 5 步接入示例，与 `docs/sdk-quickstart.md` 逐字一致 |
 
-SDK 设计见 [`sdk/README.md`](sdk/README.md)、[`docs/t03-sdk.md`](docs/t03-sdk.md)、
+上手先看 [`docs/sdk-quickstart.md`](docs/sdk-quickstart.md)（5 步接入、五项目事件
+速查、常见错误）；SDK 设计见 [`sdk/README.md`](sdk/README.md)、
+[`docs/t03-sdk.md`](docs/t03-sdk.md)、
 [`docs/t04-sdk-robust.md`](docs/t04-sdk-robust.md) 与
 [`docs/t12-sdk.md`](docs/t12-sdk.md)；Go SDK 的 v0.2 公开面与兼容策略见
 [`docs/sdk-api-v0.2.md`](docs/sdk-api-v0.2.md)，可直接复制的接入模板与错误语义

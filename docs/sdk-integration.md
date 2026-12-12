@@ -1,7 +1,8 @@
 # Go SDK 对接示例与错误语义
 
 > 包：`medivhc/tracekit/sdk/go/tracekitx`　版本：v0.2.x
-> 关联：[API 契约](sdk-api-v0.2.md)、[SDK README](../sdk/go/tracekitx/README.md)、
+> 关联：[SDK 接入 5 步（Go/Python）](sdk-quickstart.md)、
+> [API 契约](sdk-api-v0.2.md)、[SDK README](../sdk/go/tracekitx/README.md)、
 > [接入指南 v2](integration-guide-v2.md)
 
 本文给出可直接抄进服务的接入模板，并固定 v0.2 的错误语义。示例都可运行：
