@@ -189,8 +189,9 @@ tracer.end(worker)
   `fatal`；`debug/trace` 只用于排障。
 - 耗时统一用 `Dur`/`dur`，线上是**整数纳秒**，可直接
   `--agg p95 --agg-field dur`。
-- 错误用 `EmitError` / `emit_error` 自动追加 160 字节截断的 `error`；`reason`
-  等字段保持低基数枚举，错误正文放 `error`。
+- 错误用 `EmitError` / `emit_error`（需要时用 `emit_error_span` /
+  `emit_error_root`）自动追加 160 字节截断的 `error`；`reason` 等字段保持
+  低基数枚举，错误正文放 `error`。
 - 不记录凭据、私钥、完整 CSR、goal 正文、完整模型输出或响应体；只记录稳定
   标识和长度/状态。
 
@@ -239,6 +240,11 @@ except TimeoutError as err:
                       Str("target", "upstream"), Dur("dur", elapsed))
     raise
 ```
+
+需要写到显式 span 或进程根 span 时用 `tracer.emit_error_span(span, event, err, ...)`
+或 `tracer.emit_error_root(event, err, ...)`；三者共享同样的 160 UTF-8 字节截断、
+`None` 不写 `error`、显式 `error` 不重复的规则。逐字段契约见
+[跨语言 NDJSON 线格式契约](sdk-wire-contract.md)。
 
 `EmitError`/`emit_error` 不改变业务控制流：Go 入口仍返回原 error，Python 仍
 `raise`。SDK 本身不 panic、不阻塞，写盘错误通过 `LastError()` /

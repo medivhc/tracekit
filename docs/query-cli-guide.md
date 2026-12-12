@@ -439,8 +439,30 @@ tracekit stats --dir ./traces --by level --json
 
 `stats` 复用 query 的过滤参数（`--since`、`--level`、`--event`、`--kv` 等），
 但输出的是分段数、事件数、字节数、时间范围、级别分布和 Top N 事件/分组，不会
-逐条打印。`tail` 则用于持续跟随；历史跨天查询可用 SQLite 桥
-`tracekit bridge query`（过滤语法一致，见 [`p5-bridge.md`](p5-bridge.md)）。
+逐条打印。`tail` 则用于持续跟随。
+
+### 1.7 历史库：SQLite bridge
+
+跨天/跨机器保留并需要索引查询时，用 `tracekit bridge` 把 NDJSON 增量落入
+SQLite。过滤语法与 NDJSON `query` 一致：
+
+```bash
+# 一次性补齐（幂等，可重复执行）
+tracekit bridge sync  --db ./trace.db --dir ./traces
+
+# 持续跟随分段增长与轮转；--from end 只跟新内容
+tracekit bridge sync  --db ./trace.db --dir ./traces --from end --watch --quiet
+
+# 查询/统计（--format、--limit、--level 等与 query 相同）
+tracekit bridge query --db ./trace.db --level warn --last 1h --format table
+tracekit bridge stats --db ./trace.db --by event --top 10
+
+# 每个源文件的 offset、插入数、是否有截断
+tracekit bridge info  --db ./trace.db --json
+```
+
+`info` 会保留已删除分段的历史 source 行；WAL 并发、SIGKILL 续传与清理方式见
+[`p5-bridge.md`](p5-bridge.md)。
 
 ## 3. 性能提示
 
