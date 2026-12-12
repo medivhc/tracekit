@@ -1,0 +1,169 @@
+# tracekit CLI API 参考
+
+> 命令：`tracekit` · 适用：v0.2.x（`tracekit version` 输出 `tracekit 0.2.0`）
+> 关联：[API 参考总览](../api-reference.md)、
+> [query CLI 实战指南](../query-cli-guide.md)、
+> [查询示例索引](../query-examples.md)、[SQLite 桥](../p5-bridge.md)
+
+```text
+tracekit query   [flags] [segment.ndjson ...]
+tracekit stats   [flags]
+tracekit tail    [flags]
+tracekit bridge  sync|query|stats|info [flags]
+tracekit version
+```
+
+没有匹配是成功退出（退出码 `0`）；参数、路径、过滤语法或坏行错误返回 `1`；
+未知子命令/缺少子命令返回 `2`。错误信息带前缀（如 `tracekit query:`）和修复
+提示。
+
+## 1. 选择参数（query/stats/tail 共用）
+
+| 参数 | 取值 | 说明 |
+| --- | --- | --- |
+| `--dir DIR` | 目录 | 读取目录下全部 `*.ndjson`，按文件名排序；不递归 |
+| `--file FILE` | 文件/目录，可重复 | 也可用逗号分隔；`-` 读 stdin（仅 query，且必须是唯一输入源） |
+| `--trace ID` | 十进制或 `0x` | trace id 精确匹配 |
+| `--span ID` | 十进制或 `0x` | span id 精确匹配 |
+| `--parent ID` | 十进制或 `0x` | parent span id 精确匹配 |
+| `--event NAME` | 精确名或 glob | `path.Match` 语法：`queue.*`、`*drop*` |
+| `--kv FILTER` | 可重复 | `k=v`、`k!=v`、`k~substr`、`k!~substr`、`k>=n`、`k<=n`、`k>n`、`k<n`、`k`（存在）、`!k`（不存在） |
+| `--since TIME` | RFC3339/日期/Unix/相对 | 下界，闭区间 |
+| `--until TIME` | 同上 | 上界，闭区间 |
+| `--last D` | duration | 等价 `--since now-D --until now`；不能与 `--since`/`--until` 同用 |
+| `--level LEVEL` | `trace..fatal` | 最低级别（含） |
+| `--levels LIST` | 逗号分隔/可重复 | 精确级别集合；与 `--level` 取交集 |
+| `--skip-bad` | 布尔 | 跳过坏行；正常归档数据不建议开 |
+
+位置参数等同于 `--file`。`--kv` 的 `=`/`==` 是字符串比较；大小/时长比较用
+`>=`/`<=`/`>`/`<`。缺失字段满足 `!=`、`!~`、`!exists`。
+
+## 2. `query`
+
+| 参数 | 取值 | 说明 |
+| --- | --- | --- |
+| `--limit N` | 整数 | 命中 N 条后停止扫描（按扫描顺序，不是最近 N 条） |
+| `--format` | `jsonl`（默认）、`json-array`、`csv`、`text`、`table`、`logfmt` | 只改变输出，不改变过滤/顺序；`json`/`ndjson` 是 `jsonl` 别名 |
+| `--agg` | `count`、`sum`、`avg`、`p95` | 只输出汇总行 |
+| `--agg-field` | 字段名，默认 `dur` | `count` 忽略；`sum`/`avg`/`p95` 要求数值字段 |
+| `--group-by` | `level`、`event`、`trace`、`span`、`parent`、`kv:KEY` | 聚合分组；缺失 kv 归入 `(missing)` |
+| `--top N` | 整数 | 分组按 value 降序、组名升序后截断；`0` 表示全部 |
+| `--examples` | 布尔 | 打印可复制示例后退出 |
+
+`--agg-field`/`--group-by`/`--top` 需要 `--agg`；`--top` 还需要 `--group-by`，
+否则在扫描前报错。
+
+### 2.1 输出格式
+
+| 格式 | 结构 | 适用 |
+| --- | --- | --- |
+| `jsonl` | 一行一个完整事件 | `jq`、再次喂给 `query` |
+| `json-array` | 一个 JSON 数组 | 批量导出/一次性加载 |
+| `csv` | 表头 + 一行一事件，`kv` 为紧凑 JSON | 表格/BI |
+| `text` | 对齐表头 + 缩进排序 kv | 人眼排查 |
+| `table` | 固定列宽表格 | 横向扫读 |
+| `logfmt` | 一行一个 `key=value` | `grep`/`awk`/`cut` |
+
+事件 CSV 列固定为 `ts,ts_ns,level,event,trace,span,parent,kv`；聚合 CSV 列固定为
+`agg,field,group_by,group,value,events,samples,skipped`。空结果仍输出表头，
+`json-array` 输出 `[]`。
+
+### 2.2 聚合语义
+
+- `events`：过滤命中的事件数（含字段缺失）；`samples`：参与计算的数值数；
+  `skipped`：字段缺失或非数值的事件数，不会当作 0。
+- `p95` 使用 nearest-rank：排序后取 `ceil(0.95*n)`；没有样本时 `value=0`。
+- 值的单位跟随字段；`Dur` 落盘为整数纳秒，所以 `33481966` 约为 33.5ms。
+- 分组排序为 value 降序、组名升序；`trace`/`span`/`parent` 输出 `0x` id。
+
+## 3. `stats`
+
+| 参数 | 取值 | 说明 |
+| --- | --- | --- |
+| 选择参数 | 同 §1 | 先过滤再统计 |
+| `--by` | `level`、`event`、`span`、`trace`、`none` | 分组维度；默认只输出总量 |
+| `--top N` | 整数，默认 `10` | 截断事件/分组行；`0` 表示全部 |
+| `--json` | 布尔 | 输出一个 JSON 对象 |
+
+`stats` 输出分段数、事件数、字节数、时间范围、级别分布和 Top N 事件/分组，
+不逐条打印。适合作为排障第一步，避免用 `query | wc -l` 付出格式化成本。
+
+## 4. `tail`
+
+| 参数 | 取值 | 说明 |
+| --- | --- | --- |
+| 选择参数 | 同 §1 | `--last` 不支持；用 `-n` 做有界快照 |
+| `-f`, `--follow` | 布尔，默认 `true` | `-f=false` 只输出快照 |
+| `-n N` | 整数，默认 `10` | 初始匹配行数；`0` 只输出新事件 |
+| `--interval D` | duration，默认 `100ms` | 轮询间隔 |
+| `--project NAME` | 可重复/逗号分隔 | 读取 `<dir>/<project>/*.ndjson`；默认根 `./out` |
+| `--json` | 布尔 | 规范化 JSON，并带 `project` 归属 |
+| `--level LEVEL` | 同 §1 | 最低级别 |
+
+## 5. `bridge`
+
+SQLite 历史库路径：NDJSON 增量落入 SQLite，过滤语法与 NDJSON 查询一致。
+完整 WAL、续传与清理说明见 [SQLite 桥](../p5-bridge.md)。
+
+| 子命令 | 关键参数 |
+| --- | --- |
+| `bridge sync` | `--db FILE`、`--dir DIR`/`--file SEG`、`--from start\|end`、`--watch`、`--interval D`、`--batch N`、`--json`、`--quiet` |
+| `bridge query` | `--db FILE`、选择参数（§1）、`--limit N`、`--raw`；默认输出 JSONL，`--raw` 输出原始 NDJSON 行 |
+| `bridge stats` | `--db FILE`、`--by level\|event\|none`、`--top N`、`--json` |
+| `bridge info` | `--db FILE`、`--json`（每个源文件的 offset、插入数、截断标记） |
+
+`sync` 只读取完整行，并在同一事务里保存每文件 offset，因此可重复执行；轮转分段
+分别跟踪，文件缩短时从头重新摄取。
+
+## 6. `version` 与帮助
+
+| 命令 | 行为 |
+| --- | --- |
+| `tracekit version` | 输出 `tracekit <版本>`，与 `sdk/VERSION` 一致 |
+| `tracekit query --help` | 完整过滤语法、输出格式与示例 |
+| `tracekit query --examples` | 多步管道示例 |
+| `tracekit help` / `--help` | 顶层命令与共用参数摘要 |
+
+## 7. 示例
+
+```bash
+# 最近 15 分钟的 warn/error，表格扫读
+tracekit query --dir ./traces --last 15m --level warn --format table
+
+# 5xx 请求，logfmt 接 grep
+tracekit query --dir ./traces --event 'http.request.done' \
+  --kv 'status>=500' --format logfmt
+
+# 单条 trace 的全链路
+tracekit query --dir ./traces --trace 0x9f0000000000000a --format text
+
+# HTTP p95，按事件分组导出 CSV
+tracekit query --dir ./traces --event 'http.*' --last 30m \
+  --agg p95 --agg-field dur --group-by event --format csv > p95.csv
+
+# 先看量和分布
+tracekit stats --dir ./traces --by event --top 10
+
+# 实时跟随并只保留入站队列
+tail -f /var/log/tracekit/*.ndjson \
+  | tracekit query - --event 'queue.*' --kv 'len>=64' --format logfmt \
+  | grep 'queue=inbound'
+```
+
+更多按任务组织的命令见 [查询示例索引](../query-examples.md)；语法权威说明见
+[query CLI 实战指南](../query-cli-guide.md)。
+
+## 8. 常见错误
+
+| 现象 | 处理 |
+| --- | --- |
+| `provide --dir DIR or --file FILE` | 补输入源，或 `query -` 读 stdin |
+| `--dir ...: no such file` | 目录拼错或尚未生成数据 |
+| `unknown flag --formt (did you mean --format?)` | 按提示修正 |
+| `unknown level "nope"` | 只接受 `trace/debug/info/warn/error/fatal` |
+| `--event "a[": invalid glob` | 检查 `[`/`]` 是否成对 |
+| `--last cannot be combined with --since or --until` | 三种时间写法互斥 |
+| `--group-by requires --agg` | 分组只作用于聚合 |
+| `stdin ("-") must be the only source` | 不要同时给 `-` 和 `--dir`/其它文件 |
+| `stdin:1: ...` / `file:line: ...` | 坏 JSON；修复数据或用 `--skip-bad` |
+| 查询结果为空但路径存在 | 用 `stats` 确认事件名/级别，放宽时间窗 |

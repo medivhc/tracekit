@@ -1,0 +1,224 @@
+# 查询示例索引
+
+> 本页把常用查询按“想做什么”组织成可复制命令，作为
+> [query CLI 实战指南](query-cli-guide.md) 的示例索引。
+> 语法细节、字段语义和性能建议以实战指南为准；每类示例都标注了深入阅读的
+> 文档或可运行项目。
+
+## 0. 准备一份数据
+
+```bash
+# 构建 CLI
+go build -o ./bin/tracekit ./cmd/tracekit
+
+# 确定性生成 2000 条事件（http.*、queue.*、db.query、cache.*、ext.call）
+go run ./example/demo/seed -dir ./traces -events 2000 -seed 7
+
+# 先确认目录可查、事件名和级别分布
+./bin/tracekit stats --dir ./traces --by event --top 10
+```
+
+生成器会写入 `traces/tracekit-*.ndjson`，包含慢调用、5xx、队列丢弃和错误路径。
+同一份数据可以跑完下面的全部命令；换成自己的目录时替换 `--dir` 即可。
+
+## 1. 按任务查
+
+| 想做什么 | 从这里开始 | 细节 |
+| --- | --- | --- |
+| 看最近有哪些错误/告警 | `--last 15m --level warn --format text` | [场景 1](query-cli-guide.md#场景-1最近告警错误速览) |
+| 跟一条 trace 的全链路 | `--trace 0x... --format text` | [场景 2](query-cli-guide.md#场景-2单条-trace-的全链路) |
+| 按业务字段组合过滤 | `--event 'queue.*' --kv 'queue=inbound' --kv 'len>=1000'` | [场景 3](query-cli-guide.md#场景-3按业务字段组合过滤) |
+| 接管道/实时过滤 | `tail -f ... \| tracekit query - ...` | [场景 4](query-cli-guide.md#场景-4放进管道实时或压缩历史) |
+| 看 p95/avg/sum 而不是逐条 | `--agg p95 --agg-field dur` | [场景 5](query-cli-guide.md#场景-5用聚合看延迟而不是逐条翻日志) |
+| 导出 CSV/JSON 数组 | `--format csv` / `--format json-array` | [聚合与导出教程](aggregation-export-tutorial.md) |
+
+## 2. 过滤
+
+### 2.1 事件名与级别
+
+```bash
+# 事件名精确匹配
+./bin/tracekit query --dir ./traces --event 'db.query' --format table
+
+# glob：queue.* 不匹配 queue 本身
+./bin/tracekit query --dir ./traces --event 'queue.*' --format logfmt
+
+# 最低级别（warn 及以上）
+./bin/tracekit query --dir ./traces --last 1h --level warn --format table
+
+# 精确级别集合，不含 info/debug/fatal
+./bin/tracekit query --dir ./traces --last 1h --levels warn,error --format table
+```
+
+### 2.2 业务字段
+
+```bash
+# 5xx HTTP 请求（数值比较）
+./bin/tracekit query --dir ./traces --event 'http.request.done' \
+  --kv 'status>=500' --format logfmt
+
+# 慢 DB 查询：duration 直接写 5ms，不必换算纳秒
+./bin/tracekit query --dir ./traces --event 'db.query' \
+  --kv 'dur>=5ms' --format text
+
+# 失败且错误信息含 deadlock（两个条件 AND）
+./bin/tracekit query --dir ./traces --event 'db.query' \
+  --kv 'ok=false' --kv 'err~deadlock' --format table
+
+# 存在/不存在 reason 字段
+./bin/tracekit query --dir ./traces --event 'queue.drop' --kv reason --format logfmt
+./bin/tracekit query --dir ./traces --event 'queue.*' --kv '!reason' --format logfmt
+```
+
+字段语义提醒：`=`/`!=` 是字符串比较；`!=`、`!~`、`!exists` 对缺失字段为真；
+大小/时长比较只对数值或 duration 生效；字段名和事件名区分大小写。
+
+### 2.3 时间窗
+
+```bash
+# 最近 10 分钟
+./bin/tracekit query --dir ./traces --last 10m --format text
+
+# 30 分钟前到 5 分钟前
+./bin/tracekit query --dir ./traces --since 30m --until 5m --format text
+
+# 绝对时间（推荐带 Z）
+./bin/tracekit query --dir ./traces \
+  --since 2026-12-12T02:00:00Z --until 2026-12-12T03:00:00Z --format text
+```
+
+### 2.4 trace / span / parent
+
+```bash
+# 全链路
+./bin/tracekit query --dir ./traces --trace 0x9f0000000000000a --format table
+
+# 某个 span 的直接子事件
+./bin/tracekit query --dir ./traces --parent 0x5a00000000000091 --format table
+
+# 已知 span id 时直接定位
+./bin/tracekit query --dir ./traces --span 0x5a00000000000093 --format text
+```
+
+## 3. 输出与导出
+
+```bash
+# 人眼排查
+./bin/tracekit query --dir ./traces --last 15m --level warn --format text
+
+# 横向扫读
+./bin/tracekit query --dir ./traces --last 15m --level warn --format table
+
+# grep/awk 友好
+./bin/tracekit query --dir ./traces --last 15m --level warn --format logfmt
+
+# 只取前 20 条确认字段
+./bin/tracekit query --dir ./traces --level error --limit 20 --format text
+
+# 默认 JSONL 接 jq
+./bin/tracekit query --dir ./traces --level error \
+  | jq -c '{ts, event, trace, kv}'
+
+# 事件 CSV / JSON 数组导出
+./bin/tracekit query --dir ./traces --level error --format csv > errors.csv
+./bin/tracekit query --dir ./traces --level error --format json-array > errors.json
+```
+
+`--limit` 取的是扫描顺序的前 N 条，不是最近 N 条；要最近 N 条请先缩小时间窗，
+或使用 `tracekit tail -f=false -n N` 的快照模式。
+
+## 4. 聚合
+
+```bash
+# 最近 30 分钟 HTTP p95
+./bin/tracekit query --dir ./traces --event 'http.request.done' \
+  --last 30m --agg p95 --agg-field dur --format text
+
+# DB 平均耗时，logfmt 供脚本采集
+./bin/tracekit query --dir ./traces --event 'db.query' \
+  --last 30m --agg avg --agg-field dur --format logfmt
+
+# 总字节数
+./bin/tracekit query --dir ./traces --event 'http.request.done' \
+  --last 30m --agg sum --agg-field bytes --format text
+
+# 错误按事件名分组，看谁在刷屏
+./bin/tracekit query --dir ./traces --last 1h --level error \
+  --agg count --group-by event --top 5 --format text
+
+# 按业务字段分组并导出 CSV
+./bin/tracekit query --dir ./traces --event 'db.query' --last 1h \
+  --agg p95 --agg-field dur --group-by 'kv:status' --format csv \
+  > db-p95-by-status.csv
+```
+
+聚合行含义：`events` 是命中数，`samples` 是参与计算的数值数，`skipped` 是缺失
+或非数值字段数；`p95` 用 nearest-rank，没有样本时 `value=0`。
+
+## 5. 管道与实时
+
+```bash
+# 实时跟随，只保留入站队列
+tail -f /var/log/tracekit/*.ndjson \
+  | ./bin/tracekit query - --event 'queue.*' --kv 'len>=64' --format logfmt \
+  | grep 'queue=inbound'
+
+# 解压历史分段后查询
+zcat /var/log/tracekit/old.ndjson.gz \
+  | ./bin/tracekit query - --since 2026-12-12T00:00:00Z --format text
+
+# 过滤结果再喂给 query：先按级别缩小，再按字段收窄
+./bin/tracekit query --dir ./traces --level error \
+  | ./bin/tracekit query - --kv 'err~timeout'
+```
+
+`-` 必须是唯一输入源；stdin 的 EOF 会解析最后一行，文件输入的半行会被忽略；
+不自动解压 gzip，先 `zcat`/`gunzip -c`。
+
+## 6. 统计与跟随
+
+```bash
+# 按事件名汇总，先看量和分布
+./bin/tracekit stats --dir ./traces --by event --top 10
+
+# 按 trace/span 找热点，JSON 给脚本
+./bin/tracekit stats --dir ./traces --by trace --top 5 --json
+./bin/tracekit stats --dir ./traces --by level --json
+
+# 跟随单个项目子目录
+./bin/tracekit tail --dir /var/log/tracekit --project platoon --level warn
+```
+
+## 7. SQLite 历史库
+
+```bash
+# 一次性补齐（幂等）
+./bin/tracekit bridge sync  --db ./trace.db --dir ./traces
+
+# 持续跟随新内容
+./bin/tracekit bridge sync  --db ./trace.db --dir ./traces --from end --watch --quiet
+
+# 查询/统计
+./bin/tracekit bridge query --db ./trace.db --level warn --last 1h
+./bin/tracekit bridge stats --db ./trace.db --by event --top 10
+./bin/tracekit bridge info  --db ./trace.db --json
+```
+
+## 8. 可运行示例与教程
+
+| 资源 | 内容 |
+| --- | --- |
+| [`example/demo`](../example/demo/README.md) | 确定性事件生成器与查询演练，本页数据来源 |
+| [`example/query-agg`](../example/query-agg/README.md) | `count`、`--group-by`、CSV/JSON 导出的可运行 quickstart |
+| [聚合与导出教程](aggregation-export-tutorial.md) | 从生成数据到 `sum`/`avg`/`p95` 和导出的分步教程，命令有测试守卫 |
+| [query CLI 实战指南](query-cli-guide.md) | 语法权威说明、5 个典型场景、性能提示与错误表 |
+| [CLI API 参考](api-reference/cli.md) | 全部子命令、参数和退出码 |
+| [性能基准](benchmarks.md) | 10 MB/100 MB 查询、聚合与导出的实测数据 |
+
+## 9. 相关文档
+
+- 过滤与时间窗：[P1 查询扩展](p1-query-extras.md)、[P2 查询加固](p2-query-hardening.md)
+- 输出格式/stdin：[P3 查询 UX](p3-query-ux.md)、[T-07 CLI UX](t07-query-cli-ux.md)
+- 聚合与 SDK 错误语义：[T-09 聚合与打磨](t09-query-polish.md)
+- 历史 SQLite 查询：[SQLite 桥](p5-bridge.md)
+- 文档入口：[tracekit 文档导航](index.md)

@@ -131,5 +131,6 @@ go test ./example/query-agg -v
 ```
 
 完整过滤语法、时间窗与性能提示见
-[`docs/query-cli-guide.md`](../../docs/query-cli-guide.md)；聚合基准见
+[`docs/query-cli-guide.md`](../../docs/query-cli-guide.md)；按任务组织的查询命令
+索引见 [`docs/query-examples.md`](../../docs/query-examples.md)；聚合基准见
 [`docs/benchmarks.md`](../../docs/benchmarks.md)。

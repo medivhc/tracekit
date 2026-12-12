@@ -1,0 +1,186 @@
+# Python SDK `tracekit_embed` API 参考
+
+> 包：`tracekit_embed` · 适用：v0.2.x（`VERSION = "0.2.0"`）
+> 关联：[API 参考总览](../api-reference.md)、
+> [Python SDK README](../../sdk/python/README.md)、
+> [跨语言线格式](../sdk-wire-contract.md)、[Python 读侧设计](../t12-sdk.md)
+
+`tracekit_embed` 是零依赖 SDK：写入端生成与 Go 完全相同的 NDJSON，读端直接解析
+同一批分段，不依赖 Go 二进制或子进程。模块级 `__all__` 就是稳定的公开面。
+
+```python
+from tracekit_embed import (
+    AGG_CSV_HEADER, MAX_LINE_BYTES, VERSION,
+    Config, Tracer, Reader, QueryFilter, KVFilter,
+    Event, AggResult, Stats, Span, Level, Field,
+    Str, Int, Uint, Bool, Float, Dur,
+    ErrClosed, ErrInvalidConfig, QueryError, TracekitError,
+)
+```
+
+## 1. 常量
+
+| 符号 | 值 | 说明 |
+| --- | --- | --- |
+| `VERSION` | `"0.2.0"` | 与 `sdk/VERSION` 一致 |
+| `MAX_LINE_BYTES` | `8388608` | 单行 NDJSON 上限（8 MiB） |
+| `AGG_CSV_HEADER` | `["agg","field","group_by","group","value","events","samples","skipped"]` | 聚合 CSV 列顺序，与 CLI `--format csv` 一致 |
+
+## 2. 写入端
+
+### 2.1 `Config`
+
+```python
+Config(
+    dir="", capacity=65536, segment_bytes=8388608,
+    flush_interval=0.1, min_level=Level.TRACE,
+    service="service", disabled=False,
+)
+```
+
+| 字段 | 默认 | 说明 |
+| --- | --- | --- |
+| `dir` | `""` | 分段目录；空串仅内存 |
+| `capacity` | `65536` | ring 容量 |
+| `segment_bytes` | `8388608` | 分段滚动阈值 |
+| `flush_interval` | `0.1` | 后台 drain 秒数 |
+| `min_level` | `Level.TRACE` | 最低级别；非法值抛 `ErrInvalidConfig` |
+| `service` | `"service"` | 根 span 名称 |
+| `disabled` | `False` | 为真时所有写入为 no-op |
+
+`Config.from_env(prefix="TRACEKIT", service=None, **overrides)` 读取
+`<PREFIX>_TRACE*`，变量名与 Go SDK 对齐；`overrides` 优先于环境变量。
+
+### 2.2 `Tracer`
+
+| 方法/属性 | 签名 | 说明 |
+| --- | --- | --- |
+| `Tracer(config=None)` | `Optional[Config]` | 创建写入端；`None` 使用零值配置 |
+| `emit` | `(level, event, *fields, **kv)` | 写到当前 context span；无 span 时写根 span |
+| `emit_span` | `(span, level, event, *fields, **kv)` | 写到显式 span |
+| `emit_root` | `(level, event, *fields, **kv)` | 写到进程根 span |
+| `trace` / `debug` / `info` / `warn` / `error` / `fatal` | `(event, *fields, **kv)` | 对应级别的根 span 快捷方式 |
+| `emit_error` | `(event, error, *fields, **kv)` | 当前 span 的 error 事件，追加截断后的 `error` |
+| `emit_error_span` | `(span, event, error, *fields, **kv)` | 指定 span 的错误事件 |
+| `emit_error_root` | `(event, error, *fields, **kv)` | 根 span 的错误事件 |
+| `new_span` | `(parent=None) -> Span` | 只创建 span；无 parent 时新建 trace |
+| `child` | `(parent, name) -> Span` | 创建子 span |
+| `span` | `(name, parent=None)` | 上下文管理器，退出时写 `span.end` |
+| `end` | `(span)` | 结束 span 并写 `span.end` |
+| `flush` / `close` | `()` | 刷盘 / 关闭；`close` 幂等 |
+| `stats` | `() -> Stats` | 计数器快照 |
+| `snapshot` | `() -> List[Dict]` | 内存 ring 内容 |
+| `reader` | `() -> Reader` | 绑定同一目录的读端 |
+| `query` / `scan` / `count` | `(**kw)` | 读侧快捷方式 |
+| `aggregate` | `(mode="avg", field="dur", **kw) -> AggResult` | 单组聚合 |
+| `aggregate_groups` | `(mode="count", field="dur", group_by="event", top=0, **kw)` | 分组聚合 |
+| `root` / `dir` / `service` / `enabled` / `closed` / `last_error` | 属性 | 根 span、配置与诊断 |
+
+`level` 接受 `Level`、整数或字符串；非法字符串抛 `ValueError`，不再静默降级。
+`*fields` 是 `Str/Int/...` 构造的 `Field`，`**kv` 是便捷的字符串/数字字段。
+
+### 2.3 `Span` 与 `Field`
+
+| 类型 | 构造 | 字段 |
+| --- | --- | --- |
+| `Span` | `Span(trace_id, id, parent_id=0, start_ns=0)` | `trace_id`、`id`、`parent_id`、`start_ns`；`is_zero()` |
+| `Field` | `Str/Int/Uint/Bool/Float/Dur(key, value)` | `key`、`value`；`Dur` 接受秒数或 `timedelta` |
+| `Level` | 枚举 | `TRACE`、`DEBUG`、`INFO`、`WARN`、`ERROR`、`FATAL`；`.wire` 返回小写名 |
+
+## 3. 读取端
+
+### 3.1 `Reader`
+
+| 方法 | 签名 | 说明 |
+| --- | --- | --- |
+| `Reader` | `(dir="", files=())` | 读端；`files` 显式列出文件/目录 |
+| `files()` / `segments()` | `() -> List[str]` | 选中的分段 |
+| `filter` | `(**kw) -> QueryFilter` | 构造过滤器，参数同 `QueryFilter` |
+| `scan` | `(**kw) -> Iterator[Event]` | 流式读取 |
+| `query` / `events` | `(**kw) -> List[Event]` | 一次性读取 |
+| `count` | `(**kw) -> int` | 命中数 |
+| `aggregate` | `(mode="avg", field="dur", **kw) -> AggResult` | 单组聚合 |
+| `aggregate_groups` | `(mode="count", field="dur", group_by="event", top=0, **kw)` | 分组聚合 |
+
+`Reader` 也可直接迭代（等价 `scan()`）。模块级 `query`、`scan`、`aggregate`、
+`aggregate_groups` 接受 `QueryFilter`、目录路径、文件序列或 `None`。
+
+### 3.2 `QueryFilter` 与 `KVFilter`
+
+```python
+QueryFilter(
+    files=(), dir="", trace=None, span=None, parent=None,
+    event="", kv=(), since=None, until=None,
+    min_level=None, levels=None, limit=0, skip_bad=False,
+)
+KVFilter(key, value="", op="")
+KVFilter.parse("status>=500")
+```
+
+- `trace/span/parent` 接受整数或十进制/`0x` 字符串。
+- `kv` 接受字符串列表（`["len>=64", "queue=inbound"]`）、`KVFilter` 或映射。
+- `since/until` 接受 RFC3339、日期、Unix 秒/纳秒、相对时间（`10m`）和 `"now"`。
+- `min_level`/`levels` 接受级别名、`Level` 或整数集合；二者取交集。
+- `op` 支持 `""`/`"="`/`"=="`、`"!="`、`"~"`、`"!~"`、`">"`、`">="`、`"<"`、
+  `"<="`、`"exists"`、`"!exists"`；语义与 CLI 一致。
+
+### 3.3 `Event` 与 `AggResult`
+
+| 类型 | 字段/方法 |
+| --- | --- |
+| `Event` | `version`、`ts`、`ts_ns`、`level`、`trace_id`、`span_id`、`parent_id`、`name`、`kv`、`truncated`；`trace`/`span`/`parent` 十六进制别名、`event` 别名、`get()`、`is_zero()`、`to_dict()`、`to_json()` |
+| `AggResult` | `agg`、`field`、`group_by`、`group`、`events`、`samples`、`skipped`、`value`；`to_dict()`、`to_json()`、`to_csv_row()` |
+| `Stats` | `capacity`、`emitted`、`dropped`、`written`、`write_errors`、`segments`、`ring_len`、`persist`、`rejected`、`closed`、`last_error` |
+
+`agg_results_to_csv(results)` 生成与 CLI 相同列顺序的 CSV 文本。
+
+## 4. 编解码与解析函数
+
+| 函数 | 签名 | 说明 |
+| --- | --- | --- |
+| `encode_event` | `(span, level, event, fields) -> str` | 编码一行 NDJSON（含换行） |
+| `decode_line` | `(str|bytes) -> Event` | 解码一行；坏行抛 `QueryError` |
+| `decode_events` | `(Iterable[str]) -> List[Dict]` | 批量解码 |
+| `load_events` | `(directory) -> List[Dict]` | 读取目录下全部分段 |
+| `parse_id` | `(Any) -> int` | 十进制/`0x` id |
+| `parse_time` | `(Any, now=None) -> Optional[int]` | 时间转 Unix 纳秒 |
+| `parse_duration` / `parse_go_duration` | `(Any) -> float` | 秒数 / Go duration 文本 |
+| `parse_level` / `try_parse_level` | `(value, default=Level.TRACE)` | 级别解析；后者非法时返回 `None` |
+| `match_event_name` / `match_event` / `match_kv` | 见签名 | 单事件/字段过滤 |
+| `select_files` | `(QueryFilter) -> List[str]` | 选择、去重并排序分段 |
+| `new` | `(service="service", directory="./out") -> Tracer` | 最小写入入口 |
+| `rfc3339_ns` / `wire_id` | `(int) -> str` | 时间戳 / `0x` id 编码 |
+
+## 5. 异常
+
+| 异常 | 基类 | 场景 |
+| --- | --- | --- |
+| `TracekitError` | `Exception` | 公共基类，可用一个 `except` 兜底 |
+| `ErrInvalidConfig` | `TracekitError`, `ValueError` | 配置校验失败 |
+| `QueryError` | `TracekitError`, `ValueError` | 坏行、坏文件、查询参数错误 |
+| `ErrClosed` | `TracekitError`, `RuntimeError` | 关闭后 `flush`/写入 |
+
+坏行错误带 `<path>:<line>` 与修复提示；完整错误表见
+[跨语言线格式](../sdk-wire-contract.md)。
+
+## 6. 最小示例
+
+```python
+from tracekit_embed import Config, Tracer, Reader, Str, Dur, Level
+
+tracer = Tracer(Config(dir="./out", service="myapp"))
+try:
+    tracer.emit(Level.INFO, "queue.enqueue", Str("queue", "inbound"))
+finally:
+    tracer.close()
+
+for ev in Reader("./out").scan(event="queue.*", kv=["len>=64"]):
+    print(ev.ts_ns, ev.name, ev.kv)
+```
+
+## 7. 验证
+
+```bash
+PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -t sdk/python
+PYTHONPATH=sdk/python python3 -m doctest sdk/python/tracekit_embed/_read.py
+```

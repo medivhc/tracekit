@@ -9,7 +9,10 @@
 > [`CHANGELOG.md`](CHANGELOG.md)，发布说明见
 > [`docs/releases/v0.3.0.md`](docs/releases/v0.3.0.md)。
 >
-> 全部文档入口见 [`docs/index.md`](docs/index.md)。
+> 全部文档入口见 [`docs/index.md`](docs/index.md)；按公开面拆分的
+> [`docs/api-reference.md`](docs/api-reference.md) 列出核心 Go 包、Go/Python SDK
+> 与 CLI 的符号和参数，[`docs/query-examples.md`](docs/query-examples.md) 按任务
+> 汇总可复制查询命令。
 
 ## 安装
 
@@ -320,7 +323,9 @@ print(agg_results_to_csv(reader.aggregate_groups(
 [`docs/t04-sdk-robust.md`](docs/t04-sdk-robust.md) 与
 [`docs/t12-sdk.md`](docs/t12-sdk.md)；Go SDK 的 v0.3 公开面与兼容策略见
 [`docs/sdk-api-v0.3.md`](docs/sdk-api-v0.3.md)，可直接复制的接入模板与错误语义
-见 [`docs/sdk-integration.md`](docs/sdk-integration.md)。Go/Python/CLI 的版本号
+见 [`docs/sdk-integration.md`](docs/sdk-integration.md)。全部导出符号与参数见
+[`docs/api-reference.md`](docs/api-reference.md)（核心包、Go/Python SDK、CLI）。
+Go/Python/CLI 的版本号
 统一以 [`sdk/VERSION`](sdk/VERSION) 为准，并由 `TestReleaseMetadata` 与
 `test_version_sync.py` 在 CI 中校验。
 
@@ -401,7 +406,9 @@ table/logfmt 由 `--format` 决定）：`events` 是命中事件数，`samples` 
 `did you mean --format?`，`--dir`/`--file` 不存在会在扫描前直接报错，而不是
 静默返回空结果。完整语法、5 个典型查询场景与性能提示见
 [docs/query-cli-guide.md](docs/query-cli-guide.md)；分步聚合/导出教程见
-[docs/aggregation-export-tutorial.md](docs/aggregation-export-tutorial.md)。
+[docs/aggregation-export-tutorial.md](docs/aggregation-export-tutorial.md)；
+按任务组织的可复制命令见
+[docs/query-examples.md](docs/query-examples.md)。
 
 ```bash
 # tail -f 持续过滤（- 表示 stdin；也可写 --file -）

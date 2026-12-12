@@ -8,7 +8,10 @@ v0.3.x 只做加法，`Version` 与模块版本一致（当前 `0.3.0`）。Pyth
 的生命周期/关闭语义对齐见 [`docs/t06-python-sdk.md`](../docs/t06-python-sdk.md)；
 Python 读写分层与跨语言契约见 [`docs/t12-sdk.md`](../docs/t12-sdk.md)；
 逐字段的线格式、错误语义与加法兼容规则见
-[`docs/sdk-wire-contract.md`](../docs/sdk-wire-contract.md)。
+[`docs/sdk-wire-contract.md`](../docs/sdk-wire-contract.md)。全部导出符号与参数见
+[`docs/api-reference.md`](../docs/api-reference.md)，其中
+[Go SDK](../docs/api-reference/go-sdk.md) 与
+[Python SDK](../docs/api-reference/python.md) 各有一页。
 
 ## 版本号
 
