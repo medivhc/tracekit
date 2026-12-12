@@ -598,6 +598,34 @@ class Tracer:
     def fatal(self, event: str, *fields: Any, **kv: Any) -> None:
         self.emit(Level.FATAL, event, *fields, **kv)
 
+    # -- read side ---------------------------------------------------------
+
+    def reader(self) -> Any:
+        """Return a :class:`tracekit_embed.Reader` bound to this tracer's dir.
+
+        Reads work after close(), matching Go ``Runtime.Query``. A memory-only
+        tracer has no segments, so queries return an empty result.
+        """
+        from ._read import Reader
+
+        return Reader(self._dir)
+
+    def query(self, **kwargs: Any) -> List[Any]:
+        """Read persisted events; mirrors Go ``Runtime.Query``."""
+        return self.reader().query(**kwargs)
+
+    def scan(self, **kwargs: Any) -> Iterator[Any]:
+        """Stream persisted events from this tracer's segment directory."""
+        return self.reader().scan(**kwargs)
+
+    def count(self, **kwargs: Any) -> int:
+        """Count persisted events matching the filters."""
+        return self.reader().count(**kwargs)
+
+    def aggregate(self, mode: str = "avg", field: str = "dur", **kwargs: Any) -> Any:
+        """Aggregate one numeric kv field from this tracer's segments."""
+        return self.reader().aggregate(mode=mode, field=field, **kwargs)
+
     def __enter__(self) -> "Tracer":
         return self
 

@@ -13,7 +13,7 @@ import subprocess
 import tempfile
 import unittest
 
-from tracekit_embed import Config, Dur, Int, Str, Tracer, VERSION
+from tracekit_embed import Config, Dur, Int, Reader, Str, Tracer, VERSION
 
 
 TRACEKIT_BIN = os.environ.get("TRACEKIT_BIN", "")
@@ -26,6 +26,17 @@ def run_cli(*args: str) -> subprocess.CompletedProcess:
         text=True,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
+    )
+
+
+def _identity(event: dict) -> tuple:
+    return (
+        event["ts_ns"],
+        event["level"],
+        event["event"],
+        event["trace"],
+        event["span"],
+        event["parent"],
     )
 
 
@@ -84,6 +95,83 @@ class CLIContractTest(unittest.TestCase):
             self.assertNotEqual(proc.returncode, 0)
             self.assertIn("--agg", proc.stderr)
             self.assertIn("median", proc.stderr)
+
+    def test_python_reader_matches_cli_query(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tracer = Tracer(Config(dir=tmp, service="cli-reader", capacity=64))
+            for index, dur_ns in enumerate((1_000_000, 3_000_000)):
+                tracer.info(
+                    "cli.job",
+                    Str("queue", "inbound"),
+                    Int("status", 500 + index),
+                    Dur("dur", dur_ns / 1_000_000_000),
+                )
+            tracer.warn("cli.job.retry", Str("queue", "outbound"), Int("status", 429))
+            tracer.error("cli.job.error", Str("queue", "inbound"), Str("error", "boom"))
+            tracer.close()
+
+            reader = Reader(tmp)
+            first = reader.query(event="cli.job")[0]
+            newest = reader.query()[-1]
+            cases = [
+                ([], {}),
+                (["--event", "cli.job*"], {"event": "cli.job*"}),
+                (["--event", "cli.*", "--kv", "dur>=2ms"],
+                 {"event": "cli.*", "kv": "dur>=2ms"}),
+                (["--level", "warn"], {"min_level": "warn"}),
+                (["--trace", first.trace], {"trace": first.trace}),
+                (["--span", first.span], {"span": first.span}),
+                (["--limit", "2"], {"limit": 2}),
+                (["--since", first.ts], {"since": first.ts}),
+                (["--until", newest.ts], {"until": newest.ts}),
+            ]
+            for cli_flags, python_filters in cases:
+                with self.subTest(flags=cli_flags):
+                    proc = run_cli("query", "--dir", tmp, "--format", "jsonl", *cli_flags)
+                    self.assertEqual(proc.returncode, 0, proc.stderr)
+                    from_cli = [json.loads(line) for line in proc.stdout.splitlines()
+                                if line.strip()]
+                    from_python = reader.query(**python_filters)
+                    self.assertEqual(
+                        [_identity(event) for event in from_cli],
+                        [_identity(event.to_dict()) for event in from_python],
+                    )
+
+    def test_python_reader_matches_cli_aggregate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tracer = Tracer(Config(dir=tmp, service="cli-agg", capacity=64))
+            for dur_ns in (1_000_000, 3_000_000, 8_000_000):
+                tracer.info("cli.job", Dur("dur", dur_ns / 1_000_000_000))
+            tracer.close()
+
+            reader = Reader(tmp)
+            for mode in ("sum", "avg", "p95"):
+                with self.subTest(mode=mode):
+                    proc = run_cli(
+                        "query", "--dir", tmp, "--event", "cli.job",
+                        "--agg", mode, "--agg-field", "dur", "--format", "jsonl",
+                    )
+                    self.assertEqual(proc.returncode, 0, proc.stderr)
+                    from_cli = json.loads(proc.stdout)
+                    from_python = reader.aggregate(
+                        mode=mode, field="dur", event="cli.job").to_dict()
+                    self.assertEqual(from_cli, from_python)
+
+    def test_skip_bad_parity(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tracer = Tracer(Config(dir=tmp, service="cli-bad", capacity=8))
+            tracer.info("cli.good", Str("kind", "ok"))
+            tracer.close()
+            with open(os.path.join(tmp, "tracekit-zzz.ndjson"), "w",
+                      encoding="utf-8") as fh:
+                fh.write("not json\n")
+
+            proc = run_cli("query", "--dir", tmp)
+            self.assertNotEqual(proc.returncode, 0)
+            proc = run_cli("query", "--dir", tmp, "--skip-bad", "--event", "cli.good")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            from_python = Reader(tmp).query(skip_bad=True, event="cli.good")
+            self.assertEqual([event.name for event in from_python], ["cli.good"])
 
     def test_stats_reads_python_segments(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
