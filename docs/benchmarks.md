@@ -1,6 +1,7 @@
 # tracekit 性能基准
 
-> 测量日期：2026-12-12　代码：`main`（含 T-08/T-09）+ T-14
+> 测量日期：2026-12-12（历史基线）/ 2026-12-13（P24）　代码：`main`
+> （含 T-08/T-09）+ T-14
 > 版本：v0.2.0　目的：给出可复现的 ring 写入、并发、查询 QPS、SDK 与
 > CLI 端到端基线；绝对耗时是趋势数据，不是 CI 门槛。
 >
@@ -14,6 +15,9 @@
 > §10 是 P21 在 p20 NDJSON sink 重构合入 main 后的前后对照（本机 Go 1.23.1）：
 > 同一组基准、同一台机器，结论是基线一致、无分配或数量级回归；并附 wire
 > 辅助函数调用点抽查。
+>
+> §3 的 Python SDK 写入由 P24 在本机复测（Python 3.8.10），并新增 Python
+> 读侧基线；写入与 T-03 数值一致。
 
 ## 环境
 
@@ -23,7 +27,7 @@
 | 内存 | 32 GB |
 | OS | Linux amd64（kernel 5.15） |
 | Go | 1.23.1（全部） |
-| Python | 3.8.10（T-03 数据；T-05 未改 Python 路径） |
+| Python | 3.8.10（T-03 写入/P24 写入与读侧数据） |
 | 磁盘 | 本机 NVMe SSD，非网络盘 |
 
 所有命令均在仓库根目录执行。`-count=5`/`-count=10` 取多次结果，表中给范围；
@@ -94,27 +98,66 @@ go test -run '^$' -bench 'Benchmark(Scan|ScanFiltered|Query|QueryLimit100)$' \
 
 ## 3. Python embed SDK
 
-> T-03 基线，T-05 未修改 Python SDK。
+> 写入：T-03 基线；P24 用当前 Python 3.8.10 复测，数值与基线一致。
+> 读取：P24 新增 `bench_read.py`，首次给出 Python 读侧基线。
 
 ```bash
 for i in 1 2 3; do
   PYTHONPATH=sdk/python python3 sdk/python/bench/bench_emit.py \
     --count 100000 --persist-count 50000
 done
+for i in 1 2 3; do
+  PYTHONPATH=sdk/python python3 sdk/python/bench/bench_read.py --runs 5
+done
 ```
+
+### 3.1 写入
 
 | 模式 | 吞吐 | 单事件 | 说明 |
 | --- | --- | --- | --- |
-| 仅内存 | **119k–126k events/s** | 7.9–8.4 µs | ring 65536，100k 次 emit 丢最旧 34,466 条 |
-| NDJSON 落盘 | **117k–126k events/s** | 7.9–8.5 µs | 后台线程 + 64 MiB 段，50k 条 0 丢包 |
+| 仅内存 | **119k–121k events/s** | 8.28–8.40 µs | ring 65536，100k 次 emit 丢最旧 34,467 条 |
+| NDJSON 落盘 | **119k–121k events/s** | 8.25–8.38 µs | 后台线程 + 64 MiB 段，50k 条 0 丢包（written=50,003） |
+
+### 3.2 读取
+
+`bench_read.py` 生成一份固定 20k 语料后，对同一份文件做 1 次预热 + 5 次测量
+取中位；下面取 3 轮独立运行的范围。吞吐按**输入事件**计算（过滤场景即使只
+命中 2k 条，也要顺序解码 20k 条），与 §2/§9 的口径一致。
+
+| 项 | 值 |
+| --- | --- |
+| 事件数 | 20,000 |
+| 字节数 | 4,208,116（约 4.0 MiB） |
+| 文件 | 1 个 `tracekit-bench.ndjson` |
+| SHA-256 | `d31c771a04fabf5fbc1bfcf5a4d9ff87cf1fe7a1310c6cb0a29ff0649a9d0ca3` |
+| 事件混合 | 60% `http.request`、20% `queue.drop`、20% `db.query` |
+| 级别混合 | 约 80% info、10% warn、5% error、5% debug |
+
+| 场景 | 命中 | 中位耗时 | 输入吞吐 |
+| --- | ---: | ---: | ---: |
+| `scan-all` | 20,000 | 106.8–112.9 ms | **177k–187k events/s** |
+| `query-all`（保留全部） | 20,000 | 121.0–127.8 ms | **156k–165k events/s** |
+| `query-filtered`（`level>=warn` + `http.*`） | 2,000 | 109.9–113.0 ms | **177k–182k events/s** |
+| `query-limit100` | 100 | **0.58–0.61 ms** | **1,650–1,720 queries/s** |
+| `agg-p95-dur`（`http.*` 的 `dur`） | 12,000 samples | 134.1–137.5 ms | **145k–149k events/s** |
 
 结论：
 
-- Python 端是**便利优先**：每次 emit 做一次 `json.dumps`，比 Go 慢约 70 倍；
-  适合控制面/批处理/脚本，不适合数据面热路径。
+- Python 端是**便利优先**：每次 emit 做一次 `json.dumps`，约 8.3 µs/事件，
+  比 Go 的 0-alloc `Emit`（约 110 ns）慢约 75 倍；适合控制面/批处理/脚本，
+  不适合数据面热路径。
+- 读侧全量 `scan` 约 **5.3–5.6 µs/事件**，`query` 保留全部事件约
+  **6.1–6.4 µs/事件**，比 Go §2/§9 的约 4–5 µs/事件慢 1.2–1.6 倍，主要成本
+  是纯 Python 的 `json.loads` 与 KV 过滤；`agg p95` 约 **6.7–6.9 µs/事件**。
+- `limit=100` 提前停止约 **0.6 ms**，与 Go 的 0.46–0.81 ms 同量级。
+- 过滤在解码后应用，所以 `query-filtered` 与 `scan-all` 的输入吞吐接近；
+  若要先匹配 `"level":"warn"` 再解码，可降低低命中率场景的成本（当前未实现）。
 - 有界 ring + 后台 writer 保证 emit 不等待磁盘；ring 满丢最旧并计入
-  `stats().dropped`。
-- 写出的 NDJSON 与 Go 完全兼容，已由 `TestPythonSDKInterop` 跨语言验证。
+  `stats().dropped`。写出的 NDJSON 与 Go 完全兼容，已由
+  `TestPythonSDKInterop` 跨语言验证。
+- P24 同时补充 NDJSON 契约测试：`trunc_kv`/`trunc_name`/legacy `trunc`
+  标记、缺省可选字段、空 `kv` 与零 id、Unicode/控制字符往返、uint64 id
+  渲染；测试不改变写入字节格式。
 
 ## 4. SDK API 稳定性基线
 
