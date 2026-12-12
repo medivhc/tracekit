@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -214,5 +215,266 @@ func TestNumericValue(t *testing.T) {
 		if ok != tc.ok || got != tc.want {
 			t.Fatalf("numericValue(%#v) = %v,%v want %v,%v", tc.in, got, ok, tc.want, tc.ok)
 		}
+	}
+}
+
+func groupFixture(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	writeSeg(t, dir, "tracekit-1.ndjson",
+		testLine(1_000, "info", "http.request", `"dur":100,"queue":"inbound"`, 1, 1),
+		testLine(2_000, "info", "http.request", `"dur":300,"queue":"inbound"`, 1, 2),
+		testLine(3_000, "warn", "db.query", `"dur":50,"queue":"outbound"`, 1, 3),
+		testLine(4_000, "error", "db.query", `"dur":150`, 1, 4),
+	)
+	return dir
+}
+
+func decodeAggs(t *testing.T, out string) []aggResult {
+	t.Helper()
+	var results []aggResult
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		var res aggResult
+		if err := json.Unmarshal([]byte(line), &res); err != nil {
+			t.Fatalf("decode aggregate %q: %v", line, err)
+		}
+		results = append(results, res)
+	}
+	return results
+}
+
+func TestQueryAggregateCount(t *testing.T) {
+	dir := groupFixture(t)
+	out, _, err := runQueryString(t, []string{
+		"--dir", dir, "--agg", "count", "--format", "jsonl",
+	}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := decodeAgg(t, out)
+	if res.Agg != "count" || res.Field != "" {
+		t.Fatalf("count result = %+v, want field omitted", res)
+	}
+	if res.Value != 4 || res.Events != 4 || res.Samples != 4 || res.Skipped != 0 {
+		t.Fatalf("count result = %+v, want 4 events", res)
+	}
+
+	out, _, err = runQueryString(t, []string{"--dir", dir, "--agg", "count", "--format", "text"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "count = 4  events=4 samples=4 skipped=0\n"; out != want {
+		t.Fatalf("count text = %q, want %q", out, want)
+	}
+}
+
+func TestQueryAggregateGroupByLevel(t *testing.T) {
+	dir := groupFixture(t)
+	out, _, err := runQueryString(t, []string{
+		"--dir", dir, "--agg", "count", "--group-by", "level", "--format", "jsonl",
+	}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	results := decodeAggs(t, out)
+	if len(results) != 3 {
+		t.Fatalf("groups = %+v, want 3 levels", results)
+	}
+	// Sorted by value descending, then key ascending.
+	want := []struct {
+		group string
+		value float64
+	}{{"info", 2}, {"error", 1}, {"warn", 1}}
+	for i, w := range want {
+		if results[i].GroupBy != "level" || results[i].Group != w.group || results[i].Value != w.value {
+			t.Fatalf("group[%d] = %+v, want %s=%v", i, results[i], w.group, w.value)
+		}
+	}
+}
+
+func TestQueryAggregateGroupByEventAndKV(t *testing.T) {
+	dir := groupFixture(t)
+
+	out, _, err := runQueryString(t, []string{
+		"--dir", dir, "--agg", "sum", "--agg-field", "dur",
+		"--group-by", "event", "--format", "jsonl",
+	}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	results := decodeAggs(t, out)
+	if len(results) != 2 || results[0].Group != "http.request" || results[0].Value != 400 {
+		t.Fatalf("event groups = %+v, want http.request=400 first", results)
+	}
+	if results[1].Group != "db.query" || results[1].Value != 200 {
+		t.Fatalf("event groups = %+v, want db.query=200 second", results)
+	}
+
+	out, _, err = runQueryString(t, []string{
+		"--dir", dir, "--agg", "sum", "--agg-field", "dur",
+		"--group-by", "kv:queue", "--format", "jsonl",
+	}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	results = decodeAggs(t, out)
+	if len(results) != 3 {
+		t.Fatalf("queue groups = %+v, want 3 (inbound/outbound/missing)", results)
+	}
+	if results[0].Group != "inbound" || results[0].Value != 400 {
+		t.Fatalf("queue groups = %+v, want inbound=400 first", results)
+	}
+	if results[1].Group != "(missing)" || results[1].Value != 150 {
+		t.Fatalf("queue groups = %+v, want (missing)=150 second", results)
+	}
+	if results[2].Group != "outbound" || results[2].Value != 50 {
+		t.Fatalf("queue groups = %+v, want outbound=50 last", results)
+	}
+}
+
+func TestQueryAggregateTopAndGroupedFormats(t *testing.T) {
+	dir := groupFixture(t)
+	out, _, err := runQueryString(t, []string{
+		"--dir", dir, "--agg", "count", "--group-by", "level",
+		"--top", "1", "--format", "jsonl",
+	}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	results := decodeAggs(t, out)
+	if len(results) != 1 || results[0].Group != "info" || results[0].Value != 2 {
+		t.Fatalf("top 1 = %+v, want info=2", results)
+	}
+
+	out, _, err = runQueryString(t, []string{
+		"--dir", dir, "--agg", "count", "--group-by", "level", "--format", "table",
+	}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := nonEmptyLines(out)
+	wantHeader := []string{"AGG", "FIELD", "GROUP_BY", "GROUP", "VALUE", "EVENTS", "SAMPLES", "SKIPPED"}
+	if got := strings.Fields(lines[0]); !equalStrings(got, wantHeader) {
+		t.Fatalf("grouped table header = %v, want %v", got, wantHeader)
+	}
+
+	out, _, err = runQueryString(t, []string{
+		"--dir", dir, "--agg", "count", "--group-by", "level", "--format", "text",
+	}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "count group=level:info = 2") {
+		t.Fatalf("grouped text = %q", out)
+	}
+}
+
+func TestQueryAggregateGroupValidation(t *testing.T) {
+	dir := groupFixture(t)
+	cases := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"unknown group", []string{"--dir", dir, "--agg", "count", "--group-by", "service"},
+			"--group-by: unknown"},
+		{"empty kv group", []string{"--dir", dir, "--agg", "count", "--group-by", "kv:"},
+			"missing kv field"},
+		{"group without agg", []string{"--dir", dir, "--group-by", "level"},
+			"--group-by requires --agg"},
+		{"top without agg", []string{"--dir", dir, "--top", "3"},
+			"--top requires --agg"},
+		{"negative top", []string{"--dir", dir, "--agg", "count", "--top", "-1"},
+			"--top: must be >= 0"},
+		{"top without group", []string{"--dir", dir, "--agg", "count", "--top", "2"},
+			"--top requires --group-by"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, err := runQueryString(t, tc.args, "")
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("runQuery(%v) error = %v, want %q", tc.args, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestQueryAggregateCSVAndJSONArray(t *testing.T) {
+	dir := groupFixture(t)
+	out, _, err := runQueryString(t, []string{
+		"--dir", dir, "--agg", "sum", "--agg-field", "dur", "--format", "csv",
+	}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	records, err := csv.NewReader(strings.NewReader(out)).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 2 {
+		t.Fatalf("csv rows = %d, want header + 1", len(records))
+	}
+	if got := records[0]; !equalStrings(got, aggCSVHeader) {
+		t.Fatalf("csv header = %v, want %v", got, aggCSVHeader)
+	}
+	if got, want := records[1], []string{"sum", "dur", "", "", "600", "4", "4", "0"}; !equalStrings(got, want) {
+		t.Fatalf("csv row = %v, want %v", got, want)
+	}
+
+	out, _, err = runQueryString(t, []string{
+		"--dir", dir, "--agg", "count", "--group-by", "level", "--format", "json-array",
+	}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var results []aggResult
+	if err := json.Unmarshal([]byte(out), &results); err != nil {
+		t.Fatalf("json-array %q: %v", out, err)
+	}
+	if len(results) != 3 || results[0].Group != "info" {
+		t.Fatalf("json-array = %+v, want 3 sorted levels", results)
+	}
+}
+
+func TestQueryEventCSVAndJSONArray(t *testing.T) {
+	dir := groupFixture(t)
+	out, _, err := runQueryString(t, []string{"--dir", dir, "--event", "http.request", "--format", "csv"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	records, err := csv.NewReader(strings.NewReader(out)).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 3 {
+		t.Fatalf("event csv rows = %d, want header + 2", len(records))
+	}
+	if got := records[0]; !equalStrings(got, eventCSVHeader) {
+		t.Fatalf("event csv header = %v, want %v", got, eventCSVHeader)
+	}
+	if records[1][3] != "http.request" || records[1][2] != "info" {
+		t.Fatalf("event csv row = %v", records[1])
+	}
+	var kv map[string]any
+	if err := json.Unmarshal([]byte(records[1][7]), &kv); err != nil {
+		t.Fatalf("csv kv %q: %v", records[1][7], err)
+	}
+	if kv["dur"] != float64(100) || kv["queue"] != "inbound" {
+		t.Fatalf("csv kv = %v", kv)
+	}
+
+	out, _, err = runQueryString(t, []string{"--dir", dir, "--event", "db.query", "--format", "json-array"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var events []map[string]any
+	if err := json.Unmarshal([]byte(out), &events); err != nil {
+		t.Fatalf("event json-array %q: %v", out, err)
+	}
+	if len(events) != 2 || events[0]["event"] != "db.query" {
+		t.Fatalf("event json-array = %+v, want 2 db.query events", events)
 	}
 }

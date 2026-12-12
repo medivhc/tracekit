@@ -283,7 +283,7 @@ tracekit tail --dir ./trace-data -f -n 0 --level warn
 ### 7.3 多语言 SDK
 
 - Go：`sdk/go/tracekitx`。在 tracekit 之上提供环境变量配置（`<PREFIX>_TRACE*`）、进程根 span、nil-safe 的 `Emit/EmitError/Start/End`、`http.request.start/end` 中间件与 `X-Trace-ID`。热路径仍是 0 alloc。
-- Python：`sdk/python/tracekit_embed`。仅 stdlib，后台线程 + 有界 ring + 轮转 NDJSON；schema 与 Go 完全一致，`Dur` 编码为纳秒整数。读侧 `Reader/QueryFilter/KVFilter` 复刻 Go 查询语义，支持 `scan/query/count/aggregate`（`sum/avg/p95`）。
+- Python：`sdk/python/tracekit_embed`。仅 stdlib，后台线程 + 有界 ring + 轮转 NDJSON；schema 与 Go 完全一致，`Dur` 编码为纳秒整数。读侧 `Reader/QueryFilter/KVFilter` 复刻 Go 查询语义，支持 `scan/query/count/aggregate/aggregate_groups`（`count/sum/avg/p95`、`kv:KEY` 分组与 CSV 导出）。
 - 跨语言契约：`TestPythonSDKInterop` 调用 `python3` 生成事件后用 Go `Query` 读回，校验字段、span 归属和 `--kv dur>=1ms`；`TestPythonReadSDKInterop` 反向用 Go 写、Python 读；Python/CLI 过滤与聚合结果逐条对比见 `test_cli_contract.py`。
 - 真实接入模板：`example/fleet-integration` 复刻 fwdstack（采样/conntrack/NAT/queue drop）与 certwarden（ACME/保存/分发/重载/HTTP 中间件）。
 

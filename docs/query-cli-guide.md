@@ -1,6 +1,7 @@
 # tracekit query CLI 实战指南
 
-> 适用：tracekit v0.2.0+（`query` 已支持 `--format text|table|logfmt`、`--agg`、时间窗与 stdin）
+> 适用：tracekit v0.2.0+（`query` 已支持 `--format jsonl|json-array|csv|text|table|logfmt`、
+> `--agg count|sum|avg|p95`、`--group-by`、时间窗与 stdin）
 > 目标：把 NDJSON 分段查成可行动的结论。本文给出 **5 个典型查询场景**，以及
 > 基于实测数据的性能提示。
 >
@@ -98,18 +99,26 @@ tracekit query --dir ./traces --last 10m
 时区的绝对时间按本地时区解释，输出统一为 UTC；跨机器排障建议显式写 `Z`。
 
 `--kv` 的 `=` 与 `==` 等价（`--kv status==500` 与 `--kv status=500` 相同）。
-显式给 `--agg-field` 但不给 `--agg` 会报错，避免拼写错误被静默忽略。
+显式给 `--agg-field`/`--group-by`/`--top` 但不给 `--agg` 会报错，避免拼写错误
+被静默忽略。
 
 ### 1.4 输出格式
 
 | 格式 | 用途 |
 | --- | --- |
 | `--format jsonl`（默认） | 一行一个 JSON 事件，适合 `jq`、再次喂给 `query` |
+| `--format json-array` | 一个 JSON 数组，适合批量导出/一次性加载 |
+| `--format csv` | 表头 + 一行一事件，`kv` 列是紧凑 JSON，适合表格/BI |
 | `--format text` | 对齐表头 + 缩进排序 kv，适合人眼排查 |
 | `--format table` | 固定列宽表格 + 表头，一行一事件，适合横向扫读 |
 | `--format logfmt` | 一行一个 `key=value`，适合 `grep`/`awk`/`cut` |
 
-四种格式只改变展示，不改变过滤、顺序或 `--limit` 语义。
+六种格式只改变展示，不改变过滤、顺序或 `--limit` 语义。`json`/`ndjson` 仍是
+`jsonl` 的别名，保持旧脚本兼容。
+
+`csv` 的列固定为 `ts,ts_ns,level,event,trace,span,parent,kv`。任意 kv 字段
+无法安全地摊平成固定列，因此整张 kv 表作为紧凑 JSON 放在最后一列，保证导出
+不丢字段、列顺序稳定。空结果仍输出表头。
 
 `table` 的列固定为 `TIME LEVEL EVENT TRACE SPAN PARENT KV`；`KV` 列是排序后的
 紧凑 `k=v` 列表，因此任意字段都能显示，不需要预先把字段名变成列。即使没有命中，
@@ -138,19 +147,48 @@ JSONL 的字段与落盘 schema 一致：`v`、`ts`、`ts_ns`、`level`、`trace
 
 ### 1.5 聚合
 
-`--agg sum|avg|p95` 只输出一行汇总，不输出逐条事件：
+`--agg count|sum|avg|p95` 只输出汇总行，不输出逐条事件：
 
 ```bash
 tracekit query --dir ./traces --event 'http.request.done' \
   --last 30m --agg p95 --agg-field dur --format text
 # p95 dur = 33481966  events=283 samples=283 skipped=0
+
+tracekit query --dir ./traces --last 30m --agg count --format text
+# count = 1280  events=1280 samples=1280 skipped=0
 ```
 
-- `--agg-field` 默认 `dur`，必须是数值字段；只写 `--agg-field` 不带 `--agg` 会报错。
+- `count` 统计命中事件数，与字段无关，`--agg-field` 会被忽略，输出里也不再显示字段名。
+- `--agg-field` 默认 `dur`，`sum|avg|p95` 要求它必须是数值字段；只写
+  `--agg-field` 不带 `--agg` 会报错。
 - `events`：过滤命中的事件数（包括字段缺失的）；`samples`：真正参与计算的数值数；
   `skipped`：字段缺失或非数值的事件数，不会当作 0。
 - `p95` 使用 nearest-rank：排序后取 `ceil(0.95*n)`；没有样本时 `value=0`。
 - 值的单位跟随字段。tracekit 的 `Dur` 是纳秒，所以 `33481966` 表示约 33.5ms。
+
+#### 按维度分组
+
+`--group-by level|event|trace|span|parent|kv:KEY` 把同一次聚合拆成多行。
+排序规则是 `value` 降序、组名升序；`--top N` 只保留前 N 组（`0` 表示全部）。
+
+```bash
+# 最近 1 小时按级别计数，只看前 3 组
+tracekit query --dir ./traces --last 1h \
+  --agg count --group-by level --top 3 --format text
+# count group=level:info = 940  events=940 samples=940 skipped=0
+# count group=level:warn = 210  events=210 samples=210 skipped=0
+# count group=level:error = 130  events=130 samples=130 skipped=0
+
+# 按事件名汇总字节数，导出 CSV
+tracekit query --dir ./traces --agg sum --agg-field bytes \
+  --group-by event --format csv > bytes-by-event.csv
+```
+
+- `kv:KEY` 按任意字段分组；字段缺失的事件归入 `(missing)`，不会被丢弃。
+- `trace`/`span`/`parent` 输出与 JSONL 相同的 `0x` id 形式。
+- 分组只影响聚合输出，不影响逐条事件的过滤与 `--limit`。
+- CSV/JSON 数组导出同样适用于分组结果；CSV 列为
+  `agg,field,group_by,group,value,events,samples,skipped`。
 
 ### 1.6 常见一行命令速查
 
@@ -408,6 +446,15 @@ tracekit query --dir ./traces --event 'db.query' \
 # 30 分钟总字节数
 tracekit query --dir ./traces --event 'http.request.done' \
   --last 30m --agg sum --agg-field bytes --format text
+
+# 最近 1 小时错误按事件名分组，直接看谁在刷屏
+tracekit query --dir ./traces --last 1h --level error \
+  --agg count --group-by event --top 5 --format text
+
+# 按状态码看 DB 延迟分布，导出 CSV 给表格
+tracekit query --dir ./traces --event 'db.query' --last 1h \
+  --agg p95 --agg-field dur --group-by 'kv:status' --format csv \
+  > db-p95-by-status.csv
 ```
 
 示例输出：
@@ -531,6 +578,9 @@ tracekit bridge info  --db ./trace.db --json
 | `unknown level "nope"` | 级别只能是 `trace/debug/info/warn/error/fatal` |
 | `--event "a[": invalid glob` | glob 语法错误；检查 `[`/`]` 是否成对 |
 | `--last cannot be combined with --since or --until` | 三种时间写法互斥 |
+| `--group-by requires --agg` / `--top requires --agg` / `--top requires --group-by` | 分组只作用于聚合，且 `--top` 需要分组维度 |
+| `--group-by: unknown "service"` | 维度只能是 `level/event/trace/span/parent/kv:KEY` |
+| `--format: unknown "xlsx"` | 支持 `jsonl/json-array/csv/text/table/logfmt` |
 | `stdin ("-") must be the only source` | 不要同时给 `-` 和 `--dir`/其它文件 |
 | `stdin:1: ...` / `file:line: ...` | 坏 JSON；修复数据或用 `--skip-bad` |
 | 查询结果为空但路径存在 | 条件确实没命中；用 `stats` 看事件名/级别，先放宽时间窗和 `--kv` |

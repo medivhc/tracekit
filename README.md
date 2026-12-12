@@ -284,12 +284,15 @@ tracer.close()
 Python 侧还能直接读取分段，过滤/聚合语义与 CLI 对齐：
 
 ```python
-from tracekit_embed import Reader
+from tracekit_embed import Reader, agg_results_to_csv
 
 reader = Reader("./out")
 for ev in reader.scan(event="queue.*", kv="len>=64", min_level="warn"):
     print(ev.ts_ns, ev.name, ev.kv)
 print(reader.aggregate(mode="p95", field="dur", event="http.*").to_dict())
+print(reader.aggregate_groups(mode="count", group_by="level", top=3))
+print(agg_results_to_csv(reader.aggregate_groups(
+    mode="sum", field="bytes", group_by="event")))
 ```
 
 可直接运行的示例：
@@ -336,8 +339,20 @@ tracekit query --dir /var/log/tracekit --last 10m --level warn --format table
 # 单行 logfmt：一行一个 key=value，适合 grep/awk
 tracekit query --dir /var/log/tracekit --last 10m --format logfmt
 
-# 聚合一个数值字段：sum | avg | p95（默认字段 dur）
+# 批量导出：一个 JSON 数组，或带表头的 CSV（kv 为紧凑 JSON 列）
+tracekit query --dir /var/log/tracekit --last 1h --format json-array > events.json
+tracekit query --dir /var/log/tracekit --last 1h --level error --format csv > errors.csv
+
+# 聚合：count | sum | avg | p95（默认字段 dur）
 tracekit query --dir /var/log/tracekit --event 'http.*' --agg p95 --agg-field dur
+
+# 分组计数：按 level 分组，保留前 3 组
+tracekit query --dir /var/log/tracekit --last 1h --agg count \
+  --group-by level --top 3 --format text
+
+# 按事件名汇总字节数，直接导出 CSV
+tracekit query --dir /var/log/tracekit --agg sum --agg-field bytes \
+  --group-by event --format csv > bytes-by-event.csv
 
 # 不确定参数/过滤写法时看示例
 tracekit query --help
@@ -360,19 +375,23 @@ tracekit version
 | `--kv k` / `!k` | 字段存在/不存在 |
 | `--since/--until` | RFC3339、日期、Unix、相对时间（`10m`、`1h30m`） |
 | `--last 10m` | 等价 `--since now-10m --until now` |
-| `--agg sum\|avg\|p95` | 聚合 `--agg-field`（默认 `dur`）的数值；p95 用 nearest-rank |
+| `--agg count\|sum\|avg\|p95` | 计数，或聚合 `--agg-field`（默认 `dur`）的数值；p95 用 nearest-rank |
+| `--group-by level\|event\|trace\|span\|parent\|kv:KEY` | 聚合分组维度；`--top N` 只保留前 N 组 |
 
 `--format jsonl`（默认）保持管道友好：stdin 读入、stdout 输出都是 NDJSON，
-可直接接 `jq`、`grep` 或再次喂给 `query`；`--format text` 输出对齐表头与缩进
-kv；`--format table` 输出带表头的固定列宽表格（`TIME LEVEL EVENT TRACE SPAN
-PARENT KV`），适合横向扫读；`--format logfmt` 输出单行 `key=value`，适合
-`grep`/`awk`，同时保留 trace/span、level 与全部 kv。四种格式只改变展示，不改变
-筛选语义。
+可直接接 `jq`、`grep` 或再次喂给 `query`；`--format json-array` 输出一个 JSON
+数组，适合批量导出；`--format csv` 输出 `ts,ts_ns,level,event,trace,span,parent,kv`
+表头，`kv` 为紧凑 JSON，适合表格/BI；`--format text` 输出对齐表头与缩进 kv；
+`--format table` 输出带表头的固定列宽表格（`TIME LEVEL EVENT TRACE SPAN PARENT
+KV`），适合横向扫读；`--format logfmt` 输出单行 `key=value`，适合 `grep`/`awk`。
+六种格式只改变展示，不改变筛选语义。
 
-`--agg sum|avg|p95` 不输出逐条事件，而是输出一个汇总对象（JSON/text/table/logfmt
-由 `--format` 决定）：`events` 是命中事件数，`samples` 是参与聚合的数值数，
-`skipped` 是缺失或非数值字段数，`value` 是结果。`p95` 使用 nearest-rank
-（排序后取 `ceil(0.95*n)`），未命中样本时 `value=0`。
+`--agg count|sum|avg|p95` 不输出逐条事件，而是输出一个汇总对象（JSON/CSV/text/
+table/logfmt 由 `--format` 决定）：`events` 是命中事件数，`samples` 是参与聚合的
+数值数，`skipped` 是缺失或非数值字段数，`value` 是结果。`count` 与字段无关。
+`p95` 使用 nearest-rank（排序后取 `ceil(0.95*n)`），未命中样本时 `value=0`。
+`--group-by` 把聚合拆成多行（`level/event/trace/span/parent/kv:KEY`），按 value
+降序、组名升序排序，`--top N` 截断；缺失字段归入 `(missing)`。
 
 `--help` 和 `--examples` 给出可直接复制的排障命令；参数拼错会提示
 `did you mean --format?`，`--dir`/`--file` 不存在会在扫描前直接报错，而不是

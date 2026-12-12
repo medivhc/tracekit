@@ -92,6 +92,7 @@ var valueFlags = map[string]bool{
 	"dir": true, "file": true, "trace": true, "span": true, "parent": true,
 	"event": true, "kv": true, "since": true, "until": true, "last": true,
 	"level": true, "levels": true, "limit": true, "format": true, "agg": true, "agg-field": true,
+	"group-by": true, "top": true,
 }
 
 // extractStdinArg removes a bare "-" from args so flags may follow it

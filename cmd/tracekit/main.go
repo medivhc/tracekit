@@ -151,9 +151,11 @@ func runQuery(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	addSourceFlags(fs, &o)
 	addFilterFlags(fs, &o)
 	limit := fs.Int("limit", 0, "maximum matches")
-	format := fs.String("format", "jsonl", "output format: jsonl|text|table|logfmt")
-	agg := fs.String("agg", "", "aggregate numeric field: sum|avg|p95")
-	aggField := fs.String("agg-field", "dur", "numeric kv field for --agg")
+	format := fs.String("format", "jsonl", "output format: jsonl|json-array|csv|text|table|logfmt")
+	agg := fs.String("agg", "", "aggregate: count|sum|avg|p95")
+	aggField := fs.String("agg-field", "dur", "numeric kv field for --agg (ignored by count)")
+	groupBy := fs.String("group-by", "", "group aggregates by level|event|trace|span|parent|kv:KEY")
+	top := fs.Int("top", 0, "keep the top N aggregate groups (0 = all)")
 	examples := fs.Bool("examples", false, "print examples and exit")
 	// Go's flag package stops at the first positional argument, so a bare "-"
 	// written before the filters would otherwise swallow them. Pull it out
@@ -186,9 +188,12 @@ func runQuery(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	switch *format {
 	case "jsonl", "ndjson", "json":
 		*format = "jsonl"
+	case "json-array", "array", "json-arr":
+		*format = "json-array"
+	case "csv":
 	case "text", "table", "logfmt":
 	default:
-		return fmt.Errorf(`--format: unknown %q (want "jsonl", "text", "table", or "logfmt")`, *format)
+		return fmt.Errorf(`--format: unknown %q (want "jsonl", "json-array", "csv", "text", "table", or "logfmt")`, *format)
 	}
 
 	useStdin, err := o.claimStdin()
@@ -211,20 +216,36 @@ func runQuery(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		if aggFieldSet {
 			return errors.New("--agg-field requires --agg")
 		}
+		if *groupBy != "" {
+			return errors.New("--group-by requires --agg")
+		}
+		if *top != 0 {
+			return errors.New("--top requires --agg")
+		}
 	} else {
 		if err := validateAgg(*agg); err != nil {
 			return err
 		}
+		if *top < 0 {
+			return errors.New("--top: must be >= 0 (0 = all groups)")
+		}
+		if *top != 0 && strings.TrimSpace(*groupBy) == "" {
+			return errors.New("--top requires --group-by")
+		}
+		group, err := normalizeGroupBy(*groupBy)
+		if err != nil {
+			return err
+		}
 		field := strings.TrimSpace(*aggField)
-		if field == "" {
+		if field == "" && *agg != "count" {
 			return errors.New("--agg-field: field name must not be empty")
 		}
-		res, err := aggregateQuery(f, stdin, useStdin, *agg, field)
+		results, err := aggregateQuery(f, stdin, useStdin, *agg, field, group, *top)
 		if err != nil {
 			return err
 		}
 		w := bufio.NewWriterSize(stdout, 64<<10)
-		if err := writeAggResult(w, res, *format); err != nil {
+		if err := writeAggResults(w, results, *format, group != ""); err != nil {
 			return err
 		}
 		return w.Flush()
@@ -232,18 +253,45 @@ func runQuery(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 
 	w := bufio.NewWriterSize(stdout, 64<<10)
 	var enc *json.Encoder
+	array := *format == "json-array"
 	if *format == "jsonl" {
 		enc = json.NewEncoder(w)
+	}
+	if array {
+		if _, err := io.WriteString(w, "["); err != nil {
+			return err
+		}
 	}
 	if *format == "table" {
 		if err := writeEventTableHeader(w); err != nil {
 			return err
 		}
 	}
+	if *format == "csv" {
+		if err := writeEventCSVHeader(w); err != nil {
+			return err
+		}
+	}
+	first := true
 	if err := eachEvent(f, stdin, useStdin, func(ev tracekit.Event) error {
 		switch {
 		case enc != nil:
 			return enc.Encode(&ev)
+		case array:
+			payload, err := json.Marshal(&ev)
+			if err != nil {
+				return err
+			}
+			if !first {
+				if _, err := io.WriteString(w, ","); err != nil {
+					return err
+				}
+			}
+			first = false
+			_, err = w.Write(payload)
+			return err
+		case *format == "csv":
+			return writeEventCSVRow(w, &ev)
 		case *format == "logfmt":
 			return writeEventLogfmt(w, &ev)
 		case *format == "table":
@@ -253,6 +301,11 @@ func runQuery(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		}
 	}); err != nil {
 		return err
+	}
+	if array {
+		if _, err := io.WriteString(w, "]\n"); err != nil {
+			return err
+		}
 	}
 	return w.Flush()
 }

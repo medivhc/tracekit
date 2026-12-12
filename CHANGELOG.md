@@ -24,6 +24,14 @@ version and remains `1`.
   `sdk/python/README.md` 的全部 Python 代码块，并真实运行“最小接入”和
   “显式配置”两个自包含片段，断言落盘事件与整数纳秒 `dur`，同时检查 bash
   示例引用的脚本路径仍然存在。
+- 查询聚合与导出（t17-query-agg）：`query --agg` 新增 `count`，支持
+  `--group-by level|event|trace|span|parent|kv:KEY` 与 `--top N`（按 value
+  降序、组名升序）；新增 `--format csv`（事件与聚合）和 `--format json-array`
+  批量导出，`jsonl` 仍是默认且 `json`/`ndjson` 别名保持兼容。Python Reader
+  同步新增 `aggregate(mode="count")`、`aggregate_groups(...)`、
+  `agg_results_to_csv(...)` 与 `AggResult.to_csv_row()`，跨语言字段/排序/CSV
+  由 `test_cli_contract.py` 守卫。文档更新 `docs/query-cli-guide.md`、
+  `docs/t12-sdk.md` 与 README。
 - 文档站第二轮迭代（p23-docsite-iter2）：新增
   [`docs/sdk-wire-contract.md`](docs/sdk-wire-contract.md)，固化跨语言 NDJSON
   顶层字段顺序/类型、kv 编码、8 MiB 行上限与加法兼容规则，并汇总 Python

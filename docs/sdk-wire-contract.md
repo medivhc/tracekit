@@ -98,8 +98,9 @@ Go writer 与 Python writer 都按下面的顺序输出，测试逐行断言 key
 | `since` 晚于 `until` | `since is after until (inclusive bounds)` | 检查时间窗顺序 |
 | 负数 `limit` | `limit must be >= 0 (0 means no limit)` | 用 `0` 表示不限 |
 | 空 kv 过滤 | `empty kv filter (want key, key=value, ...)` | 给出完整 `key=value`/`key>=number` |
-| 未知聚合模式 | `unknown agg ... (want "sum", "avg", or "p95")` | 用三种模式之一 |
-| 空聚合字段 | `agg field must not be empty (for durations use field='dur')` | 指定数值字段 |
+| 未知聚合模式 | `unknown agg ... (want "count", "sum", "avg", or "p95")` | 用四种模式之一 |
+| 空聚合字段 | `agg field must not be empty (for durations use field='dur')` | 指定数值字段（`count` 不需要） |
+| 未知分组维度 | `group_by: unknown ... (want level/event/trace/span/parent/kv:KEY)` | 用列出的维度 |
 
 过滤语义与 CLI 完全一致：event glob、`kv` 全语法、级别、trace/span/parent、
 时间窗、`limit` 跨文件累计、`skip_bad`。未知加法字段不会让读取失败。

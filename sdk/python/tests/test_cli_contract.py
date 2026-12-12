@@ -13,7 +13,18 @@ import subprocess
 import tempfile
 import unittest
 
-from tracekit_embed import Config, Dur, Int, Reader, Str, Tracer, VERSION
+from tracekit_embed import (
+    AGG_CSV_HEADER,
+    Config,
+    Dur,
+    Int,
+    Reader,
+    Str,
+    Tracer,
+    VERSION,
+    agg_results_to_csv,
+    aggregate_groups,
+)
 
 
 TRACEKIT_BIN = os.environ.get("TRACEKIT_BIN", "")
@@ -159,6 +170,67 @@ class CLIContractTest(unittest.TestCase):
                     from_python = reader.aggregate(
                         mode=mode, field="dur", event="cli.job").to_dict()
                     self.assertEqual(from_cli, from_python)
+
+    def test_count_groups_and_csv_parity(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tracer = Tracer(Config(dir=tmp, service="cli-groups", capacity=64))
+            tracer.info("cli.job", Dur("dur", 0.001), Str("queue", "inbound"))
+            tracer.info("cli.job", Dur("dur", 0.001), Str("queue", "inbound"))
+            tracer.warn("cli.job", Dur("dur", 0.001), Str("queue", "inbound"))
+            tracer.error("cli.job", Dur("dur", 0.001), Str("queue", "outbound"))
+            tracer.close()
+
+            reader = Reader(tmp)
+            for mode in ("count", "sum"):
+                with self.subTest(mode=mode):
+                    proc = run_cli(
+                        "query", "--dir", tmp,
+                        "--agg", mode, "--agg-field", "dur", "--format", "jsonl",
+                    )
+                    self.assertEqual(proc.returncode, 0, proc.stderr)
+                    self.assertEqual(
+                        json.loads(proc.stdout),
+                        reader.aggregate(mode=mode, field="dur").to_dict())
+
+            proc = run_cli(
+                "query", "--dir", tmp, "--agg", "count",
+                "--group-by", "level", "--format", "json-array",
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            from_cli = json.loads(proc.stdout)
+            from_python = [
+                result.to_dict() for result in aggregate_groups(
+                    tmp, mode="count", group_by="level")]
+            self.assertEqual(from_cli, from_python)
+
+            proc = run_cli(
+                "query", "--dir", tmp, "--agg", "count",
+                "--group-by", "kv:queue", "--top", "1", "--format", "csv",
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(proc.stdout.splitlines()[0], ",".join(AGG_CSV_HEADER))
+            python_csv = agg_results_to_csv(aggregate_groups(
+                tmp, mode="count", group_by="kv:queue", top=1))
+            self.assertEqual(proc.stdout, python_csv)
+
+            # Time-window bounds apply before aggregation.
+            events = reader.query()
+            since, until = events[1].ts, events[-2].ts
+            for flags, filters in (
+                (["--since", since], {"since": since}),
+                (["--until", until], {"until": until}),
+                (["--since", since, "--until", until],
+                 {"since": since, "until": until}),
+            ):
+                with self.subTest(flags=flags):
+                    proc = run_cli(
+                        "query", "--dir", tmp, "--agg", "count",
+                        "--format", "jsonl", *flags,
+                    )
+                    self.assertEqual(proc.returncode, 0, proc.stderr)
+                    self.assertEqual(
+                        json.loads(proc.stdout),
+                        reader.aggregate(mode="count", **filters).to_dict())
 
     def test_skip_bad_parity(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
