@@ -1,0 +1,59 @@
+{
+  "service": "sdk-quickstart",
+  "events": [
+    {
+      "name": "queue.enqueue",
+      "level": "info",
+      "fields": ["queue", "len"],
+      "numeric": ["len"]
+    },
+    {
+      "name": "queue.dequeue",
+      "level": "info",
+      "fields": ["queue", "sojourn"],
+      "numeric": ["sojourn"]
+    },
+    {
+      "name": "queue.drop",
+      "level": "warn",
+      "fields": ["queue", "reason", "len"],
+      "numeric": ["len"]
+    },
+    {
+      "name": "pipeline.stage.end",
+      "level": "info",
+      "fields": ["stage", "task", "dur"],
+      "numeric": ["dur"]
+    },
+    {
+      "name": "http.request.end",
+      "level": "info",
+      "fields": ["method", "path", "status", "dur"],
+      "numeric": ["status", "dur"]
+    },
+    {
+      "name": "ext.call.error",
+      "level": "error",
+      "fields": ["error", "target", "dur"],
+      "numeric": ["dur"]
+    },
+    {
+      "name": "cert.renew",
+      "level": "info",
+      "fields": ["domain", "dur"],
+      "numeric": ["dur"]
+    },
+    {
+      "name": "udp.deliver",
+      "level": "info",
+      "fields": ["proto", "packets"],
+      "numeric": ["packets"]
+    },
+    {
+      "name": "tool.call",
+      "level": "info",
+      "fields": ["tool", "calls"],
+      "numeric": ["calls"]
+    }
+  ]
+}

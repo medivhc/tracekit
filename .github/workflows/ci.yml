@@ -63,3 +63,8 @@ jobs:
           PYTHONPATH: sdk/python
           TRACEKIT_BIN: /tmp/tracekit
         run: python3 -m unittest discover -s sdk/python/tests -t sdk/python -v
+
+      - name: Verify quickstart (Go + Python + CLI)
+        env:
+          PYTHONPATH: sdk/python
+        run: ./scripts/verify-quickstart.sh

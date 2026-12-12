@@ -89,6 +89,13 @@ HTTP 中间件），是复制到新项目的模板。
 | [`example/sdk-workers`](../example/sdk-workers) | 并发写入 + ring 满 + 关闭后拒绝 |
 | [`example/sdk-errors`](../example/sdk-errors) | 配置/关闭/查询错误语义可运行示例 |
 
+Go、Python 与 CLI 的快速开始示例共用
+[`testdata/quickstart-events.json`](../testdata/quickstart-events.json)：
+[`example/sdk-quickstart`](../example/sdk-quickstart) 与
+[`sdk/python/examples/quickstart.py`](../sdk/python/examples/quickstart.py) 写出
+同一组事件，`./scripts/verify-quickstart.sh` 用 CLI 读回并断言三端的事件集合、
+级别、字段与数值类型一致。
+
 ## 基准
 
 见 [`docs/benchmarks.md`](../docs/benchmarks.md)。
