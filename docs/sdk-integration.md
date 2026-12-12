@@ -1,11 +1,11 @@
 # Go SDK 对接示例与错误语义
 
-> 包：`medivhc/tracekit/sdk/go/tracekitx`　版本：v0.2.x
+> 包：`medivhc/tracekit/sdk/go/tracekitx`　版本：v0.3.x
 > 关联：[SDK 接入 5 步（Go/Python）](sdk-quickstart.md)、
-> [API 契约](sdk-api-v0.2.md)、[SDK README](../sdk/go/tracekitx/README.md)、
+> [API 契约](sdk-api-v0.3.md)、[SDK README](../sdk/go/tracekitx/README.md)、
 > [接入指南 v2](integration-guide-v2.md)
 
-本文给出可直接抄进服务的接入模板，并固定 v0.2 的错误语义。示例都可运行：
+本文给出可直接抄进服务的接入模板，并固定 v0.3 的错误语义。示例都可运行：
 
 ```bash
 go run ./example/sdk-minimal -dir ./out
@@ -138,7 +138,7 @@ for job := range jobs {
 多 goroutine 可同时 emit，无全局锁。ring 满时丢最旧并累加 `Stats().Dropped`；
 `rt.Dropped()` / `rt.Rejected()` 可直接导出 metrics。
 
-## 5. 错误语义（v0.2 统一契约）
+## 5. 错误语义（v0.3 统一契约）
 
 SDK 不 panic、不阻塞业务；错误只从显式返回 error 的入口出来。
 

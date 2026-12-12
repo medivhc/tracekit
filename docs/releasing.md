@@ -17,7 +17,7 @@
 | `sdk/python/pyproject.toml` | `[project].version` |
 | `CHANGELOG.md` | 最上方 `## [X.Y.Z] - YYYY-MM-DD` |
 | `README.md` | `当前版本：**vX.Y.Z**` |
-| `docs/sdk-api-v0.2.md` | `当前 Version = "X.Y.Z"` |
+| `docs/sdk-api-v0.3.md` | `当前 Version = "X.Y.Z"` |
 | `docs/releases/vX.Y.Z.md` | 本版本发布说明 |
 
 Go module 路径是 `medivhc/tracekit`，仓库 URL 是
@@ -118,5 +118,5 @@ python3 -m venv .venv
 - 若 Release 资产构建失败，修 CI/文档后用新 patch tag 重发；不要用
   `git tag -f` 覆盖已被下游引用的版本。
 - 破坏性 Go API 变更必须进入下一个 minor，并按
-  [`docs/sdk-api-v0.2.md`](sdk-api-v0.2.md) 的弃用策略保留至少一个 minor。
+  [`docs/sdk-api-v0.3.md`](sdk-api-v0.3.md) 的弃用策略保留至少一个 minor。
 - NDJSON 字段或语义变更必须提升事件 schema `v`，不能静默修改。

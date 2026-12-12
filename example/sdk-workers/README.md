@@ -40,7 +40,7 @@ emitted=4018 dropped=3762 ring=256 rejected=3 closed=true events_per_sec=...
 - `events_per_sec`：本次运行总 emit / 墙钟时间，仅作趋势参考。
 
 事件计数约定见 [`docs/t04-sdk-robust.md`](../../docs/t04-sdk-robust.md)，SDK
-API 契约见 [`docs/sdk-api-v0.2.md`](../../docs/sdk-api-v0.2.md)。
+API 契约见 [`docs/sdk-api-v0.3.md`](../../docs/sdk-api-v0.3.md)。
 
 ## 测试
 

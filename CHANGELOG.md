@@ -7,7 +7,12 @@ All notable changes to tracekit are documented here. The format follows
 The event schema version (`Event.Version`, JSON `v`) is independent of the module
 version and remains `1`.
 
-## [Unreleased]
+## [0.3.0] - 2026-12-13
+
+T-01~T-18 已合入能力的发布汇总。NDJSON 线格式仍为 `v:1`，旧段可直接查询；
+CLI 与 Go/Python SDK 的现有调用方式保持兼容，新增能力以精确级别过滤、聚合/
+导出、Python 读 SDK、跨端契约与发布工程为主。详细条目见下方 Added/Changed/
+Fixed，发布说明见 [`docs/releases/v0.3.0.md`](docs/releases/v0.3.0.md)。
 
 ### Added
 
@@ -295,5 +300,6 @@ version and remains `1`.
 首个可用版本：ring buffer、span、NDJSON 分段落盘、`query`/`stats` CLI、
 Go/Python SDK、关闭与并发语义加固、基准与 CI。
 
+[0.3.0]: https://github.com/medivhc/tracekit/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/medivhc/tracekit/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/medivhc/tracekit/releases/tag/v0.1.0

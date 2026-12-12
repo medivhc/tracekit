@@ -2,7 +2,7 @@
 
 > 测量日期：2026-12-12（历史基线）/ 2026-12-13（P24）　代码：`main`
 > （含 T-08/T-09）+ T-14
-> 版本：v0.2.0　目的：给出可复现的 ring 写入、并发、查询 QPS、SDK 与
+> 版本：v0.3.0（数值基线见各节日期）　目的：给出可复现的 ring 写入、并发、查询 QPS、SDK 与
 > CLI 端到端基线；绝对耗时是趋势数据，不是 CI 门槛。
 >
 > §1–§4 沿用 T-05 基线（另一 worker 环境）；§5 的 CLI 数据由 T-09 在本机
@@ -59,7 +59,7 @@ go test -run '^$' -bench 'BenchmarkSDK' -benchmem -benchtime=1s -count=5 ./sdk/g
 - 单线程约 **8.8–9.2M events/s**；20 线程并行按墙钟约 **13.1–13.7M
   events/s**。并行 `ns/op` 是墙钟/事件，扩展比受 `writePos` 原子竞争限制。
 - 关闭后 emit 只做原子检查 + `Rejected` 计数（约 12–13ns），不 panic、不触碰
-  ring；这是 v0.2 关闭契约的固定回归项。
+  ring；这是 v0.2 起的关闭契约固定回归项。
 - `tracekitx` 是薄封装，比底层多约 0–10ns；`EmitError` 用栈上字段数组合并
   错误字段，错误路径同样 0 分配。
 - 本分支只稳定 SDK API/示例，未改 ring 写入路径；与 T-04 差异在机器噪声范围内。
@@ -161,8 +161,8 @@ done
 
 ## 4. SDK API 稳定性基线
 
-v0.2.0 固定了 Go SDK 的公开面与行为，详见
-[`sdk-api-v0.2.md`](sdk-api-v0.2.md)。与性能相关的保证：
+v0.2.0 起固定了 Go SDK 的公开面与行为，v0.3 继续沿用并只做加法，详见
+[`sdk-api-v0.3.md`](sdk-api-v0.3.md)。与性能相关的保证：
 
 - `EmitRoot` / `Emit` / `EmitSpan` / `EmitContext` 保持 0 alloc；`EmitError`
   在调用方字段 < 8 时 0 alloc。

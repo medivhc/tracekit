@@ -205,7 +205,7 @@ func TestDocsIndexNavigation(t *testing.T) {
 		{"T-12 接入演示", "t12-adoption.md"},
 		{"SDK 总览", "../sdk/README.md"},
 		{"SDK 接入 5 步", "sdk-quickstart.md"},
-		{"Go SDK 契约", "sdk-api-v0.2.md"},
+		{"Go SDK 契约", "sdk-api-v0.3.md"},
 		{"Python SDK", "../sdk/python/README.md"},
 		{"查询语法", "query-cli-guide.md"},
 		{"性能基准", "benchmarks.md"},

@@ -1,6 +1,6 @@
 # 下游接入：5 个舰队项目的 10 分钟指南
 
-> 适用版本：**tracekit v0.2.0**（2026-12-12）
+> 适用版本：**tracekit v0.3.0**（2026-12-13）
 > 覆盖：platoon · tun-cake · agent-runtime · fwdstack · certwarden
 > 每个指南都有一份**可复制、可运行**的最小程序；`example/adoption/` 下是它的
 > 源码，`example/adoption/guide_test.go` 会逐字校验文档与源码一致并真正执行命令。
@@ -28,9 +28,9 @@ platoon 是唯一的 Python 项目，所以它的片段是 Python；其余四份
 ## 10 分钟共同路径
 
 1. **加依赖**：Go 项目在 `go.mod` 加
-   `require medivhc/tracekit v0.2.0` 和
-   `replace medivhc/tracekit => github.com/medivhc/tracekit v0.2.0`；
-   Python 项目 `pip install "git+https://github.com/medivhc/tracekit@v0.2.0#subdirectory=sdk/python"`
+   `require medivhc/tracekit v0.3.0` 和
+   `replace medivhc/tracekit => github.com/medivhc/tracekit v0.3.0`；
+   Python 项目 `pip install "git+https://github.com/medivhc/tracekit@v0.3.0#subdirectory=sdk/python"`
    或直接 `PYTHONPATH=/path/to/tracekit/sdk/python`。
 2. **初始化一次**：进程启动时创建 runtime/tracer；目录来自环境变量或启动参数，
    不要在每个请求里重建。
@@ -98,8 +98,8 @@ go test ./example/adoption/tun-cake -count=1 -v
 | platoon | `a9b544e` | ✅ | vendored Python SDK（与 v0.2.0 一致） | 默认关闭，需显式开启 |
 | tun-cake | `f4da1b6` | ✅ | vendored `third_party/tracekit`（实为 v0.1.0） | 热路径零分配；升级见 issue #13 |
 | agent-runtime | `83a66b6` | ✅ | `replace ../tracekit` | 独立 clone 构建失败，见 issue #7 |
-| fwdstack | `b3b7e38` | ✅ | v0.1.0 → 建议升 v0.2.0 | CLI 仍未接数据面，见 issue #5 |
-| certwarden | `9feaf62` | ✅ | v0.1.0 → 建议升 v0.2.0 | ACME/HTTP 已完整接线 |
+| fwdstack | `b3b7e38` | ✅ | v0.1.0 → 建议升 v0.3.0 | CLI 仍未接数据面，见 issue #5 |
+| certwarden | `9feaf62` | ✅ | v0.1.0 → 建议升 v0.3.0 | ACME/HTTP 已完整接线 |
 
 最近一次五项目回访（事件类别、生产接线与重构破坏检查）见
 [`sweep-2026-12.md`](sweep-2026-12.md)；后续动作与缺口见各指南末尾，总体差异见

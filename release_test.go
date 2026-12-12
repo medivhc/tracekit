@@ -82,7 +82,7 @@ func TestReleaseMetadata(t *testing.T) {
 	})
 
 	t.Run("sdk api contract", func(t *testing.T) {
-		body := readRepoFile(t, "docs/sdk-api-v0.2.md")
+		body := readRepoFile(t, "docs/sdk-api-v0.3.md")
 		assertVersionMatch(t, body,
 			regexp.MustCompile("当前 `Version = \"([^\"]+)\"`"),
 			"contract version")

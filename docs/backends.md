@@ -62,7 +62,7 @@ tr, err := tracekit.Init(tracekit.Config{
 | `Config.Dir` | `Config.Backend` | 结果 |
 | --- | --- | --- |
 | 空 | `nil` | 仅内存，`Snapshot`/`Stats` 可用，不写盘 |
-| 非空 | `nil` | 使用 `NDJSONBackend`（v0.2 的默认行为） |
+| 非空 | `nil` | 使用 `NDJSONBackend`（v0.2+ 的默认行为） |
 | 任意 | 自定义 | 使用自定义 Backend；`Dir` 原样放进 `BackendConfig` |
 
 `Stats.Persist` 表示“打开了 Sink”，对自定义 Backend 同样为 `true`。

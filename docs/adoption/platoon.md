@@ -24,7 +24,7 @@ platoon 的接入点是**一个进程级 tracer + 三个埋点封装**：
 
 ```bash
 # 安装版（推荐生产）
-pip install "git+https://github.com/medivhc/tracekit@v0.2.0#subdirectory=sdk/python"
+pip install "git+https://github.com/medivhc/tracekit@v0.3.0#subdirectory=sdk/python"
 
 # 或直接用仓库，无需安装
 PYTHONPATH=/path/to/tracekit/sdk/python python3 your_service.py

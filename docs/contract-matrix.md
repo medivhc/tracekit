@@ -1,6 +1,6 @@
-# 跨端契约矩阵（Go 核心 / Go SDK v0.2 / Python SDK / query CLI）
+# 跨端契约矩阵（Go 核心 / Go SDK v0.3 / Python SDK / query CLI）
 
-> 基准：Go SDK v0.2（[`sdk-api-v0.2.md`](sdk-api-v0.2.md)）是公开语义的权威；
+> 基准：Go SDK v0.3（[`sdk-api-v0.3.md`](sdk-api-v0.3.md)）是公开语义的权威；
 > CLI 与 Python SDK 以其为准。
 > 共享 fixture：[`testdata/contract-matrix.json`](../testdata/contract-matrix.json)
 
@@ -14,7 +14,7 @@
 
 ## 1. 覆盖面
 
-| 契约 | Go SDK v0.2 | Python SDK v0.2 | `tracekit query` CLI | 共享用例 / 备注 |
+| 契约 | Go SDK v0.3 | Python SDK v0.3 | `tracekit query` CLI | 共享用例 / 备注 |
 | --- | --- | --- | --- | --- |
 | 字段存在 `k` / `!k` | `KVFilter{Op:"exists"/"!exists"}` | `parse_kv_filter("k"/"!k")` + `match_kv` | `--kv k` / `--kv '!k'` | `exists` / `not-exists` |
 | 精确匹配 `=` / `==` | `Op:""` / `"="` | `parse_kv_filter` 归一化为 `op=""` | 同一 grammar；`==` 是 `=` 的别名 | `eq-number` / `eq-double` / `eq-double-string` |

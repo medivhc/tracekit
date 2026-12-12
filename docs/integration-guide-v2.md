@@ -1,6 +1,6 @@
 # 五项目接入指南 v2
 
-> 适用版本：**tracekit v0.2.0**（2026-12-12）
+> 适用版本：**tracekit v0.3.0**（2026-12-13）
 > 覆盖：platoon · tun-cake · agent-runtime · fwdstack · certwarden
 > 依据：五个项目的 `wt-tracekit` 分支实际代码与测试（T-11 回归巡检）
 > 前置阅读：[README](../README.md)、[DESIGN](DESIGN.md)、[SDK](../sdk/README.md)
@@ -446,7 +446,7 @@ Python 项目同理：`Tracer(Config(dir=tmp))` → 跑最小流程 → `tracer.
 | 项 | 现状 | 建议 |
 | --- | --- | --- |
 | platoon 合并 | `wt-tracekit` 未合入 main | 先合分支，再把 `docs/TRACING.md` 链到本指南 |
-| agent-runtime 合并 | 同上；依赖仍为 `replace ../tracekit` | 合入后改为 `require medivhc/tracekit v0.2.0` |
+| agent-runtime 合并 | 同上；依赖仍为 `replace ../tracekit` | 合入后改为 `require medivhc/tracekit v0.3.0` |
 | fwdstack CLI | `cmd/fwdstack/main.go` 仍 stub | 接线 `trace.New` 并加进程级 smoke test |
 | 默认目录不一致 | platoon 默认关闭；其余默认 `./out` | 生产统一指向 `<trace-root>/<project>` 后使用 `--project` |
 | 事件名与本文 | 本文按代码实测；后续新增事件需同步更新 | 改事件名视为契约变更，更新项目 test + 本表 |
