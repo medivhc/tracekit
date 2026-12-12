@@ -198,7 +198,8 @@ docsite 测试执行并校验文档中的输出）。
 
 ### 1.6 常见一行命令速查
 
-复制即用；默认数据目录为 `./traces`，按需替换。
+复制即用；默认数据目录为 `./traces`，按需替换。按任务分类的完整示例索引见
+[`query-examples.md`](query-examples.md)。
 
 ```bash
 # 最近 15 分钟的 warn/error，表格扫读

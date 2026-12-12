@@ -11,6 +11,17 @@ version and remains `1`.
 
 ### Added
 
+- 文档站第三轮迭代（p29-docsite-iter3）：新增
+  [`docs/api-reference.md`](docs/api-reference.md) 作为 API 参考入口，并按公开面
+  拆出[核心 Go 包](docs/api-reference/core.md)、
+  [Go embed SDK](docs/api-reference/go-sdk.md)、
+  [Python SDK](docs/api-reference/python.md) 与
+  [CLI](docs/api-reference/cli.md) 四页，覆盖入口/配置/类型/查询/后端/参数/
+  错误语义；新增 [`docs/query-examples.md`](docs/query-examples.md)，按“看错误、
+  跟 trace、按字段过滤、导出、聚合、管道、SQLite”组织可复制命令并链接权威
+  文档。`docs/index.md`、README、`sdk/README.md`、query CLI 指南与
+  `example/query-agg` 同步导航，`TestDocsIndexNavigation` 固定新增入口；
+  新增 `scripts/verify-docs.sh` 作为本地断链/索引检查的一行入口。
 - Python SDK 查询 UX 示例（p28-pysdk-iter）：新增三个自包含、可直接运行的
   示例——`query_recipes.py`（event glob、kv 数值、级别、limit、trace 关联与
   流式 `scan`）、`aggregate_report.py`（`count`/`sum`/`p95` 分组、`top`、

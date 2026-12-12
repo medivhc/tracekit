@@ -3,15 +3,17 @@
 > 本页是 `docs/` 的静态入口，按“先上手、再接入、后排障”的顺序组织。
 > 所有链接都使用仓库内相对路径：`go test ./...` 中的
 > `TestDocsLinkIntegrity` 会检查链接目标是否存在，
-> `TestDocsIndexNavigation` 会检查下面四个主入口以及本页对全部文档的覆盖。
+> `TestDocsIndexNavigation` 会检查下面主要入口以及本页对全部文档的覆盖。
 
-**四个主入口：**
+**主要入口：**
 
 | 入口 | 从这里开始 | 内容 |
 | --- | --- | --- |
 | README / 快速开始 | [仓库 README](../README.md) | 安装、三步上手、查询速查、FAQ |
 | SDK | [SDK 总览](../sdk/README.md) | Go/Python API、接入模板、错误语义 |
+| API 参考 | [API 参考](api-reference.md) | 核心 Go 包、Go/Python SDK、CLI 的符号与参数 |
 | 查询语法 | [query CLI 实战指南](query-cli-guide.md) | 过滤、时间窗、输出格式、聚合 |
+| 查询示例 | [查询示例索引](query-examples.md) | 按任务组织的可复制命令 |
 | 性能基准 | [性能基准](benchmarks.md) | ring 写入、Query QPS、CLI/SDK/桥端到端、固定负载集 ingest/query |
 
 ## 快速开始
@@ -69,10 +71,28 @@
 - [存储后端 Backend/Sink](backends.md)：可插拔落盘目标、默认 NDJSON 实现与自定义示例。
 - [P7 SDK 生态迭代](p7-ecosystem.md)：版本号统一、双语言示例与审计回访。
 
+## API 参考
+
+按公开面拆分的符号与参数索引；行为契约和兼容策略仍以专项文档为准。
+
+- [API 参考总览](api-reference.md)：四类公开面的入口、版本/兼容承诺与验证命令。
+- [核心 Go 包 `medivhc/tracekit`](api-reference/core.md)：`Init`/`Config`、
+  `*Tracer`、字段构造器、`QueryFilter`/`KVFilter`、存储后端与生命周期语义。
+- [Go embed SDK `tracekitx`](api-reference/go-sdk.md)：`New`/`Init`/`InitFromEnv`、
+  `Runtime` 方法、HTTP 中间件、环境变量与类型别名。
+- [Python SDK `tracekit_embed`](api-reference/python.md)：`Tracer`/`Reader`、
+  `QueryFilter`/`KVFilter`、`Event`/`AggResult`、编解码与异常体系。
+- [CLI `tracekit`](api-reference/cli.md)：`query`/`stats`/`tail`/`bridge` 的
+  参数、输出格式、聚合语义、退出码与常见错误。
+- [Go SDK v0.2 API 契约](sdk-api-v0.2.md)：稳定公开面与错误包装的行为细节。
+- [跨语言 NDJSON 线格式契约](sdk-wire-contract.md)：字段顺序/类型与加法兼容。
+
 ## 查询语法
 
 - [query CLI 实战指南](query-cli-guide.md)：**查询语法的权威说明**，含过滤、时间窗、
   输出格式、聚合和五个典型场景。
+- [查询示例索引](query-examples.md)：按“看错误、跟 trace、按字段过滤、导出、聚合、
+  管道、SQLite”组织的可复制命令，附深入阅读入口。
 - [聚合与导出教程](aggregation-export-tutorial.md)：从 `count`、`--group-by`
   到 `sum`/`avg`/`p95`，再到 CSV/JSON 数组导出；命令逐条可运行并有 docsite
   测试守卫预期输出。
@@ -113,6 +133,8 @@
 - [P22 SDK quickstart 修正](sdk-quickstart.md)：命令、预期输出与新用户 FAQ。
 - [P23 Python 读侧错误与 wire 契约](sdk-wire-contract.md)：坏行定位、字段顺序/
   类型对齐与 `emit_error*` helper。
+- [P29 文档站第三轮迭代](api-reference.md)：新增核心 Go 包、Go SDK、Python SDK、
+  CLI 四类 API 参考页与查询示例索引，补齐索引导航与断链检查。
 - [T-07 集成审计](integration-audit-t07.md)：原始五项目审计的过程与结论。
 - [集成审计整改回访](integration-audit-followup.md)：T-07 整改项在 v0.2.0 后的复核。
 - [T-14 v0.2 发布准备](t14-release-v02.md)：版本/发布元数据对齐、CLI 查询基线
@@ -125,4 +147,5 @@
   同时放进“历史工作包”。
 - 内部链接一律写相对路径（不要写 `/docs/...` 或 GitHub 绝对 URL），并尽量链接
   到具体文件而不是目录。
-- 运行 `go test . -run 'TestDocs'` 可在本地检查链接完整性与本页覆盖情况。
+- 运行 `go test . -run 'TestDocs'` 可在本地检查链接完整性与本页覆盖情况；
+  `./scripts/verify-docs.sh` 是同一套检查的一行入口。

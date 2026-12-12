@@ -207,7 +207,9 @@ func TestDocsIndexNavigation(t *testing.T) {
 		{"SDK 接入 5 步", "sdk-quickstart.md"},
 		{"Go SDK 契约", "sdk-api-v0.2.md"},
 		{"Python SDK", "../sdk/python/README.md"},
+		{"API 参考", "api-reference.md"},
 		{"查询语法", "query-cli-guide.md"},
+		{"查询示例索引", "query-examples.md"},
 		{"性能基准", "benchmarks.md"},
 		{"产品视角验收", "product-acceptance.md"},
 	}
