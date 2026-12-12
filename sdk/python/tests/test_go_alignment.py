@@ -155,6 +155,34 @@ class GoAlignmentTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 Tracer(config)
 
+    def test_invalid_config_error_names_field(self) -> None:
+        cases = (
+            (Config(capacity=-1), "Config.capacity"),
+            (Config(segment_bytes=-1), "Config.segment_bytes"),
+            (Config(flush_interval=-0.1), "Config.flush_interval"),
+        )
+        for config, field in cases:
+            with self.assertRaises(ValueError) as ctx:
+                Tracer(config)
+            message = str(ctx.exception)
+            self.assertIn("tracekit_embed: invalid config:", message)
+            self.assertIn(field, message)
+
+    def test_env_flush_error_names_variable(self) -> None:
+        old = os.environ.get("BADFLUSH_TRACE_FLUSH")
+        os.environ["BADFLUSH_TRACE_FLUSH"] = "loud"
+        try:
+            with self.assertRaises(ValueError) as ctx:
+                Config.from_env("BADFLUSH")
+        finally:
+            if old is None:
+                os.environ.pop("BADFLUSH_TRACE_FLUSH", None)
+            else:
+                os.environ["BADFLUSH_TRACE_FLUSH"] = old
+        message = str(ctx.exception)
+        self.assertIn("BADFLUSH_TRACE_FLUSH", message)
+        self.assertIn("100ms", message)
+
     def test_dash_dir_is_memory_only(self) -> None:
         tracer = Tracer(Config(dir="-", capacity=8))
         self.assertEqual(tracer.dir, "")

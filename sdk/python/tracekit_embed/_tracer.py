@@ -108,10 +108,17 @@ class Config:
             cfg.segment_bytes = _parse_nonnegative_int(
                 get("_TRACE_SEGMENT_BYTES"), env_prefix + "_TRACE_SEGMENT_BYTES")
         if get("_TRACE_FLUSH"):
-            cfg.flush_interval = parse_duration(get("_TRACE_FLUSH"))
+            raw = get("_TRACE_FLUSH")
+            try:
+                cfg.flush_interval = parse_duration(raw)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(
+                    "invalid %s_TRACE_FLUSH %r (want seconds or a duration such as 100ms)"
+                    % (env_prefix, raw)) from exc
             if cfg.flush_interval <= 0:
-                raise ValueError("invalid %s_TRACE_FLUSH %r" %
-                                 (env_prefix, get("_TRACE_FLUSH")))
+                raise ValueError(
+                    "invalid %s_TRACE_FLUSH %r (want a positive duration)"
+                    % (env_prefix, raw))
         for key, value in overrides.items():
             if value is not None:
                 setattr(cfg, key, value)
@@ -366,11 +373,17 @@ class Tracer:
 
     def _validate_config(self) -> None:
         if self.config.capacity < 0:
-            raise ValueError("capacity must be >= 0, got %d" % self.config.capacity)
+            raise ValueError(
+                "tracekit_embed: invalid config: Config.capacity must be >= 0, got %d"
+                % self.config.capacity)
         if self.config.segment_bytes < 0:
-            raise ValueError("segment_bytes must be >= 0, got %d" % self.config.segment_bytes)
+            raise ValueError(
+                "tracekit_embed: invalid config: Config.segment_bytes must be >= 0, got %d"
+                % self.config.segment_bytes)
         if self.config.flush_interval < 0:
-            raise ValueError("flush_interval must be >= 0, got %s" % self.config.flush_interval)
+            raise ValueError(
+                "tracekit_embed: invalid config: Config.flush_interval must be >= 0, got %s"
+                % self.config.flush_interval)
 
     # -- identity ---------------------------------------------------------
 

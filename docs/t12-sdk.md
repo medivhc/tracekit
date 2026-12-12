@@ -121,7 +121,8 @@ key>=n 等    数值/时长比较；非数值字段不匹配
 ### 3.3 错误
 
 - `QueryError`：非法 JSON、坏过滤、`since > until`、超长行等；消息带
-  `<path>:<line>`，便于定位半写入/坏段。
+  `<path>:<line>`，便于定位半写入/坏段。`dir` 指向单个 `.ndjson` 时直接报
+  `dir ... is a file; pass files=[...]`，不再静默返回空结果。
 - `skip_bad=True` 跳过坏行/超长行，继续扫描；默认立即失败，与 CLI 相同。
 - 显式文件不存在抛 `FileNotFoundError`；空目录返回空结果。
 
