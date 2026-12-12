@@ -110,7 +110,8 @@ class Config:
             level = try_parse_level(get("_TRACE_LEVEL"))
             if level is None:
                 raise ErrInvalidConfig(
-                    "invalid %s_TRACE_LEVEL %r"
+                    "invalid %s_TRACE_LEVEL %r "
+                    "(want trace|debug|info|warn|error|fatal)"
                     % (env_prefix, get("_TRACE_LEVEL"))
                 )
             cfg.min_level = level
@@ -142,9 +143,13 @@ def _parse_nonnegative_int(raw: str, name: str) -> int:
     try:
         value = int(raw)
     except ValueError:
-        raise ErrInvalidConfig("invalid %s %r" % (name, raw))
+        raise ErrInvalidConfig(
+            "invalid %s %r (want an integer >= 0; 0 selects the default)"
+            % (name, raw))
     if value < 0:
-        raise ErrInvalidConfig("invalid %s %r (must be >= 0)" % (name, raw))
+        raise ErrInvalidConfig(
+            "invalid %s %r (want an integer >= 0; 0 selects the default)"
+            % (name, raw))
     return value
 
 
@@ -399,6 +404,11 @@ class Tracer:
         capacity = self.config.capacity or DEFAULT_CAPACITY
         self._ring = _Ring(capacity)
         if self._dir:
+            if os.path.exists(self._dir) and not os.path.isdir(self._dir):
+                raise ErrInvalidConfig(
+                    "tracekit_embed: invalid config: Config.dir %r is not a "
+                    "directory (pass a directory; use Reader(files=[...]) "
+                    "for a single segment)" % (self._dir,))
             self._sink = _Sink(self._dir, self.config.segment_bytes)
             self._writer = _Writer(
                 self._ring,
@@ -422,16 +432,19 @@ class Tracer:
     def _validate_config(self) -> None:
         if self.config.capacity < 0:
             raise ErrInvalidConfig(
-                "tracekit_embed: invalid config: Config.capacity must be >= 0, got %d"
-                % self.config.capacity)
+                "tracekit_embed: invalid config: Config.capacity must be >= 0 "
+                "(0 selects the default %d), got %d"
+                % (DEFAULT_CAPACITY, self.config.capacity))
         if self.config.segment_bytes < 0:
             raise ErrInvalidConfig(
-                "tracekit_embed: invalid config: Config.segment_bytes must be >= 0, got %d"
-                % self.config.segment_bytes)
+                "tracekit_embed: invalid config: Config.segment_bytes must be "
+                ">= 0 (0 selects the default %d), got %d"
+                % (DEFAULT_SEGMENT_BYTES, self.config.segment_bytes))
         if self.config.flush_interval < 0:
             raise ErrInvalidConfig(
-                "tracekit_embed: invalid config: Config.flush_interval must be >= 0, got %s"
-                % self.config.flush_interval)
+                "tracekit_embed: invalid config: Config.flush_interval must be "
+                ">= 0 (0 selects the default %gs), got %s"
+                % (DEFAULT_FLUSH_INTERVAL, self.config.flush_interval))
 
     # -- identity ---------------------------------------------------------
 
@@ -509,12 +522,31 @@ class Tracer:
             with self._stats_lock:
                 self._rejected += 1
             return
+        if not isinstance(event, str) or not event:
+            raise ValueError(
+                "tracekit_embed: event name must be a non-empty string, got "
+                "%s: %r (use 'module.action', for example 'queue.enqueue')"
+                % (type(event).__name__, event))
         prepared = []
+        seen = set()
         for item in fields:
             if item is None:
                 continue
             if not isinstance(item, Field):
-                raise TypeError("emit fields must be Field values: %r" % (item,))
+                raise TypeError(
+                    "tracekit_embed: emit fields must be Field values; use "
+                    "Str/Int/Uint/Bool/Float/Dur or **kwargs, got %s: %r"
+                    % (type(item).__name__, item))
+            if not isinstance(item.key, str) or not item.key:
+                raise ValueError(
+                    "tracekit_embed: field key must be a non-empty string, "
+                    "got %s: %r" % (type(item.key).__name__, item.key))
+            if item.key in seen:
+                raise ValueError(
+                    "tracekit_embed: duplicate field key %r; positional "
+                    "Field values and **kwargs must not repeat a key"
+                    % (item.key,))
+            seen.add(item.key)
             prepared.append(item)
         line = encode_event(span if not span.is_zero() else self._root,
                             level, event, prepared)
@@ -539,11 +571,32 @@ class Tracer:
                   *fields: Any, **kv: Any) -> None:
         self.emit_span(self._root, level, event, *fields, **kv)
 
-    def emit_error(self, event: str, error: Optional[BaseException], *fields: Any, **kv: Any) -> None:
+    def emit_error(self, event: str, error: Optional[BaseException],
+                   *fields: Any, **kv: Any) -> None:
+        """Emit an error event on the current context span or process root."""
+        span = _current_span.get() or self._root
+        self.emit_error_span(span, event, error, *fields, **kv)
+
+    def emit_error_root(self, event: str, error: Optional[BaseException],
+                        *fields: Any, **kv: Any) -> None:
+        """Emit an error event on the process root span."""
+        self.emit_error_span(self._root, event, error, *fields, **kv)
+
+    def emit_error_span(self, span: Span, event: str,
+                        error: Optional[BaseException],
+                        *fields: Any, **kv: Any) -> None:
+        """Emit an error event on an explicit span (zero span -> root).
+
+        Appends a clipped ``error`` field (160 UTF-8 bytes), matching Go
+        ``tracekitx.EmitError``. A nil error still emits the event without an
+        ``error`` field; an explicit ``error`` field is not duplicated.
+        """
         prepared = list(fields)
-        if error is not None:
+        has_error = "error" in kv or any(
+            isinstance(item, Field) and item.key == "error" for item in prepared)
+        if error is not None and not has_error:
             prepared.append(Field("error", _clip(str(error), 160)))
-        self.emit(Level.ERROR, event, *prepared, **kv)
+        self.emit_span(span, Level.ERROR, event, *prepared, **kv)
 
     @staticmethod
     def _merge_fields(fields: Iterable[Any], kv: Dict[str, Any]) -> List[Any]:
@@ -585,7 +638,7 @@ class Tracer:
         if not self._enabled:
             return
         if self._closed or self._closing:
-            raise ErrClosed("tracekit: closed")
+            raise ErrClosed("tracekit: closed (call flush() before close())")
         self._flush_ring()
 
     def _flush_ring(self) -> None:
