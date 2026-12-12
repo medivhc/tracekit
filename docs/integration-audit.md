@@ -1,20 +1,25 @@
 # WT-A · 五项目 tracekit 接入覆盖巡检
 
-> 巡检基线：`tracekit@8a54ee6`（`origin/main`，v0.2.0）· 分支 `wt-audit`
-> 巡检时间：2026-12-12 16:05
+> 巡检基线：`tracekit@18bc50e`（`origin/main`，v0.2.0）· 分支 `wt-audit`
+> 巡检时间：2026-12-12 19:27（16:05 首轮后按新 `main` 复验）
 > 环境：Linux amd64，Go 1.22.5（`GOTOOLCHAIN=auto`，实际使用 go1.23.1 / go1.25.0），
-> Python 3.12.11（platoon `.venv`）
+> Python 3.13.5（platoon `.venv`）
 > 方式：只读各项目 `main`，用 `git archive main` 导出到 `/tmp` 后运行全量测试；
 > 本巡检不修改五项目代码。
 
 历史轮次：[T-07 原审计](integration-audit-t07.md)（基线 `2c54526`）与
 [整改回访](integration-audit-followup.md)（基线 `v0.2.0`）。
 
+> 19:27 复验：tracekit `main` 从 `8a54ee6` 前进到 `18bc50e`（CLI/文档/示例为主），
+> platoon `main` 从 `330e812` 前进到 `971ab21`（HTTP API、预算用量、测试基础设施）；
+> 两者均未改动 tracing 事件名或接入类别。其余四个项目 `main` 未变，沿用首轮快照
+> 证据并重新跑通全量测试。
+
 ## 1. 结论摘要
 
 | 项目 | `main` | 关键事件类别 | ≥3 类 | 生产接线 | 全量测试 | 结论 |
 | --- | --- | ---: | --- | --- | --- | --- |
-| platoon | `330e812` | 3 | ✅ | ✅ `api.launch` / CLI | 159 passed / 1 skipped | ✅ 达标 |
+| platoon | `971ab21` | 3 | ✅ | ✅ `api.launch` / CLI | 216 passed / 1 skipped | ✅ 达标 |
 | tun-cake | `a24d65b` | 5 | ✅ | ✅ `cmd/tun-cake` | 全包通过 | ✅ 达标 |
 | agent-runtime | `92a7a17` | 5 | ✅ | ✅ `cmd/agent-runtime` | 全包通过 | ✅ 达标 |
 | fwdstack | `99af061` | 5（包级） | ✅（包级） | ❌ CLI 仍是 stub | 全包通过 | ⚠️ 部分达标 |
@@ -26,7 +31,7 @@
   进程入口初始化 tracer；fwdstack 的包级埋点齐全，但 `cmd/fwdstack` 仍返回
   `ErrNotImplemented`，启动后不会落盘。
 - **测试全绿**：五个项目按固定 `main` 快照跑全量测试均通过（platoon
-  `159 passed, 1 skipped`；四个 Go 项目 `go test ./...` 全部 ok）。
+  `216 passed, 1 skipped`；四个 Go 项目 `go test ./...` 全部 ok）。
 - **剩余风险集中在依赖形态**：tun-cake 仍 vendored 旧副本、agent-runtime 仍
   `replace ../tracekit`、fwdstack/certwarden 仍 pin `v0.1.0`、platoon 仍有
   vendored Python SDK 兜底。v0.2.0 已发布，但五个下游尚未统一消费版本化依赖。
@@ -66,6 +71,8 @@
 - 只到最低 3 类，尚无模型/工具外部调用（D）与队列/背压（C）事件；按需再扩。
 - `lifecycle.start/stop` 有真实代码，但 e2e 没有显式断言，回归时可能静默失效。
 - 默认关闭，需要显式 `PLATOON_TRACE_DIR` / `PLATOON_TRACE=on`。
+- 新增的 `src/platoon/httpapi.py` 入口本身没有 `http.request.*` 埋点；`submit`
+  仍走 `org.submit`，因此任务/阶段事件会继承，但 HTTP 请求级延迟与错误不可见。
 - `src/platoon/_vendor/tracekit_embed/` 是上游 SDK 的兜底副本；生产镜像应安装
   版本化 SDK，避免双实现漂移。
 
