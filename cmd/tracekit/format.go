@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"medivhc/tracekit"
+	"medivhc/tracekit/internal/tkwire"
 )
 
 const (
@@ -33,11 +34,11 @@ func writeEventText(w io.Writer, ev *tracekit.Event) error {
 	ts := time.Unix(0, ev.TimeNS).UTC().Format(textTimeLayout)
 	level := strings.ToUpper(ev.Level.String())
 	if _, err := fmt.Fprintf(w, "%s  %-5s  %-30s  trace=%s span=%s",
-		ts, level, ev.Name, formatID(ev.TraceID), formatID(ev.SpanID)); err != nil {
+		ts, level, ev.Name, tkwire.FormatID(ev.TraceID), tkwire.FormatID(ev.SpanID)); err != nil {
 		return err
 	}
 	if ev.ParentID != 0 {
-		if _, err := fmt.Fprintf(w, " parent=%s", formatID(ev.ParentID)); err != nil {
+		if _, err := fmt.Fprintf(w, " parent=%s", tkwire.FormatID(ev.ParentID)); err != nil {
 			return err
 		}
 	}
@@ -93,14 +94,14 @@ func writeEventTableHeader(w io.Writer) error {
 func writeEventTable(w io.Writer, ev *tracekit.Event) error {
 	parent := ""
 	if ev.ParentID != 0 {
-		parent = formatID(ev.ParentID)
+		parent = tkwire.FormatID(ev.ParentID)
 	}
 	line := fmt.Sprintf("%s  %-*s  %-*s  %-*s  %-*s  %-*s  %s",
 		time.Unix(0, ev.TimeNS).UTC().Format(textTimeLayout),
 		tableLevelWidth, strings.ToUpper(ev.Level.String()),
 		tableEventWidth, ev.Name,
-		tableIDWidth, formatID(ev.TraceID),
-		tableIDWidth, formatID(ev.SpanID),
+		tableIDWidth, tkwire.FormatID(ev.TraceID),
+		tableIDWidth, tkwire.FormatID(ev.SpanID),
 		tableIDWidth, parent,
 		strings.Join(sortedKVTokens(ev.KV), " "))
 	_, err := io.WriteString(w, strings.TrimRight(line, " ")+"\n")
@@ -135,12 +136,12 @@ func writeEventLogfmt(w io.Writer, ev *tracekit.Event) error {
 	b.WriteString(" event=")
 	b.WriteString(quoteIfAmbiguous(ev.Name))
 	b.WriteString(" trace=")
-	b.WriteString(formatID(ev.TraceID))
+	b.WriteString(tkwire.FormatID(ev.TraceID))
 	b.WriteString(" span=")
-	b.WriteString(formatID(ev.SpanID))
+	b.WriteString(tkwire.FormatID(ev.SpanID))
 	if ev.ParentID != 0 {
 		b.WriteString(" parent=")
-		b.WriteString(formatID(ev.ParentID))
+		b.WriteString(tkwire.FormatID(ev.ParentID))
 	}
 	if ev.Truncated {
 		b.WriteString(" truncated=true")
@@ -161,14 +162,6 @@ func writeEventLogfmt(w io.Writer, ev *tracekit.Event) error {
 	b.WriteByte('\n')
 	_, err := io.WriteString(w, b.String())
 	return err
-}
-
-// formatID renders ids exactly like the NDJSON wire format.
-func formatID(id uint64) string {
-	if id == 0 {
-		return "0"
-	}
-	return "0x" + strconv.FormatUint(id, 16)
 }
 
 func formatKVValue(v any) string {

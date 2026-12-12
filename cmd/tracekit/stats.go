@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"medivhc/tracekit"
+	"medivhc/tracekit/internal/tkwire"
 )
 
 type statsResult struct {
@@ -91,9 +92,9 @@ func runStats(args []string, stdout, stderr io.Writer) error {
 		}
 		switch *by {
 		case "span":
-			groups[formatStatsID(ev.SpanID)]++
+			groups[tkwire.FormatID(ev.SpanID)]++
 		case "trace":
-			groups[formatStatsID(ev.TraceID)]++
+			groups[tkwire.FormatID(ev.TraceID)]++
 		}
 		return nil
 	})
@@ -221,11 +222,4 @@ func statFile(name string) (int64, error) {
 		return 0, err
 	}
 	return info.Size(), nil
-}
-
-func formatStatsID(id uint64) string {
-	if id == 0 {
-		return "0"
-	}
-	return fmt.Sprintf("0x%x", id)
 }
