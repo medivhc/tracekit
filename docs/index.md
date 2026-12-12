@@ -19,7 +19,11 @@
 - [仓库 README](../README.md)：安装 CLI/Go/Python、三步上手与 FAQ。
 - [三步上手与演示数据](t08-onboarding.md)：不写业务代码也能生成一份可查询的数据。
 - [示例 demo](../example/demo/README.md)：确定性事件生成器与查询演练。
+- [双语言示例 ecosystem](../example/ecosystem/README.md)：Go gateway + Python worker
+  共享 schema、生命周期与版本字段。
 - [五项目接入指南 v2](integration-guide-v2.md)：platoon、tun-cake 等项目的实测配置。
+- [5 个项目 10 分钟接入](adoption/README.md)：可复制可跑的最小片段。
+- [T-12 下游接入演示](t12-adoption.md)：指南与 e2e 校验的交付记录。
 
 ## 五项目接入（adoption）
 
@@ -53,6 +57,7 @@
 
 - [T-03 SDK 设计](t03-sdk.md)：值类型、span、上下文与 wire schema。
 - [T-04 SDK 健壮性](t04-sdk-robust.md)：ring 满、并发 writer、Close 竞态。
+- [P7 SDK 生态迭代](p7-ecosystem.md)：版本号统一、双语言示例与审计回访。
 
 ## 查询语法
 
@@ -85,6 +90,7 @@
 ## 历史工作包
 
 - [集成审计](integration-audit.md)：五项目接入审计的过程与结论。
+- [集成审计整改回访](integration-audit-followup.md)：T-07 整改项在 v0.2.0 后的复核。
 - [协调者总览](coordinator/00-overview.md)：任务拆分与并行线约定。
 
 ## 文档维护

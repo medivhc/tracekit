@@ -254,6 +254,7 @@ print(reader.aggregate(mode="p95", field="dur", event="http.*").to_dict())
 | [`example/sdk-http`](example/sdk-http) | HTTP 中间件 + context span + 错误路径 |
 | [`example/sdk-workers`](example/sdk-workers) | 多 goroutine 写入 + ring 满 + 关闭后拒绝 |
 | [`example/fleet-integration`](example/fleet-integration) | fwdstack 数据面 + certwarden 控制面真实模板 |
+| [`example/ecosystem`](example/ecosystem) | Go gateway + Python worker 双语言 schema/版本/查询闭环 |
 | [`example/adoption`](example/adoption) | 5 个舰队项目的 10 分钟可复制片段（4 Go + 1 Python） |
 | [`sdk/python/examples/read_events.py`](sdk/python/examples/read_events.py) | Python 读 SDK 查询目录，jsonl/logfmt/agg |
 | [`sdk/python/examples/query_demo.py`](sdk/python/examples/query_demo.py) | 写后读、过滤、聚合、trace 关联闭环 |
@@ -262,7 +263,9 @@ SDK 设计见 [`sdk/README.md`](sdk/README.md)、[`docs/t03-sdk.md`](docs/t03-sd
 [`docs/t04-sdk-robust.md`](docs/t04-sdk-robust.md) 与
 [`docs/t12-sdk.md`](docs/t12-sdk.md)；Go SDK 的 v0.2 公开面与兼容策略见
 [`docs/sdk-api-v0.2.md`](docs/sdk-api-v0.2.md)，可直接复制的接入模板与错误语义
-见 [`docs/sdk-integration.md`](docs/sdk-integration.md)。
+见 [`docs/sdk-integration.md`](docs/sdk-integration.md)。Go/Python/CLI 的版本号
+统一以 [`sdk/VERSION`](sdk/VERSION) 为准，并由 `TestReleaseMetadata` 与
+`test_version_sync.py` 在 CI 中校验。
 
 ## 查询 CLI
 
@@ -380,6 +383,8 @@ tracekit bridge sync --db /var/lib/tracekit/trace.db --dir /var/log/tracekit --f
 [docs/integration-guide-v2.md](docs/integration-guide-v2.md)；5 个项目的
 10 分钟可复制接入片段见 [docs/adoption/](docs/adoption/README.md)；
 T-12 下游接入演示的交付与验证见 [docs/t12-adoption.md](docs/t12-adoption.md)；
+P7 SDK 生态迭代见 [docs/p7-ecosystem.md](docs/p7-ecosystem.md)，T-07 审计整改
+回访见 [docs/integration-audit-followup.md](docs/integration-audit-followup.md)；
 v0.2.0 发布回归、bridge 长跑与 SDK/CLI 契约见
 [docs/t11-release-regression.md](docs/t11-release-regression.md)；
 emit/查询/Python SDK/SQLite 桥的实测数据见 [docs/benchmarks.md](docs/benchmarks.md)；

@@ -31,6 +31,15 @@ version and remains `1`.
 - 接入模板：`example/adoption/` 覆盖 tun-cake 会话/队列丢弃、agent-runtime
   会话/tool/provider、fwdstack route/UDP/ICMP 与存储降级、certwarden
   ACME/HTTP middleware；platoon 用 Python SDK 做跨语言验证。
+- 版本号统一：新增 `sdk/VERSION` 作为唯一版本源；`TestReleaseMetadata` 与
+  `test_version_sync.py` 校验 Go、Python、CLI、文档一致。
+- 双语言示例工程 `example/ecosystem/`：Go gateway + Python worker 写同一
+  trace 根目录的两个项目子目录，用 `tracekit.Query` 验证 schema、生命周期、
+  trace/span 与 `sdk`/`version` 字段。
+- `trace.start` 新增 `sdk=go|python` 与 `version=<sdk/VERSION>` 字段，便于
+  混合语言目录按 SDK 版本审计（NDJSON schema 仍为 `v:1`）。
+- 审计整改回访：`docs/integration-audit-followup.md` 复核 T-07 的 P0/P1 项，
+  记录五项目当前状态、测试证据和剩余缺口；P7 交付见 `docs/p7-ecosystem.md`。
 
 ### Changed
 
@@ -38,6 +47,10 @@ version and remains `1`.
   Python 契约校验，发布前重跑 `TestReleaseMetadata`。
 - `docs/integration-guide-v2.md` 按五个项目 `wt-tracekit` 分支的实际接入结果
   重写：真实事件集、配置、测试、合并状态与 fwdstack CLI stub 等缺口。
+- Go/Python 的 `trace.start` 现在同时写入 `sdk`/`version`；读取方按“忽略未知
+  kv 字段”的既有契约兼容。
+- `docs/index.md` 补齐 T-12、P7、审计回访与双语言示例入口，修复主分支上
+  `docs/t12-adoption.md` 不可达导致的文档索引测试失败。
 
 ### Fixed
 

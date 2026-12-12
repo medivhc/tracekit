@@ -24,7 +24,7 @@ T-06 选 (a)：用最小改动补齐这些行为，并用测试固定下来。
 ```text
 Tracer():
   span.start (进程根 span, name=service)
-  trace.start (service/dir/persist)
+  trace.start (service/dir/persist/sdk/version)
 Close():
   trace.stop
   drain + flush + 关闭段
@@ -49,7 +49,7 @@ Close():
 - `new(service, dir)` 对应 Go `tracekitx.New(service, dir)`。
 - 级别快捷方法：`trace/debug/info/warn/error/fatal`。
 - `child(parent, name)` + `end(span)` 对应 Go `Child`/`End`。
-- `VERSION`/`__version__` = `0.2.0`，与 Go 模块版本一致。
+- `VERSION`/`__version__` = `0.2.0`，与 `sdk/VERSION` 及 Go 模块版本一致。
 - `ErrClosed` 与 Go `tracekit.ErrClosed` 同名语义。
 
 ### 2.4 配置校验

@@ -72,6 +72,12 @@ func TestRuntimeEmitSpanAndQuery(t *testing.T) {
 	if start == nil {
 		t.Fatal("trace.start missing")
 	}
+	if got := start.KV["sdk"]; got != "go" {
+		t.Fatalf("trace.start sdk = %v, want go", got)
+	}
+	if got := start.KV["version"]; got != Version {
+		t.Fatalf("trace.start version = %v, want %s", got, Version)
+	}
 	enqueue := findEvent(evs, "queue.enqueue")
 	if enqueue == nil {
 		t.Fatal("queue.enqueue missing")
