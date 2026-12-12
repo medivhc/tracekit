@@ -253,6 +253,7 @@ print(reader.aggregate(mode="p95", field="dur", event="http.*").to_dict())
 | [`example/sdk-minimal`](example/sdk-minimal) | 最小生命周期与业务事件 |
 | [`example/sdk-http`](example/sdk-http) | HTTP 中间件 + context span + 错误路径 |
 | [`example/sdk-workers`](example/sdk-workers) | 多 goroutine 写入 + ring 满 + 关闭后拒绝 |
+| [`example/sdk-errors`](example/sdk-errors) | 错误语义可运行示例：配置/关闭/查询错误判定 |
 | [`example/fleet-integration`](example/fleet-integration) | fwdstack 数据面 + certwarden 控制面真实模板 |
 | [`example/ecosystem`](example/ecosystem) | Go gateway + Python worker 双语言 schema/版本/查询闭环 |
 | [`example/adoption`](example/adoption) | 5 个舰队项目的 10 分钟可复制片段（4 Go + 1 Python） |

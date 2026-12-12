@@ -162,6 +162,12 @@ func parseCLITime(s string) (time.Time, error) {
 	case "yesterday":
 		return time.Date(now.Year(), now.Month(), now.Day()-1, 0, 0, 0, 0, now.Location()), nil
 	}
+	// A bare integer is Unix time, including "0" (the epoch). Without this
+	// check time.ParseDuration("0") would silently mean "now" and turn a
+	// bounded window into an empty result.
+	if _, err := strconv.ParseInt(s, 10, 64); err == nil {
+		return tracekit.ParseTime(s)
+	}
 	if d, err := time.ParseDuration(s); err == nil {
 		if d < 0 {
 			return time.Time{}, fmt.Errorf("relative time %q must be positive (use %s)", s, -d)
@@ -212,9 +218,11 @@ func parseKVFilter(s string) (tracekit.KVFilter, error) {
 	}
 
 	type opDef struct{ sym, op string }
+	// "==" must come before "=" so the longer alias wins when both start at the
+	// same index (parseKVFilter keeps the first operator at that position).
 	ops := []opDef{
 		{"!=", "!="}, {"!~", "!~"}, {">=", ">="}, {"<=", "<="},
-		{"~", "~"}, {">", ">"}, {"<", "<"}, {"=", "="},
+		{"==", "="}, {"~", "~"}, {">", ">"}, {"<", "<"}, {"=", "="},
 	}
 	idx, sym, op := -1, "", ""
 	for _, d := range ops {

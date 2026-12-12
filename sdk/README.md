@@ -87,6 +87,7 @@ HTTP 中间件），是复制到新项目的模板。
 | [`example/sdk-minimal`](../example/sdk-minimal) | `New` + 生命周期/业务事件 |
 | [`example/sdk-http`](../example/sdk-http) | HTTP 中间件 + context span + 错误路径 |
 | [`example/sdk-workers`](../example/sdk-workers) | 并发写入 + ring 满 + 关闭后拒绝 |
+| [`example/sdk-errors`](../example/sdk-errors) | 配置/关闭/查询错误语义可运行示例 |
 
 ## 基准
 

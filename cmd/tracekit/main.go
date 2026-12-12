@@ -197,7 +197,13 @@ func runQuery(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	}
 
 	if *agg == "" {
-		if *aggField != "dur" {
+		aggFieldSet := false
+		fs.Visit(func(f *flag.Flag) {
+			if f.Name == "agg-field" {
+				aggFieldSet = true
+			}
+		})
+		if aggFieldSet {
 			return errors.New("--agg-field requires --agg")
 		}
 	} else {
