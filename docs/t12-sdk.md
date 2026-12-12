@@ -155,6 +155,9 @@ key>=n 等    数值/时长比较；非数值字段不匹配
 | --- | --- |
 | [`sdk/python/examples/read_events.py`](../sdk/python/examples/read_events.py) | 查询任意 SDK 写出的目录；支持 event/kv/level/trace/time/limit/agg、`--group-by`/`--top` 与 CSV，输出 jsonl/logfmt |
 | [`sdk/python/examples/query_demo.py`](../sdk/python/examples/query_demo.py) | 写事件后用 `Reader` 做过滤、级别、聚合与 trace 关联 |
+| [`sdk/python/examples/query_recipes.py`](../sdk/python/examples/query_recipes.py) | 查询配方：event glob、kv 数值、级别、limit、trace 关联与流式 `scan` |
+| [`sdk/python/examples/aggregate_report.py`](../sdk/python/examples/aggregate_report.py) | 分组聚合报表：`count`/`sum`/`p95`、`top`、`skipped` 计数与 CSV |
+| [`sdk/python/examples/trace_timeline.py`](../sdk/python/examples/trace_timeline.py) | 由 `span`/`parent` 还原单条 trace 的层级时间线 |
 
 ```bash
 PYTHONPATH=sdk/python python3 sdk/python/examples/query_demo.py
@@ -164,7 +167,14 @@ PYTHONPATH=sdk/python python3 sdk/python/examples/read_events.py \
   --dir ./out --event 'http.*' --agg p95 --agg-field dur
 PYTHONPATH=sdk/python python3 sdk/python/examples/read_events.py \
   --dir ./out --agg count --group-by level --top 3 --format csv
+
+PYTHONPATH=sdk/python python3 sdk/python/examples/query_recipes.py
+PYTHONPATH=sdk/python python3 sdk/python/examples/aggregate_report.py
+PYTHONPATH=sdk/python python3 sdk/python/examples/trace_timeline.py
 ```
+
+后三个示例自带确定性数据，可直接运行；`test_examples.py` 会逐个执行并比对
+stdout，文档中的输出因此不会漂移。
 
 `read_events.py` 的默认输出是 NDJSON，可继续管道给 `jq` 或再次进入
 `tracekit query`；聚合结果也支持 `--format csv`。
