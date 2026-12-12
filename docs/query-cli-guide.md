@@ -1,0 +1,458 @@
+# tracekit query CLI 实战指南
+
+> 适用：tracekit v0.2.0+（`query` 已支持 `--format logfmt`、`--agg`、时间窗与 stdin）
+> 目标：把 NDJSON 分段查成可行动的结论。本文给出 **5 个典型查询场景**，以及
+> 基于实测数据的性能提示。
+>
+> 相关实现：[`cmd/tracekit`](../cmd/tracekit)、[`query.go`](../query.go)、
+> [`scan.go`](../scan.go)；基准数据见 [`benchmarks.md`](benchmarks.md#5-query-cli-端到端t-09)。
+
+## 0. 五分钟准备
+
+```bash
+# 构建 CLI
+go build -o ./bin/tracekit ./cmd/tracekit
+
+# 用确定性生成器造一份演示数据（不需要启动服务）
+go run ./example/demo/seed -dir ./traces -events 2000 -seed 7
+
+# 先确认目录可查
+./bin/tracekit stats --dir ./traces
+```
+
+生成器会写出 `traces/tracekit-*.ndjson`，包含 `http.*`、`queue.*`、`db.query`、
+`cache.*`、`ext.call` 等事件，以及慢调用、5xx、队列丢弃和错误路径。下面的命令
+都可以直接在这份数据上运行；示例输出只保留关键字段。
+
+命令模型：
+
+```text
+tracekit query [flags] [segment.ndjson ...]
+```
+
+所有过滤条件都是 **AND**。没有过滤条件时输出全部事件；`--limit N` 命中 N 条后
+立即停止扫描。
+
+## 1. 快速参考
+
+### 1.1 输入源
+
+| 写法 | 含义 |
+| --- | --- |
+| `--dir ./traces` | 读取目录下所有 `*.ndjson`，按文件名字典序扫描 |
+| `--file a.ndjson` | 指定单个分段；可重复或用逗号分隔（`--file a.ndjson,b.ndjson`） |
+| `--file ./traces` | `--file` 也接受目录，等价于把该目录加入扫描 |
+| `query -` / `--file -` | 从 stdin 读取 NDJSON；**必须是唯一输入源** |
+
+位置参数等同于 `--file`。`--dir`/`--file` 指向不存在的路径会在扫描前报错，而
+不是静默返回空结果；空目录是合法的“暂无数据”。
+
+### 1.2 过滤语法
+
+| 写法 | 含义 |
+| --- | --- |
+| `--trace ID` / `--span ID` / `--parent ID` | 按 trace/span/parent id 匹配；十进制或 `0x` 十六进制 |
+| `--event NAME` | 事件名精确匹配，或 `path.Match` glob：`queue.*`、`*drop*` |
+| `--kv k=v` | kv 字段按字符串精确相等 |
+| `--kv k!=v` | 不相等；字段缺失也算满足 |
+| `--kv k~substr` / `k!~substr` | 子串包含/不包含；缺失字段满足 `!~` |
+| `--kv k>=n` / `k<=n` / `k>n` / `k<n` | 数值或 Go duration 比较；非数值字段不匹配 |
+| `--kv k` / `--kv '!k'` | 字段存在/不存在 |
+| `--level warn` | 最低级别：`trace < debug < info < warn < error < fatal` |
+| `--since` / `--until` | 时间窗，含上界；支持 RFC3339、日期、Unix、相对时间 |
+| `--last 10m` | 等价于 `--since now-10m --until now` |
+| `--skip-bad` | 跳过坏行，适合正在写入/轮转的分段 |
+
+`--kv` 可以重复，重复条件继续按 AND 组合。字段是事件顶层的 `kv` key，不支持
+嵌套路径。数值比较会同时尝试普通数字和 duration（`5ms`、`1.5s`）；tracekit
+的 `Dur` 字段落盘为整数纳秒，因此 `dur>=5ms` 可以直接和它比较。
+
+`--kv k=v` 是字符串比较：`dur=5000000` 可以匹配，`dur=5ms` 不会自动换算。
+比较时长请用 `dur>=5ms` / `dur<1s`，或者写落盘的原始纳秒值。
+
+### 1.3 时间窗
+
+```bash
+# 绝对时间（推荐带 Z，避免本地时区歧义）
+tracekit query --dir ./traces \
+  --since 2026-12-12T02:00:00Z --until 2026-12-12T03:00:00Z
+
+# 相对时间：30 分钟前到 5 分钟前
+tracekit query --dir ./traces --since 30m --until 5m
+
+# 最近 10 分钟
+tracekit query --dir ./traces --last 10m
+```
+
+支持的形式：
+
+- RFC3339 / RFC3339Nano、`2006-01-02T15:04:05`、`2006-01-02`；
+- Unix 秒，或大于 `1e15` 的 Unix 纳秒；
+- 相对 duration（`10m`、`1h30m`）与 `now`、`today`、`yesterday`。
+
+相对 duration 表示“从现在往回推”，所以 `--since 30m` 是 30 分钟前，`--until
+5m` 是 5 分钟前。`--last` 不能和 `--since`/`--until` 同时使用。日期/无时区的
+绝对时间按本地时区解释，输出统一为 UTC；跨机器排障建议显式写 `Z`。
+
+### 1.4 输出格式
+
+| 格式 | 用途 |
+| --- | --- |
+| `--format jsonl`（默认） | 一行一个 JSON 事件，适合 `jq`、再次喂给 `query` |
+| `--format text` | 对齐表头 + 缩进排序 kv，适合人眼排查 |
+| `--format logfmt` | 一行一个 `key=value`，适合 `grep`/`awk`/`cut` |
+
+三种格式只改变展示，不改变过滤、顺序或 `--limit` 语义。
+
+```text
+# text
+2026-12-12T01:52:07.983Z  ERROR  db.query                        trace=0x9f0000000000000a span=0x5a00000000000093 parent=0x5a00000000000091
+    dur=9246249 err=deadlock ok=false op=select rows=0 svc=checkout table=items
+
+# logfmt
+ts=2026-12-12T01:52:07.983475693Z level=error event=db.query trace=0x9f0000000000000a span=0x5a00000000000093 parent=0x5a00000000000091 dur=9246249 err=deadlock ok=false op=select rows=0 svc=checkout table=items
+```
+
+JSONL 的字段与落盘 schema 一致：`v`、`ts`、`ts_ns`、`level`、`trace`、`span`、
+`parent`、`event`、`kv`，事件被截断时还有 `trunc`。输出经过重新编码，字段顺序
+稳定；需要原始字节时请直接读分段文件。
+
+### 1.5 聚合
+
+`--agg sum|avg|p95` 只输出一行汇总，不输出逐条事件：
+
+```bash
+tracekit query --dir ./traces --event 'http.request.done' \
+  --last 30m --agg p95 --agg-field dur --format text
+# p95 dur = 33481966  events=283 samples=283 skipped=0
+```
+
+- `--agg-field` 默认 `dur`，必须是数值字段；只写 `--agg-field` 不带 `--agg` 会报错。
+- `events`：过滤命中的事件数（包括字段缺失的）；`samples`：真正参与计算的数值数；
+  `skipped`：字段缺失或非数值的事件数，不会当作 0。
+- `p95` 使用 nearest-rank：排序后取 `ceil(0.95*n)`；没有样本时 `value=0`。
+- 值的单位跟随字段。tracekit 的 `Dur` 是纳秒，所以 `33481966` 表示约 33.5ms。
+
+## 2. 五个典型查询场景
+
+### 场景 1：最近告警/错误速览
+
+**问题**：服务刚出现抖动，先看最近十几分钟有哪些 warn/error，拿到 trace id。
+
+```bash
+tracekit query --dir ./traces \
+  --last 15m --level warn --format text --limit 20
+```
+
+示例输出（有删节）：
+
+```text
+2026-12-12T01:51:49.046Z  WARN   queue.drop                      trace=0x9f00000000000004 span=0x5a00000000000036 parent=0x5a00000000000031
+    dur=107476 len=270 queue=retry reason=overflow svc=checkout
+2026-12-12T01:52:07.983Z  ERROR  db.query                        trace=0x9f0000000000000a span=0x5a00000000000093 parent=0x5a00000000000091
+    dur=9246249 err=deadlock ok=false op=select rows=0 svc=checkout table=items
+2026-12-12T01:52:08.003Z  ERROR  http.request.done               trace=0x9f0000000000000a span=0x5a00000000000091
+    bytes=2894 dur=30697198 err=upstream_failed method=POST ok=false path=/api/v1/items/323
+    peer=10.0.129.151 status=500 svc=checkout
+```
+
+读法：第一列 UTC 时间，第二列级别，第三列事件名；后面是 trace/span/parent 和
+排序后的 kv。先看 `err`、`reason`、`status`，再拿 `trace=` 进入场景 2。
+
+常用变体：
+
+```bash
+# 只看 error 及以上
+tracekit query --dir ./traces --last 1h --level error --format text
+
+# 明确时间窗，适合对齐告警时间
+tracekit query --dir ./traces \
+  --since 2026-12-12T01:45:00Z --until 2026-12-12T02:00:00Z \
+  --level warn --format text
+
+# 分段正在写入、可能混入坏行时
+tracekit query --dir ./traces --last 5m --level warn --skip-bad --format text
+```
+
+注意：`--limit` 是按扫描顺序命中的前 N 条，不是“最近 N 条”。要“最近的 N 条”
+应先缩小时间窗，或改用 `tracekit tail -f=false -n N` 的快照模式。
+
+### 场景 2：单条 trace 的全链路
+
+**问题**：上面看到 `trace=0x9f0000000000000a`，想看这个请求经过了哪些阶段。
+
+```bash
+tracekit query --dir ./traces --trace 0x9f0000000000000a --format text
+```
+
+示例输出（有删节）：
+
+```text
+2026-12-12T01:52:07.973Z  DEBUG  http.request.start              trace=0x9f0000000000000a span=0x5a00000000000091
+    method=POST path=/api/v1/items/323 peer=10.0.129.151 svc=checkout
+2026-12-12T01:52:07.974Z  DEBUG  cache.get                       trace=0x9f0000000000000a span=0x5a00000000000092 parent=0x5a00000000000091
+    dur=1043790 hit=false key=item:244 svc=checkout
+2026-12-12T01:52:07.983Z  ERROR  db.query                        trace=0x9f0000000000000a span=0x5a00000000000093 parent=0x5a00000000000091
+    dur=9246249 err=deadlock ok=false op=select rows=0 svc=checkout table=items
+2026-12-12T01:52:07.997Z  INFO   ext.call                        trace=0x9f0000000000000a span=0x5a00000000000094 parent=0x5a00000000000091
+    dur=14350119 ok=true svc=checkout target=payments
+2026-12-12T01:52:08.003Z  ERROR  http.request.done               trace=0x9f0000000000000a span=0x5a00000000000091
+    bytes=2894 dur=30697198 err=upstream_failed method=POST ok=false path=/api/v1/items/323
+    peer=10.0.129.151 status=500 svc=checkout
+```
+
+这条 trace 里，`db.query` 的 deadlock 和 `ext.call` 的耗时都在 root span
+（`span=0x...91`）下；`parent=` 可以用来区分直接子调用。继续下钻：
+
+```bash
+# 只看某个 span 的直接子事件
+tracekit query --dir ./traces --parent 0x5a00000000000091 --format text
+
+# 已知 span id 时直接定位
+tracekit query --dir ./traces --span 0x5a00000000000093 --format text
+
+# 机器消费：只取事件名和 kv
+tracekit query --dir ./traces --trace 0x9f0000000000000a \
+  | jq -c '{event, kv}'
+```
+
+`trace`/`span`/`parent` 都接受十进制或 `0x` 十六进制。事件按“文件名字典序 +
+段内写入顺序”输出，不会额外按 `ts` 排序；跨分段时如果文件名不是时间序，请以
+输出中的 `ts` 为准。
+
+### 场景 3：按业务字段组合过滤
+
+**问题**：只想看“入站队列里长度 ≥ 1000 的丢弃/重试”，或者 5xx 请求。
+
+```bash
+# 事件 glob + 两个 kv 条件（AND）
+tracekit query --dir ./traces \
+  --event 'queue.*' --kv 'queue=inbound' --kv 'len>=1000' \
+  --format logfmt --limit 20
+```
+
+示例输出（有删节）：
+
+```text
+ts=2026-12-12T01:51:45.884636043Z level=info event=queue.enqueue trace=0x9f00000000000003 span=0x5a00000000000025 parent=0x5a00000000000021 dur=466202 len=6253 queue=inbound svc=checkout
+ts=2026-12-12T01:51:45.886518059Z level=info event=queue.dequeue trace=0x9f00000000000003 span=0x5a00000000000026 parent=0x5a00000000000021 dur=1882016 len=6253 queue=inbound svc=checkout
+ts=2026-12-12T01:52:07.998360062Z level=info event=queue.enqueue trace=0x9f0000000000000a span=0x5a00000000000095 parent=0x5a00000000000091 dur=534250 len=4570 queue=inbound svc=checkout
+```
+
+更多实战写法：
+
+```bash
+# 5xx 请求
+tracekit query --dir ./traces \
+  --event 'http.request.done' --kv 'status>=500' --format logfmt
+
+# 慢 DB 查询（duration 直接写 5ms，无需换算纳秒）
+tracekit query --dir ./traces \
+  --event 'db.query' --kv 'dur>=5ms' --format text
+
+# 只失败且带 deadlock 的 DB 事件
+tracekit query --dir ./traces \
+  --event 'db.query' --kv 'ok=false' --kv 'err~deadlock' --format text
+
+# 有 reason 字段的 queue.drop，排除没有 reason 的事件
+tracekit query --dir ./traces \
+  --event 'queue.drop' --kv 'reason' --format logfmt
+
+# 没有 reason 字段的 queue.* 事件
+tracekit query --dir ./traces \
+  --event 'queue.*' --kv '!reason' --format logfmt
+```
+
+字段语义容易踩坑的地方：
+
+- `=`/`!=` 是字符串比较，数字也按落盘文本比较；`status=500` 能命中，但
+  `status>=500` 才是数值范围。
+- `k!=v` 和 `k!~substr` 对“字段不存在”也返回真；想要求存在，再加 `--kv k`。
+- 数值比较只对能解析为数字/duration 的字段生效；非数值字段不会匹配。
+- glob 使用 `path.Match`，`queue.*` 不匹配 `queue` 本身；写错了会在执行前报错。
+
+### 场景 4：放进管道，实时或压缩历史
+
+**问题**：日志正在滚动，想持续过滤，或者把历史 `.gz` 解压后直接查。
+
+```bash
+# 实时跟随（- 表示 stdin；也可写 --file -）
+tail -f /var/log/tracekit/*.ndjson \
+  | tracekit query - --event 'queue.*' --kv 'len>=64' --format logfmt \
+  | grep 'queue=inbound'
+```
+
+```bash
+# 解压历史分段，过滤成人类可读视图
+zcat /var/log/tracekit/old.ndjson.gz \
+  | tracekit query - --since 2026-12-12T00:00:00Z --format text
+```
+
+```bash
+# 默认 JSONL 继续接 jq；jq 只处理过滤后的少量事件
+tracekit query --dir ./traces --level error \
+  | jq -c '{ts, event, trace, kv}'
+```
+
+```bash
+# 过滤结果再喂给 query：先按级别缩小，再按字段收窄
+tracekit query --dir ./traces --level error \
+  | tracekit query - --kv 'err~timeout'
+```
+
+约束与行为：
+
+- `-` 必须是唯一输入源，不能和 `--dir`/其它 `--file` 混用，否则输出顺序没有
+  良定义；`-` 可以写在过滤参数前面，CLI 会先摘出裸 `-`。
+- stdin 的 EOF 是确定的：管道最后一行没有换行也会被解析；文件输入把无换行的
+  尾行视为“写入中”，本次忽略，下一次查询再读。
+- 坏 JSON 默认报错（`stdin:行号` 或 `file:行号`）；`--skip-bad` 跳过。
+  单行上限 8 MiB。
+- 不自动解压 gzip；先 `zcat`/`gunzip -c`。
+- `--limit`、时间窗、级别、event/kv 在 stdin 上同样生效。
+
+### 场景 5：用聚合看延迟，而不是逐条翻日志
+
+**问题**：想知道最近 30 分钟 HTTP/db 的 p95、平均延迟或总字节，不需要看每一条。
+
+```bash
+# HTTP 请求 p95（默认字段 dur）
+tracekit query --dir ./traces --event 'http.request.done' \
+  --last 30m --agg p95 --agg-field dur --format text
+
+# DB 查询平均耗时（logfmt，适合脚本采集）
+tracekit query --dir ./traces --event 'db.query' \
+  --last 30m --agg avg --agg-field dur --format logfmt
+
+# 30 分钟总字节数
+tracekit query --dir ./traces --event 'http.request.done' \
+  --last 30m --agg sum --agg-field bytes --format text
+```
+
+示例输出：
+
+```text
+# text
+p95 dur = 33481966  events=283 samples=283 skipped=0
+
+# logfmt
+agg=avg field=dur value=6266658.989399293 events=283 samples=283 skipped=0
+```
+
+比较两个时间窗时，直接运行两次并记录 `value`：
+
+```bash
+for w in 1h 15m; do
+  printf '%s ' "$w"
+  tracekit query --dir ./traces --event 'http.request.done' \
+    --last "$w" --agg p95 --format logfmt
+done
+```
+
+配套的 `stats` 适合先看“量和分布”，再决定查什么：
+
+```bash
+# 按级别/事件名汇总；--top 控制事件行数（0 = 全部）
+tracekit stats --dir ./traces --by event --top 10
+
+# 按 trace/span 找热点；JSON 给脚本
+tracekit stats --dir ./traces --by trace --top 5 --json
+tracekit stats --dir ./traces --by level --json
+```
+
+`stats` 复用 query 的过滤参数（`--since`、`--level`、`--event`、`--kv` 等），
+但输出的是分段数、事件数、字节数、时间范围、级别分布和 Top N 事件/分组，不会
+逐条打印。`tail` 则用于持续跟随；历史跨天查询可用 SQLite 桥
+`tracekit bridge query`（过滤语法一致，见 [`p5-bridge.md`](p5-bridge.md)）。
+
+## 3. 性能提示
+
+基准环境：Linux amd64、共享 20 核、页缓存已预热；每场景 1 次预热 + 5 次测量取
+中位，stdout 写 `/dev/null`。数据集为 10 MB / 38,778 事件 和 100 MB / 387,552
+事件（6 段）。完整表格与复现方式见 [`benchmarks.md` §5](benchmarks.md#5-query-cli-端到端t-09)。
+
+| 场景 | 10 MB | 100 MB |
+| --- | ---: | ---: |
+| 全量输出 `all` | 335 ms | 3,441 ms |
+| `--event 'http.*'` | 297 ms | 2,578 ms |
+| `--level warn` | 249 ms | 2,090 ms |
+| `--kv 'status>=500'` | 229 ms | 2,219 ms |
+| 时间窗（约 95% 命中） | 331 ms | 3,550 ms |
+| `--limit 100` | 5 ms | 6 ms |
+| `--format text --limit 1000` | 12 ms | 16 ms |
+| `--agg p95 --agg-field dur` | 257 ms | 2,807 ms |
+| stdin `-` + `http.*` | 331 ms | 3,094 ms |
+| 峰值 RSS | 12 MB | 12 MB（p95 15 MB） |
+
+结论与可操作建议：
+
+1. **先 `--limit`，再放开。** `--limit 100` 在 100 MB 上约 6 ms，因为命中 100
+   条就停止扫描。适合“先看几条确认字段/事件名”，确认后再去掉 limit 做全量。
+   注意它取的是扫描顺序的前 N 条，不是最近 N 条。
+2. **缩小输入范围比堆过滤条件更有效。** NDJSON 没有时间索引，`--since`/`--until`
+   仍要读取被选中的每个分段，只是少输出。按天/小时切分目录，或用 `--file` 只
+   指向相关分段，可以真正减少解码量。
+3. **选择性过滤能省输出编码，但不能省解码。** `--level`/`--kv` 仍会解析每一行；
+   从基准看，选择性过滤约 44–48 MB/s，全量输出约 29 MB/s，差额主要花在逐条
+   重新编码和写出。
+4. **只关心数字时用 `--agg`。** 聚合不输出逐条事件，100 MB p95 为 2.8 s，快于
+   全量 3.4 s。`sum`/`avg` 是 O(1) 内存；`p95` 需要保留样本，内存随样本数增长，
+   但仍远小于输入（100 MB 时峰值约 15 MB）。
+5. **只关心“有多少”时用 `stats`。** 它同样要扫描解码，但不逐条写 stdout，适合
+   作为排障第一步；不要用 `query | wc -l` 代替，后者还要付出格式化/管道成本。
+6. **默认 JSONL，展示才用 text/logfmt。** JSONL 最适合继续喂给 `jq` 或下一次
+   `query`；`text`/`logfmt` 是终端阅读和 `grep`/`awk` 的终点格式。不要为了
+   “好看”在长管道中间转 text。
+7. **stdin 多一次管道复制。** 100 MB 的 stdin 查询比同过滤的文件路径慢约 20%
+   （3.09 s vs 2.58 s）。实时 `tail -f` 场景这点开销通常可接受；离线大批量优先
+   直接 `--dir`/`--file`。
+8. **按需要开 `--skip-bad`。** 它适合正在写入、可能截断的分段；正常归档数据
+   不开，避免掩盖真正的坏行。文件尾部的半行本来就会忽略，stdin 的 EOF 则会解析
+   最后一行。
+9. **内存基本恒定。** 10 MB 和 100 MB 全量查询的峰值 RSS 都是约 12 MB，说明
+   CLI 是流式扫描 + 逐条输出；只有 p95 会为样本多留一点内存。长时间/大目录查询
+   不会因为输入变大而线性吃内存。
+10. **冷缓存与共享机器会放大耗时。** 上表是页缓存预热后的中位值；首次读冷盘
+    可能再增加 0.1–0.5 s。对比优化效果时，固定数据、固定机器、多次取中位。
+
+## 4. 常见错误与排查
+
+| 现象 | 原因/处理 |
+| --- | --- |
+| `provide --dir DIR or --file FILE` | 没有输入源；补 `--dir`/`--file`，或 `query -` 读 stdin |
+| `--dir "...": stat ...: no such file` | 目录拼错或未生成数据；先 `stats --dir` 确认 |
+| `--dir "...": not a directory` | `--dir` 只接受目录；单个分段用 `--file` |
+| `unknown flag --formt (did you mean --format?)` | 参数拼写错误，按提示修正；`--help` 看完整列表 |
+| `unknown level "nope"` | 级别只能是 `trace/debug/info/warn/error/fatal` |
+| `--event "a[": invalid glob` | glob 语法错误；检查 `[`/`]` 是否成对 |
+| `--last cannot be combined with --since or --until` | 三种时间写法互斥 |
+| `stdin ("-") must be the only source` | 不要同时给 `-` 和 `--dir`/其它文件 |
+| `stdin:1: ...` / `file:line: ...` | 坏 JSON；修复数据或用 `--skip-bad` |
+| 查询结果为空但路径存在 | 条件确实没命中；用 `stats` 看事件名/级别，先放宽时间窗和 `--kv` |
+
+几个容易忽略的语义：
+
+- `--dir` 只读该目录下的 `*.ndjson`，不递归子目录；项目分目录时对每个目录分别
+  查询，或使用 `tail --project`。
+- 事件名/字段名区分大小写；`--event` 是精确匹配或 glob，不是正则。
+- `--level warn` 是“warn 及以上”，不是“仅 warn”；只看 warn 需要后处理，例如
+  `--level warn --format logfmt | grep 'level=warn'`。
+- 没有匹配是成功退出（退出码 0），空输出不代表命令失败；路径/语法错误才报错。
+
+## 5. 验证与延伸阅读
+
+```bash
+go build ./... && go vet ./...
+go test ./... -count=1
+
+# 只跑 query/CLI 相关测试
+go test ./cmd/tracekit -run 'TestQuery' -v
+```
+
+- 过滤与时间窗：[`p1-query-extras.md`](p1-query-extras.md)、
+  [`p2-query-hardening.md`](p2-query-hardening.md)
+- 输出格式/stdin：[`p3-query-ux.md`](p3-query-ux.md)、
+  [`t07-query-cli-ux.md`](t07-query-cli-ux.md)
+- 聚合与 SDK 错误语义：[`t09-query-polish.md`](t09-query-polish.md)
+- 基准与复现：[`benchmarks.md`](benchmarks.md)
+- 历史 SQLite 查询：[`p5-bridge.md`](p5-bridge.md)
