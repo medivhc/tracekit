@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"medivhc/tracekit"
+	"medivhc/tracekit/internal/tkwire"
 
 	_ "modernc.org/sqlite" // pure-Go SQLite driver, no cgo
 )
@@ -32,7 +33,7 @@ const SchemaVersion = 1
 
 const (
 	defaultBatchSize = 512
-	maxLineBytes     = 8 << 20
+	maxLineBytes     = tkwire.MaxLineBytes
 )
 
 // Store owns a SQLite database. A Store is safe for concurrent queries, but
@@ -324,7 +325,7 @@ func (s *Store) Sync(source string, opts SyncOptions) (SyncResult, error) {
 			kv, _ := json.Marshal(row.event.KV)
 			out, err := stmt.Exec(
 				row.event.TimeNS, int64(row.event.Level), row.event.Level.String(),
-				wireID(row.event.TraceID), wireID(row.event.SpanID), wireID(row.event.ParentID),
+				tkwire.FormatID(row.event.TraceID), tkwire.FormatID(row.event.SpanID), tkwire.FormatID(row.event.ParentID),
 				row.event.Name, string(kv), row.raw, abs, row.offset, row.lineNo, now,
 			)
 			if err != nil {
@@ -378,7 +379,7 @@ func (s *Store) Sync(source string, opts SyncOptions) (SyncResult, error) {
 			res.Skipped++
 			continue
 		}
-		line = trimLine(line)
+		line = tkwire.TrimLine(line)
 		if len(line) == 0 {
 			continue
 		}
@@ -465,15 +466,15 @@ func (s *Store) Query(f tracekit.QueryFilter, fn func(Row) error) (int, error) {
 	}
 	if f.Trace != nil {
 		q.WriteString(" AND trace = ?")
-		args = append(args, wireID(*f.Trace))
+		args = append(args, tkwire.FormatID(*f.Trace))
 	}
 	if f.Span != nil {
 		q.WriteString(" AND span = ?")
-		args = append(args, wireID(*f.Span))
+		args = append(args, tkwire.FormatID(*f.Span))
 	}
 	if f.Parent != nil {
 		q.WriteString(" AND parent = ?")
-		args = append(args, wireID(*f.Parent))
+		args = append(args, tkwire.FormatID(*f.Parent))
 	}
 	q.WriteString(" ORDER BY ts_ns, id")
 
@@ -509,21 +510,6 @@ func (s *Store) Query(f tracekit.QueryFilter, fn func(Row) error) (int, error) {
 		return matched, fmt.Errorf("bridge: rows: %w", err)
 	}
 	return matched, nil
-}
-
-// wireID renders an id exactly like the NDJSON wire format.
-func wireID(id uint64) string {
-	if id == 0 {
-		return "0"
-	}
-	return "0x" + strings.ToLower(fmt.Sprintf("%x", id))
-}
-
-func trimLine(line []byte) []byte {
-	for len(line) > 0 && (line[len(line)-1] == '\n' || line[len(line)-1] == '\r') {
-		line = line[:len(line)-1]
-	}
-	return line
 }
 
 // readRecord reads one newline-terminated line. An oversized line is drained

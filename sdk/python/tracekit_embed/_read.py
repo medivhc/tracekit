@@ -399,11 +399,13 @@ def parse_kv_filter(raw: str) -> KVFilter:
             raise QueryError("missing key before !")
         return KVFilter(key=key, op="!exists")
 
+    # "==" must come before "=" so the longer alias wins at the same index.
     operators = (
         ("!=", "!="),
         ("!~", "!~"),
         (">=", ">="),
         ("<=", "<="),
+        ("==", "="),
         ("~", "~"),
         (">", ">"),
         ("<", "<"),
@@ -702,6 +704,9 @@ def select_files(f: QueryFilter) -> List[str]:
         else:
             add(item)
     if f.dir:
+        if os.path.isfile(f.dir):
+            raise QueryError(
+                "dir %r is a file; pass files=[...] for a single segment" % (f.dir,))
         for match in _glob_files(os.path.join(f.dir, "*.ndjson")):
             add(match)
     out.sort()

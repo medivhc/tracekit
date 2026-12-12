@@ -31,7 +31,8 @@ func Default() *Tracer
 
 type Config struct {
     Capacity      int           // ring 事件数，向上取 2 的幂；默认 65536
-    Dir           string        // 非空则启用 NDJSON 落盘；空 = 仅内存
+    Dir           string        // 默认 NDJSON 落盘目录；空 = 仅内存（除非设置 Backend）
+    Backend       Backend       // 可选存储后端；nil 时按 Dir 选择 NDJSON 或仅内存
     SegmentBytes  int64         // 单段阈值；默认 8 MiB
     FlushInterval time.Duration // 后台 drain/flush 周期；默认 100ms
     MinLevel      Level         // 低于此级别直接丢弃；默认 LevelTrace
@@ -190,9 +191,14 @@ Snapshot().Len = C
 
 ## 6. 落盘（NDJSON 分段）
 
+默认存储后端是 `NDJSONBackend`，接口与自定义实现见
+[存储后端 Backend/Sink](backends.md)。落盘生命周期如下。
+
 ### 6.1 写入路径
 
-- `Init(Config{Dir: ...})` 启动一个后台 goroutine，每 `FlushInterval` 执行：`drain` ring → 渲染 NDJSON → 写 `bufio.Writer`（64 KiB）→ flush。
+- `Init(Config{Dir: ...})` 打开默认 `NDJSONBackend`（或 `Config.Backend` 指定的
+  自定义 Sink），启动一个后台 goroutine，每 `FlushInterval` 执行：`drain` ring →
+  渲染 NDJSON → 交给 `Sink.WriteLine`（默认实现写 `bufio.Writer`，64 KiB）→ flush。
 - `drain` 从 `readPos` 顺序读取，遇到 `TryLock` 失败则本轮停止，下个周期重试；若发现 `writePos-readPos > capacity`，直接跳到 `writePos-capacity`，被覆盖事件已由 `Emit` 计入 `Dropped`。
 - 单条事件渲染在 `flushMu` 内完成；`Close` 会停止后台 goroutine，再同步 drain 一次，确保容量内的存量事件落盘。
 - `WriteErrors` 记录 I/O 错误；失败行不再重试（避免阻塞 ring 消费），并通过 `Stats` 暴露。
@@ -205,8 +211,9 @@ Snapshot().Len = C
 
 ### 6.3 并发
 
-- 生产者只碰 ring 与原子计数；`flushMu` 只保护文件/缓冲区，不进入 `Emit`。
-- 全部文件状态只在后台 goroutine 或 `Flush`/`Close` 中访问，后者通过 `flushMu` 串行化。
+- 生产者只碰 ring 与原子计数；`flushMu` 只保护 Sink 调用，不进入 `Emit`。
+- 全部 Sink 状态只在后台 goroutine 或 `Flush`/`Close` 中访问，后者通过
+  `flushMu` 串行化；自定义 Sink 因此不需要内部加锁。
 
 ### 6.4 持久性边界
 

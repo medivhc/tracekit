@@ -19,7 +19,9 @@ v0.2.x 的加法 API，不改变 NDJSON schema。
 
 完整版（含 Go 对照、五项目事件表和常见错误）：
 [`docs/sdk-quickstart.md`](../../docs/sdk-quickstart.md)。可运行版本：
-[`sdk/python/examples/quickstart.py`](examples/quickstart.py)。
+[`sdk/python/examples/quickstart.py`](examples/quickstart.py)。它与 Go 示例共用
+[`testdata/quickstart-events.json`](../../testdata/quickstart-events.json)；
+`./scripts/verify-quickstart.sh` 用 CLI 校验 Python/Go/CLI 三端一致。
 
 1. **安装**：`PYTHONPATH=sdk/python` 或 `pip install -e sdk/python`（仅标准库）。
 2. **启动时初始化一次**：`Tracer(Config.from_env("MYAPP", service="myapp"))`。
@@ -213,7 +215,9 @@ print(st.emitted, st.rejected, st.closed)
 tracer = Tracer(Config.from_env("CERTWARDEN", service="certwarden-agent"))
 ```
 
-非法级别/数值/时长在构造 `Config` 时抛 `ValueError`，与 Go 返回错误一致。
+非法级别/数值/时长在构造 `Config` 时抛 `ValueError`，与 Go 返回错误一致；
+构造器错误带 `tracekit_embed: invalid config:` 前缀和字段名，环境变量错误带
+完整变量名（例如 `<PREFIX>_TRACE_FLUSH`）。
 
 ## 与 Go SDK 的差异
 
@@ -239,7 +243,8 @@ tracer = Tracer(Config.from_env("CERTWARDEN", service="certwarden-agent"))
 | 关闭后 emit 无效果 | `close()` 已开始 | 属预期：只累计 `stats().rejected`，不抛异常 |
 | `flush()` 抛 `ErrClosed` | 在 `close()` 之后调用 | 把 `flush()` 放在 `close()` 前 |
 | 写入成为热路径瓶颈 | Python 每次 emit 都做 JSON 编码 | 热路径改用 Go SDK；Python 只用于控制面/批处理 |
-| 配置启动即失败 | 非法级别/容量/刷新间隔 | 按 `ValueError` 文本里的变量名修正 |
+| 配置启动即失败 | 非法级别/容量/刷新间隔 | 按 `ValueError` 文本里的变量名/字段名修正；前缀为 `tracekit_embed: invalid config:` |
+| `QueryError: dir ... is a file` | 把单个 `.ndjson` 传给 `dir` | 目录才传 `dir`；单文件用 `Reader(files=[...])` |
 
 完整排障表见 [`docs/sdk-quickstart.md`](../../docs/sdk-quickstart.md#7-常见错误按症状)。
 
@@ -254,6 +259,9 @@ python3 -m unittest discover -s sdk/python/tests -t sdk/python -v
   `ErrClosed`、级别快捷方法、非法配置、`dir="-"`。
 - `test_reader.py`：解码、event glob、kv 全语法、时间窗、limit、坏行/
   半行、写后读回、`sum/avg/p95`。
+- `test_contract_matrix.py`：与 Go 核心/Go SDK/CLI 共享
+  `testdata/contract-matrix.json` 的字段算子、级别别名、编码、流式边界与
+  错误语义。
 - `test_cli_contract.py`：设置 `TRACEKIT_BIN` 后对比 Python Reader 与
   `tracekit query` 的过滤结果和聚合输出。
 

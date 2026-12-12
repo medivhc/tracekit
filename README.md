@@ -49,6 +49,23 @@ PYTHONPATH=/path/to/tracekit/sdk/python python3 your_service.py
 
 维护者发版流程见 [`docs/releasing.md`](docs/releasing.md)。
 
+### 平台支持（Linux / Windows / Android）
+
+核心库、Go SDK 和 CLI 都是纯 Go（`CGO_ENABLED=0`），Windows 与 Android
+（Termux）和 Linux 使用同一套安装/查询语义。平台差异（盘符/UNC 路径、
+Ctrl+C 与 SIGTERM、权限、SQLite/WAL、Android 私有目录）和两平台冒烟脚本见
+[`docs/PLATFORMS.md`](docs/PLATFORMS.md)。
+
+```powershell
+# Windows
+.\scripts\windows-smoke.ps1
+```
+
+```bash
+# Android / Termux
+scripts/termux-smoke.sh
+```
+
 ## 快速上手（3 步）
 
 目标：不写代码、不启服务，5 分钟内走完 build → capture → query 的排障闭环。
@@ -107,6 +124,35 @@ curl -s 'localhost:8080/job?id=43&fail=1'
 4. **事件模型**：`{ts, level, span, event, kv}`；span 支持嵌套（跨包父子 span id），kv 紧凑编码
 5. **查询**：`tracekit query --file --span --event --kv k=v --since --until`；导出 JSONL
 6. **核心零依赖**：库与 SDK 仅 stdlib；可选 SQLite 历史桥使用纯 Go 驱动（无 cgo），见 [docs/p5-bridge.md](docs/p5-bridge.md)
+
+## 架构
+
+```text
+业务代码（Go: tracekitx / Python: tracekit_embed）
+  │  Emit / EmitSpan / EmitContext       热路径：零分配、不阻塞
+  ▼
+内存 ring（有界，默认 65,536 事件）  ──►  Snapshot / Query（进程内可查）
+  │  后台 writer（默认 100ms；单段 8 MiB 轮转）
+  ▼
+存储 Sink（默认 NDJSONBackend，可替换；见 docs/backends.md）
+  ├── *.ndjson 分段（schema v1）             默认落盘格式
+  ├── tracekit query / stats / tail          命令行排障
+  ├── Python Reader（scan/query/aggregate）   程序化读取
+  └── tracekit bridge sync → SQLite          历史/离线查询
+```
+
+| 层 | 入口 | 职责 |
+| --- | --- | --- |
+| 采集 | `sdk/go/tracekitx`、`sdk/python/tracekit_embed` | 进程根 span、业务事件、HTTP 中间件；Go/Python 写同一 wire format |
+| 缓冲 | 核心 `tracekit` ring | 有界队列，满了丢最旧并计数；`Emit` 不等待磁盘 |
+| 落盘 | 后台 writer → `Sink` | 按 `FlushInterval` drain；默认 `NDJSONBackend` 按 `SegmentBytes` 轮转，失败计入 `Stats.WriteErrors`；可用 `Config.Backend` 替换存储目标 |
+| 查询 | `cmd/tracekit`、Python `Reader`、`bridge` | 同一过滤/聚合语义；`bridge` 把 NDJSON 同步到 SQLite |
+
+热路径只写 ring；落盘与查询都在后台或独立进程，因此 `Emit` 的延迟不随磁盘 I/O 抖动。
+默认 NDJSON 后端之外，存储目标通过 `tracekit.Backend`/`Sink` 插拔，契约见
+[docs/backends.md](docs/backends.md)。
+Go 与 Python 的示例共用 [`testdata/quickstart-events.json`](testdata/quickstart-events.json)
+和 `./scripts/verify-quickstart.sh` 校验，CLI 是同一份事件的第三个消费端。
 
 ## 库接入最小示例
 
@@ -393,6 +439,8 @@ tracekit bridge sync --db /var/lib/tracekit/trace.db --dir /var/log/tracekit --f
 [docs/integration-guide-v2.md](docs/integration-guide-v2.md)；5 个项目的
 10 分钟可复制接入片段见 [docs/adoption/](docs/adoption/README.md)；
 T-12 下游接入演示的交付与验证见 [docs/t12-adoption.md](docs/t12-adoption.md)；
+P18 接入方常见坑与 SDK 错误文案改进见
+[docs/p18-adoption-iter.md](docs/p18-adoption-iter.md)；
 P7 SDK 生态迭代见 [docs/p7-ecosystem.md](docs/p7-ecosystem.md)，T-07 审计整改
 回访见 [docs/integration-audit-followup.md](docs/integration-audit-followup.md)，
 五项目最新覆盖巡检见 [docs/integration-audit.md](docs/integration-audit.md)；

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"medivhc/tracekit"
+	"medivhc/tracekit/internal/tkwire"
 )
 
 type statsResult struct {
@@ -45,6 +46,9 @@ func runStats(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if err := validateQuerySources(f); err != nil {
+		return err
+	}
 	switch *by {
 	case "", "level", "event", "span", "trace", "none":
 	default:
@@ -55,9 +59,8 @@ func runStats(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if len(files) == 0 {
-		return fmt.Errorf("no *.ndjson segments selected")
-	}
+	// An existing but empty directory is a valid "no data yet" result, just
+	// like `query`; a missing --dir/--file is rejected above.
 
 	res := statsResult{
 		Segments:     len(files),
@@ -89,9 +92,9 @@ func runStats(args []string, stdout, stderr io.Writer) error {
 		}
 		switch *by {
 		case "span":
-			groups[formatStatsID(ev.SpanID)]++
+			groups[tkwire.FormatID(ev.SpanID)]++
 		case "trace":
-			groups[formatStatsID(ev.TraceID)]++
+			groups[tkwire.FormatID(ev.TraceID)]++
 		}
 		return nil
 	})
@@ -219,11 +222,4 @@ func statFile(name string) (int64, error) {
 		return 0, err
 	}
 	return info.Size(), nil
-}
-
-func formatStatsID(id uint64) string {
-	if id == 0 {
-		return "0"
-	}
-	return fmt.Sprintf("0x%x", id)
 }

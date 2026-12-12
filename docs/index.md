@@ -17,6 +17,8 @@
 ## 快速开始
 
 - [仓库 README](../README.md)：安装 CLI/Go/Python、三步上手与 FAQ。
+- [平台支持（Linux/Windows/Android）](PLATFORMS.md)：安装、路径/信号/权限差异、
+  Termux 与 emulator 验证、三平台 ring 基准。
 - [三步上手与演示数据](t08-onboarding.md)：不写业务代码也能生成一份可查询的数据。
 - [示例 demo](../example/demo/README.md)：确定性事件生成器与查询演练。
 - [双语言示例 ecosystem](../example/ecosystem/README.md)：Go gateway + Python worker
@@ -36,6 +38,7 @@
 - [fwdstack（Go）](adoption/fwdstack.md)
 - [certwarden（Go）](adoption/certwarden.md)
 - [T-12 接入演示交付说明](t12-adoption.md)
+- [P18 接入方坑清单与 SDK 错误改进](p18-adoption-iter.md)：五项目走查、28 条 checklist、错误文案改动。
 - [可运行示例](../example/adoption/README.md)
 
 ## SDK
@@ -57,8 +60,11 @@
 
 ### 设计与稳定性
 
+- [跨端契约矩阵](contract-matrix.md)：Go 核心/Go SDK/CLI/Python 共用
+  `testdata/contract-matrix.json` 的字段算子、级别、时间窗与错误语义。
 - [T-03 SDK 设计](t03-sdk.md)：值类型、span、上下文与 wire schema。
 - [T-04 SDK 健壮性](t04-sdk-robust.md)：ring 满、并发 writer、Close 竞态。
+- [存储后端 Backend/Sink](backends.md)：可插拔落盘目标、默认 NDJSON 实现与自定义示例。
 - [P7 SDK 生态迭代](p7-ecosystem.md)：版本号统一、双语言示例与审计回访。
 
 ## 查询语法
@@ -92,7 +98,9 @@
 
 ## 历史工作包
 
+- [T-02 产品化冲刺](t02-productize.md)：v0.2 缺口审计、跨端契约矩阵与接入反馈。
 - [WT-A 接入覆盖巡检](integration-audit.md)：五项目关键事件 ≥3 类、生产接线与全量测试复核。
+- [P18 接入方坑清单](p18-adoption-iter.md)：从五项目用法反推的常见坑与 SDK 错误文案改进。
 - [T-07 集成审计](integration-audit-t07.md)：原始五项目审计的过程与结论。
 - [集成审计整改回访](integration-audit-followup.md)：T-07 整改项在 v0.2.0 后的复核。
 - [T-14 v0.2 发布准备](t14-release-v02.md)：版本/发布元数据对齐、CLI 查询基线

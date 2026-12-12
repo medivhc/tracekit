@@ -11,6 +11,14 @@ version and remains `1`.
 
 ### Added
 
+- Windows/Android 跨平台交付（W-40）：落盘路径改用 `filepath.Join`，信号注册
+  抽到 `internal/platform`（Unix/Android 支持 `SIGTERM`，Windows 使用
+  `os.Interrupt`）；CI 增加 Linux/Windows 原生矩阵、Android arm64 交叉编译与
+  emulator 核心用例；新增 `docs/PLATFORMS.md`、Windows 冒烟脚本和 Termux
+  冒烟脚本。
+- ring 热路径平台门槛 `TestEmitHotPathBudget`：Linux/Windows CI 断言
+  `Emit/EmitSpan < 200ns` 且 0 alloc；`bench/cli` 支持 Windows（峰值 RSS 显示
+  `n/a`），Windows 冒烟覆盖 CLI + SDK + fleet 示例。
 - 错误语义可运行示例 `example/sdk-errors`：依次触发 `ErrInvalidConfig`、
   关闭后 `ErrClosed`、缺失查询源的 `tracekitx: query:` + `fs.ErrNotExist`，
   并在测试中断言，`docs/sdk-integration.md` §5.1 引用。
@@ -47,9 +55,27 @@ version and remains `1`.
   确定性分段断言 `--limit` 提前退出、每事件墙钟上界与分配上界，只做相对/
   数量级判断，避免易抖动的绝对耗时断言；`docs/benchmarks.md` 固化基线并
   说明门槛与复现方式（T-14）。
+- quickstart 三端统一校验：新增 `testdata/quickstart-events.json` 作为 Go SDK、
+  Python SDK、CLI 共用的 9 个业务事件契约，Go/Python 示例测试与
+  `scripts/verify-quickstart.sh` 都从该文件断言事件名、级别、字段和数值类型；
+  脚本一条命令跑完 build → Go/Python 示例 → CLI 查询（T-15 docsite）。
+- 存储后端抽象：新增公开的 `Backend`/`Sink`/`BackendConfig`/`SinkStatser`，
+  默认 NDJSON 分段实现改为 `NDJSONBackend`；`Config.Backend` 可替换落盘目标，
+  `Stats.Persist`/`Segments` 对自定义后端同样生效。契约与自定义示例见
+  `docs/backends.md`，回归见 `backend_test.go`（T-10 backend）。
+- 跨端契约矩阵：新增 `testdata/contract-matrix.json` 与
+  `docs/contract-matrix.md`，由 Go 核心、Go SDK、CLI、Python SDK 四端共享同一
+  份 fixture，覆盖字段算子、级别别名、事件 glob、时间窗、编码、流式边界与
+  错误语义（T-02）。
+- Python SDK：新增 `ErrInvalidConfig` 哨兵（`ValueError` 子类），把配置校验和
+  `Config.from_env` 的启动错误统一为与 Go `tracekitx.ErrInvalidConfig` 对齐的
+  类型；`parse_duration` 支持 `1h30m`、`1m30s` 等复合 Go-style 时长（T-02）。
 
 ### Changed
 
+- 落盘从 `Tracer` 内联的文件/缓冲区字段迁移到 `Sink` 接口；默认
+  `NDJSONBackend` 的文件名、轮转阈值与错误统计语义保持不变，`Config` 仅新增
+  可选 `Backend` 字段（零值行为与 v0.2.0 一致）。
 - CI 新增 Python SDK/CLI 契约 job；Release workflow 增加 race、发布元数据与
   Python 契约校验，发布前重跑 `TestReleaseMetadata`。
 - `docs/integration-guide-v2.md` 按五个项目 `wt-tracekit` 分支的实际接入结果
@@ -58,9 +84,21 @@ version and remains `1`.
   kv 字段”的既有契约兼容。
 - `docs/index.md` 补齐 T-12、P7、审计回访与双语言示例入口，修复主分支上
   `docs/t12-adoption.md` 不可达导致的文档索引测试失败。
+- README 新增架构图与分层表（采集/缓冲/落盘/查询），并链接
+  `testdata/quickstart-events.json` 与 `scripts/verify-quickstart.sh`；
+  `docs/sdk-quickstart.md` §8/§9、`sdk/README.md`、`sdk/python/README.md`
+  同步三端统一示例说明，CI 增加 quickstart 校验步骤（T-15 docsite）。
+- CLI 错误处理更可诊断：`stats` 对缺失的 `--dir`/`--file` 报错而不是“无分段”，
+  `tail --follow=false` 在快照模式校验源路径，`bridge query/stats/info` 拒绝
+  不存在的数据库（只允许 `bridge sync` 创建），避免拼写错误被静默当成空结果。
+- 文档同步：`docs/sdk-quickstart.md`、`sdk/python/README.md` 更新
+  `ErrInvalidConfig` 与跨端契约入口。
 
 ### Fixed
 
+- Python `emit(**kv)` 把已类型化的 `Dur`/`Int` 等 `Field` 再次包装成字符串，
+  导致 `--agg` 的 `samples=0`；现在同名/改名 kwarg 都保留类型化值，并有
+  `test_emit_kwargs.py` 回归。
 - CLI `--since 0` / `--until 0` 按 Unix epoch 解析（之前 `time.ParseDuration("0")`
   会把 `--since 0` 当成“现在”），`--kv k==v` 成为 `=` 的正式别名，显式写
   `--agg-field dur` 而不给 `--agg` 会报错而不是被默认值掩盖。

@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"sort"
+	"strings"
 	"syscall"
 	"time"
 
@@ -194,6 +195,24 @@ func syncOnce(store *bridge.Store, o syncOptions) ([]bridge.SyncResult, error) {
 	return results, nil
 }
 
+// requireBridgeDB rejects read subcommands pointed at a non-existent database.
+// bridge.Open creates an empty database on demand, which makes a typo'd path
+// look like "no rows" instead of a setup error. Only `bridge sync` should
+// create the file.
+func requireBridgeDB(subcommand, path string) error {
+	path = strings.TrimSpace(path)
+	if path == ":memory:" || strings.HasPrefix(path, "file:") {
+		return nil
+	}
+	if _, err := os.Stat(path); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("bridge %s: database %q does not exist; run 'tracekit bridge sync' first", subcommand, path)
+		}
+		return fmt.Errorf("bridge %s: %w", subcommand, err)
+	}
+	return nil
+}
+
 func runBridgeQuery(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("bridge query", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -207,6 +226,9 @@ func runBridgeQuery(args []string, stdout, stderr io.Writer) error {
 	}
 	if *db == "" {
 		return errors.New("bridge query: --db is required")
+	}
+	if err := requireBridgeDB("query", *db); err != nil {
+		return err
 	}
 	f, err := o.filter()
 	if err != nil {
@@ -254,6 +276,9 @@ func runBridgeStats(args []string, stdout, stderr io.Writer) error {
 	if *db == "" {
 		return errors.New("bridge stats: --db is required")
 	}
+	if err := requireBridgeDB("stats", *db); err != nil {
+		return err
+	}
 	if *top < 0 {
 		return errors.New("bridge stats: --top must be >= 0")
 	}
@@ -298,21 +323,12 @@ func runBridgeStats(args []string, stdout, stderr io.Writer) error {
 }
 
 func printCounts(w io.Writer, label string, counts map[string]int64, top int) {
-	keys := make([]string, 0, len(counts))
-	for k := range counts {
-		keys = append(keys, k)
+	pairs := sortCounts(counts, keyOrder)
+	if top > 0 && len(pairs) > top {
+		pairs = pairs[:top]
 	}
-	sort.Slice(keys, func(i, j int) bool {
-		if counts[keys[i]] != counts[keys[j]] {
-			return counts[keys[i]] > counts[keys[j]]
-		}
-		return keys[i] < keys[j]
-	})
-	if top > 0 && len(keys) > top {
-		keys = keys[:top]
-	}
-	for _, k := range keys {
-		fmt.Fprintf(w, "%s\t%s=%d\n", label, k, counts[k])
+	for _, p := range pairs {
+		fmt.Fprintf(w, "%s\t%s=%d\n", label, p.Key, p.Count)
 	}
 }
 
@@ -326,6 +342,9 @@ func runBridgeInfo(args []string, stdout, stderr io.Writer) error {
 	}
 	if *db == "" {
 		return errors.New("bridge info: --db is required")
+	}
+	if err := requireBridgeDB("info", *db); err != nil {
+		return err
 	}
 	store, err := bridge.Open(*db)
 	if err != nil {

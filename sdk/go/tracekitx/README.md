@@ -122,6 +122,11 @@ MYAPP_TRACE_SERVICE=myapp
 
 也可以直接 `tracekitx.Init(tracekitx.Config{Dir: "./out", Service: "myapp"})`。
 
+默认落盘是 NDJSON 分段。需要替换存储目标时设置
+`tracekitx.Config{Backend: ...}`；`Backend`/`Sink`/`BackendConfig` 等类型已从
+`tracekit` 别名导出，契约与自定义示例见
+[`docs/backends.md`](../../../docs/backends.md)。
+
 ## HTTP 中间件
 
 ```go

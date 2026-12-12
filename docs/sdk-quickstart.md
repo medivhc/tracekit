@@ -124,8 +124,8 @@ finally:
 - `DIR` 为空或 `-`：仅内存 ring，不创建文件；`TRACE=off`：完全禁用，不创建
   文件也不产生事件。
 - 非法级别、容量、分段、刷新间隔是**启动错误**：Go 返回
-  `errors.Is(err, ErrInvalidConfig)`，Python 抛 `ValueError`，错误文本带变量名
-  和实际值。
+  `errors.Is(err, ErrInvalidConfig)`，Python 抛 `ErrInvalidConfig`（`ValueError`
+  子类，兼容旧代码），错误文本带变量名和实际值。
 - 关闭后 `Stats/Snapshot/Query/LastError` 仍可读；`Flush` 返回
   `ErrClosed`（Python `ErrClosed`）。
 
@@ -284,7 +284,7 @@ tracekit query --dir ./out --event 'http.request.end' --agg p95 --agg-field dur
 
 | 症状 | 根因 | 正确处理 |
 | --- | --- | --- |
-| 没有任何文件 | `dir` 为空/`-`、`*_TRACE=off`，或初始化失败被忽略 | 检查 `rt.Dir()`/`tracer.dir` 与 `Enabled()`；配置错误必须处理 `ErrInvalidConfig`/`ValueError` |
+| 没有任何文件 | `dir` 为空/`-`、`*_TRACE=off`，或初始化失败被忽略 | 检查 `rt.Dir()`/`tracer.dir` 与 `Enabled()`；配置错误必须处理 `ErrInvalidConfig`（Go/Python 同名） |
 | 文件写到了意外位置 | 把单个 `*.ndjson` 当目录，或 `PATH` 取了父目录 | 传分段目录；单文件路径用 `*_TRACE_PATH` 并确认父目录 |
 | 一次请求碎成多条 trace | 每层都 `context.Background()` / 新建 span | 入口 `Start` 一次，把 `ctx`/`span` 传到所有子调用 |
 | 子事件丢了 trace 关联 | 传入 `Span{}`/`None` 或零值 | 用 `EmitContext`/`emit_span`；后台用 `Child(rt.Root(), ...)` |
@@ -296,6 +296,7 @@ tracekit query --dir ./out --event 'http.request.end' --agg p95 --agg-field dur
 | Python 写入成为瓶颈 | 每次 emit 都做 JSON 编码 | 热路径改用 Go SDK；Python 只用于控制面/批处理 |
 | 配置启动即失败 | 非法级别/容量/刷新间隔 | 按错误文本里的变量名修正；Go 用 `errors.Is(err, ErrInvalidConfig)` |
 | `Flush` 返回 `ErrClosed` | 在 `Close` 之后调用 | 把 `Flush` 放在 `Close` 前；关闭后读取用 `Query`/`Reader` |
+| 查询报 `is a file` 或结果为空 | 把单个 `*.ndjson` 当成 `--dir` / `QueryFilter.Dir` | CLI 用 `--file`；Go 用 `QueryFilter.Files`；Python 用 `Reader(files=[...])` |
 | 查询结果为空 | `--dir` 指错、事件名 glob 不匹配、时间窗排除 | 先 `stats --dir` 确认目录；用 `--event '*'` 和 `--last 1h` 缩小问题 |
 | 记录敏感信息 | 把 goal 正文、CSR、私钥、token 写进 kv | 只记录稳定标识、长度、状态；正文放日志而非 trace |
 | HTTP panic 被吞 | 中间件 recover 后没有重新抛出 | 记录 `http.request.panic` 后继续 `panic`，保持原行为 |
@@ -537,7 +538,22 @@ go run ./cmd/tracekit query --dir ./out --event 'queue.*' --format text
 `ext.call.error`、`cert.renew`、`udp.deliver`、`tool.call` 事件，可用同一个
 CLI 查询。
 
+这 9 个业务事件的名称、级别、字段和数值类型固定在
+[`testdata/quickstart-events.json`](../testdata/quickstart-events.json)，由 Go
+测试、Python 测试和 `./scripts/verify-quickstart.sh` 三端共用。CLI 作为第三个
+消费端读取两个示例的落盘结果，并逐条比对事件集合，避免文档、Go SDK、Python
+SDK 各自漂移。
+
 ## 9. 验证清单
+
+一条命令校验 README 3 步快速上手与 SDK quickstart（Go/Python 示例、CLI
+查询、共享事件清单）：
+
+```bash
+./scripts/verify-quickstart.sh
+```
+
+也可以分开跑：
 
 ```bash
 # 文档与示例逐字一致，并实际执行两个示例
@@ -554,6 +570,8 @@ go test . -run 'TestDocs' -v
 通过标准：
 
 - `go test ./example/sdk-quickstart` 中文档片段与源码逐字一致；
+- `./scripts/verify-quickstart.sh` 用 `testdata/quickstart-events.json` 校验
+  Go、Python、CLI 三端的事件集合、级别、字段与数值类型一致；
 - Go/Python 示例都能被 CLI 查询到同一组事件；
 - `dur` 在两条链路上都是 JSON 数字（纳秒），`--agg p95` 有样本；
 - 关闭后 emit 只增加 `rejected`，不 panic、不写事件。

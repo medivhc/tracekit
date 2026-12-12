@@ -13,6 +13,7 @@ import glob
 import json
 import os
 import random
+import re
 import threading
 import time
 from collections import deque
@@ -45,6 +46,15 @@ VERSION = "0.2.0"
 
 class ErrClosed(RuntimeError):
     """Raised by flush() after close(), mirroring tracekit.ErrClosed."""
+
+
+class ErrInvalidConfig(ValueError):
+    """Raised for invalid tracer configuration.
+
+    Mirrors ``tracekitx.ErrInvalidConfig`` so Go and Python callers can handle
+    startup failures the same way. It subclasses ``ValueError`` to stay
+    backward compatible with earlier Python SDK releases.
+    """
 
 
 @dataclass
@@ -99,7 +109,10 @@ class Config:
         if get("_TRACE_LEVEL"):
             level = try_parse_level(get("_TRACE_LEVEL"))
             if level is None:
-                raise ValueError("invalid %s_TRACE_LEVEL %r" % (env_prefix, get("_TRACE_LEVEL")))
+                raise ErrInvalidConfig(
+                    "invalid %s_TRACE_LEVEL %r"
+                    % (env_prefix, get("_TRACE_LEVEL"))
+                )
             cfg.min_level = level
         if get("_TRACE_CAPACITY"):
             cfg.capacity = _parse_nonnegative_int(
@@ -108,10 +121,17 @@ class Config:
             cfg.segment_bytes = _parse_nonnegative_int(
                 get("_TRACE_SEGMENT_BYTES"), env_prefix + "_TRACE_SEGMENT_BYTES")
         if get("_TRACE_FLUSH"):
-            cfg.flush_interval = parse_duration(get("_TRACE_FLUSH"))
+            raw = get("_TRACE_FLUSH")
+            try:
+                cfg.flush_interval = parse_duration(raw)
+            except (TypeError, ValueError) as exc:
+                raise ErrInvalidConfig(
+                    "invalid %s_TRACE_FLUSH %r (want seconds or a duration such as 100ms)"
+                    % (env_prefix, raw)) from exc
             if cfg.flush_interval <= 0:
-                raise ValueError("invalid %s_TRACE_FLUSH %r" %
-                                 (env_prefix, get("_TRACE_FLUSH")))
+                raise ErrInvalidConfig(
+                    "invalid %s_TRACE_FLUSH %r (want a positive duration)"
+                    % (env_prefix, raw))
         for key, value in overrides.items():
             if value is not None:
                 setattr(cfg, key, value)
@@ -122,22 +142,57 @@ def _parse_nonnegative_int(raw: str, name: str) -> int:
     try:
         value = int(raw)
     except ValueError:
-        raise ValueError("invalid %s %r" % (name, raw))
+        raise ErrInvalidConfig("invalid %s %r" % (name, raw))
     if value < 0:
-        raise ValueError("invalid %s %r (must be >= 0)" % (name, raw))
+        raise ErrInvalidConfig("invalid %s %r (must be >= 0)" % (name, raw))
     return value
 
 
+_DURATION_UNITS = {
+    "ns": 1e-9,
+    "us": 1e-6,
+    "µs": 1e-6,
+    "ms": 1e-3,
+    "s": 1.0,
+    "m": 60.0,
+    "h": 3600.0,
+}
+# Longest unit first so "ms" wins over "m" at the same position.
+_DURATION_RE = re.compile(r"(\d+(?:\.\d+)?)(ns|us|µs|ms|s|m|h)")
+
+
 def parse_duration(value: "str | float | int") -> float:
-    """Parse seconds or a simple Go-style duration (``100ms``, ``1.5s``)."""
+    """Parse seconds or a Go-style duration (``100ms``, ``1.5s``, ``1h30m``).
+
+    Bare numbers are seconds (the Python SDK's historical spelling); a string
+    with unit suffixes accepts compound forms such as ``1h30m`` and ``1m30s``
+    to match ``time.ParseDuration`` used by the Go tracer and CLI.
+    """
     if isinstance(value, (int, float)):
         return float(value)
     text = str(value).strip().lower()
-    for suffix, scale in (("ns", 1e-9), ("us", 1e-6), ("µs", 1e-6),
-                          ("ms", 1e-3), ("s", 1.0), ("m", 60.0), ("h", 3600.0)):
-        if text.endswith(suffix):
-            return float(text[: -len(suffix)]) * scale
-    return float(text)
+    if not text:
+        raise ValueError("empty duration")
+    try:
+        return float(text)
+    except ValueError:
+        pass
+    sign = 1.0
+    if text[0] in "+-":
+        if text[0] == "-":
+            sign = -1.0
+        text = text[1:]
+    if not text:
+        raise ValueError("invalid duration %r" % (value,))
+    total = 0.0
+    index = 0
+    while index < len(text):
+        match = _DURATION_RE.match(text, index)
+        if match is None:
+            raise ValueError("invalid duration %r" % (value,))
+        total += float(match.group(1)) * _DURATION_UNITS[match.group(2)]
+        index = match.end()
+    return sign * total
 
 
 def _resolve_dir(path: str) -> str:
@@ -366,11 +421,17 @@ class Tracer:
 
     def _validate_config(self) -> None:
         if self.config.capacity < 0:
-            raise ValueError("capacity must be >= 0, got %d" % self.config.capacity)
+            raise ErrInvalidConfig(
+                "tracekit_embed: invalid config: Config.capacity must be >= 0, got %d"
+                % self.config.capacity)
         if self.config.segment_bytes < 0:
-            raise ValueError("segment_bytes must be >= 0, got %d" % self.config.segment_bytes)
+            raise ErrInvalidConfig(
+                "tracekit_embed: invalid config: Config.segment_bytes must be >= 0, got %d"
+                % self.config.segment_bytes)
         if self.config.flush_interval < 0:
-            raise ValueError("flush_interval must be >= 0, got %s" % self.config.flush_interval)
+            raise ErrInvalidConfig(
+                "tracekit_embed: invalid config: Config.flush_interval must be >= 0, got %s"
+                % self.config.flush_interval)
 
     # -- identity ---------------------------------------------------------
 
@@ -488,7 +549,13 @@ class Tracer:
     def _merge_fields(fields: Iterable[Any], kv: Dict[str, Any]) -> List[Any]:
         prepared: List[Any] = list(fields)
         for key, value in kv.items():
-            if isinstance(value, bool):
+            if isinstance(value, Field):
+                # Already typed (for example Dur(...) -> integer nanoseconds).
+                # Reusing it avoids the ``Field(...)`` stringification bug that
+                # made --agg report samples=0. If the caller used a different
+                # keyword name, keep the kwarg key but the typed value.
+                prepared.append(value if value.key == key else Field(key, value.value))
+            elif isinstance(value, bool):
                 prepared.append(Bool(key, value))
             elif isinstance(value, int):
                 prepared.append(Int(key, value))

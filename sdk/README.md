@@ -32,6 +32,10 @@ Python 读写分层与跨语言契约见 [`docs/t12-sdk.md`](../docs/t12-sdk.md)
 | Go | [`sdk/go/tracekitx`](go/tracekitx) | Go 服务/数据面 | 是 | `tracekit.Query` / CLI | 是（0 alloc，约 110–123ns/事件） |
 | Python | [`sdk/python`](python) | 控制面、脚本、批处理 | 是 | `Reader` / `query` / `aggregate` / CLI | 否（约 8µs/事件；v0.2 生命周期对齐） |
 
+默认写入 NDJSON 分段；Go 端可通过 `tracekit.Config.Backend` /
+`tracekitx.Config.Backend` 替换存储目标，接口契约见
+[`docs/backends.md`](../docs/backends.md)。Python 端继续读取同一 NDJSON 线格式。
+
 Python 读侧直接解析同一批 NDJSON，不依赖 Go 二进制或子进程：
 
 ```python
@@ -88,6 +92,13 @@ HTTP 中间件），是复制到新项目的模板。
 | [`example/sdk-http`](../example/sdk-http) | HTTP 中间件 + context span + 错误路径 |
 | [`example/sdk-workers`](../example/sdk-workers) | 并发写入 + ring 满 + 关闭后拒绝 |
 | [`example/sdk-errors`](../example/sdk-errors) | 配置/关闭/查询错误语义可运行示例 |
+
+Go、Python 与 CLI 的快速开始示例共用
+[`testdata/quickstart-events.json`](../testdata/quickstart-events.json)：
+[`example/sdk-quickstart`](../example/sdk-quickstart) 与
+[`sdk/python/examples/quickstart.py`](../sdk/python/examples/quickstart.py) 写出
+同一组事件，`./scripts/verify-quickstart.sh` 用 CLI 读回并断言三端的事件集合、
+级别、字段与数值类型一致。
 
 ## 基准
 

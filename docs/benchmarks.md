@@ -24,7 +24,8 @@
 
 所有命令均在仓库根目录执行。`-count=5`/`-count=10` 取多次结果，表中给范围；
 `-benchtime=1s`（查询与 ring）或默认值（如未注明）。QPS 是整次 `Query` 调用
-的吞吐，不是网络服务吞吐；查询期间页缓存已预热。
+的吞吐，不是网络服务吞吐；查询期间页缓存已预热。Windows/Android 的 ring
+门槛、Termux/emulator 命令和平台差异见 [`PLATFORMS.md`](PLATFORMS.md)。
 
 ## 1. ring 写入（Go，零分配）
 

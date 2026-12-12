@@ -3,6 +3,7 @@ package tracekitx
 import (
 	"errors"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -68,6 +69,29 @@ func TestQueryErrorIsWrapped(t *testing.T) {
 	}
 	if !strings.HasPrefix(err.Error(), "tracekitx: query:") {
 		t.Fatalf("Query error = %q, want tracekitx: query prefix", err)
+	}
+}
+
+func TestQueryDirIsFile(t *testing.T) {
+	rt, err := Init(Config{Service: "query-dir-file", Capacity: 8})
+	if err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	defer rt.Close()
+
+	file := filepath.Join(t.TempDir(), "tracekit-1.ndjson")
+	if err := os.WriteFile(file, []byte("{}\n"), 0o644); err != nil {
+		t.Fatalf("write segment: %v", err)
+	}
+	_, err = rt.Query(QueryFilter{Dir: file})
+	if err == nil {
+		t.Fatal("Query with Dir pointing at a file returned nil error")
+	}
+	if !strings.HasPrefix(err.Error(), "tracekitx: query:") {
+		t.Fatalf("Query error = %q, want tracekitx: query prefix", err)
+	}
+	if !strings.Contains(err.Error(), "is a file") || !strings.Contains(err.Error(), "Files") {
+		t.Fatalf("Query error = %q, want file-vs-directory hint", err)
 	}
 }
 

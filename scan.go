@@ -2,20 +2,14 @@ package tracekit
 
 import (
 	"bufio"
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+
+	"medivhc/tracekit/internal/tkwire"
 )
-
-// maxLineBytes bounds one NDJSON line. Events are capped at a few hundred
-// bytes by the encoder; anything larger is treated as a corrupt/foreign line
-// instead of being allowed to exhaust memory.
-const maxLineBytes = 8 << 20
-
-var errLineTooLong = errors.New("line too long")
 
 // Files returns the NDJSON segment files selected by f, de-duplicated and
 // sorted by name. Explicit files may point at a directory, in which case every
@@ -74,14 +68,14 @@ func scanFile(name string, f *QueryFilter, fn func(Event) error, matched *int) e
 	r := bufio.NewReaderSize(fh, 64<<10)
 	line := 0
 	for {
-		raw, complete, _, err := readLine(r, maxLineBytes)
+		raw, complete, _, err := tkwire.ReadLine(r, tkwire.MaxLineBytes)
 		if err != nil {
 			if errors.Is(err, io.EOF) {
 				return nil
 			}
-			if errors.Is(err, errLineTooLong) {
+			if errors.Is(err, tkwire.ErrLineTooLong) {
 				if !f.SkipBad {
-					return fmt.Errorf("%s:%d: %w (%d bytes)", name, line+1, err, maxLineBytes)
+					return fmt.Errorf("%s:%d: %w (%d bytes)", name, line+1, err, tkwire.MaxLineBytes)
 				}
 				// Drain the remainder of the oversized line and carry on.
 				for {
@@ -108,7 +102,7 @@ func scanFile(name string, f *QueryFilter, fn func(Event) error, matched *int) e
 			return nil
 		}
 		line++
-		raw = trimLine(raw)
+		raw = tkwire.TrimLine(raw)
 		if len(raw) == 0 {
 			continue
 		}
@@ -130,39 +124,4 @@ func scanFile(name string, f *QueryFilter, fn func(Event) error, matched *int) e
 			return nil
 		}
 	}
-}
-
-// readLine reads one newline-terminated line with a hard size cap. complete is
-// false when EOF arrived before the newline (a partial line still being
-// written). consumed is the number of bytes taken from the reader, including
-// bytes of an oversized line that are not returned. The returned slice does
-// not alias the reader buffer.
-func readLine(r *bufio.Reader, max int) (line []byte, complete bool, consumed int, err error) {
-	for {
-		frag, err := r.ReadSlice('\n')
-		consumed += len(frag)
-		if len(line)+len(frag) > max {
-			return nil, false, consumed, errLineTooLong
-		}
-		line = append(line, frag...)
-		switch err {
-		case nil:
-			return line, true, consumed, nil
-		case bufio.ErrBufferFull:
-			continue
-		case io.EOF:
-			if len(line) == 0 {
-				return nil, false, consumed, io.EOF
-			}
-			return line, false, consumed, nil
-		default:
-			return nil, false, consumed, err
-		}
-	}
-}
-
-func trimLine(line []byte) []byte {
-	line = bytes.TrimSuffix(line, []byte("\n"))
-	line = bytes.TrimSuffix(line, []byte("\r"))
-	return line
 }

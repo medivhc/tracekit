@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"medivhc/tracekit"
+	"medivhc/tracekit/internal/tkwire"
 )
 
 const (
@@ -217,19 +218,12 @@ func wireOf(s Sample) wireEvent {
 		TS:      time.Unix(0, s.TimeNS).UTC().Format(time.RFC3339Nano),
 		TSNS:    s.TimeNS,
 		Level:   s.Level.String(),
-		Trace:   wireID(s.TraceID),
-		Span:    wireID(s.SpanID),
-		Parent:  wireID(s.ParentID),
+		Trace:   tkwire.FormatID(s.TraceID),
+		Span:    tkwire.FormatID(s.SpanID),
+		Parent:  tkwire.FormatID(s.ParentID),
 		Event:   s.Event,
 		KV:      s.KV(),
 	}
-}
-
-func wireID(id uint64) string {
-	if id == 0 {
-		return "0"
-	}
-	return fmt.Sprintf("0x%x", id)
 }
 
 // WriteNDJSON materializes the fixed workload as tracekit segment files and

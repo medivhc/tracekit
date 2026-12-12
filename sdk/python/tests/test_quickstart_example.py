@@ -7,17 +7,25 @@ Reader assertions prove the documented events and typed durations reach disk.
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
 
-from tracekit_embed import Level, Reader
+from tracekit_embed import Reader
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__)))))
 SCRIPT = os.path.join(ROOT, "sdk", "python", "examples", "quickstart.py")
+SPEC = os.path.join(ROOT, "testdata", "quickstart-events.json")
+
+
+def load_spec():
+    """Load the quickstart contract shared with the Go test and CLI script."""
+    with open(SPEC, encoding="utf-8") as fh:
+        return json.load(fh)
 
 
 class QuickstartExampleTest(unittest.TestCase):
@@ -36,21 +44,41 @@ class QuickstartExampleTest(unittest.TestCase):
             self.assertIn("events=", proc.stdout)
 
             reader = Reader(directory)
-            names = [event.name for event in reader.query()]
-            for want in (
-                "queue.enqueue", "queue.dequeue", "queue.drop",
-                "pipeline.stage.end", "http.request.end", "ext.call.error",
-                "cert.renew", "udp.deliver", "tool.call",
-            ):
-                self.assertIn(want, names)
+            by_name = {}
+            for event in reader.query():
+                by_name.setdefault(event.name, []).append(event)
 
-            drop = reader.query(event="queue.drop")[0]
-            self.assertEqual(drop.level, Level.WARN)
+            spec = load_spec()
+            for want in spec["events"]:
+                events = by_name.get(want["name"])
+                self.assertTrue(events, "event %r missing" % want["name"])
+                event = events[0]
+                self.assertEqual(
+                    event.level.name.lower(), want["level"],
+                    "%s level = %s, want %s"
+                    % (want["name"], event.level.name.lower(), want["level"]))
+                for field in want["fields"]:
+                    self.assertIn(
+                        field, event.kv,
+                        "%s missing field %r: %r"
+                        % (want["name"], field, event.kv))
+                for field in want["numeric"]:
+                    value = event.kv.get(field)
+                    self.assertIsInstance(
+                        value, int,
+                        "%s %s = %r (%s), want integer nanoseconds"
+                        % (want["name"], field, value, type(value).__name__))
+                    self.assertGreaterEqual(value, 0)
+
             failure = reader.query(event="ext.call.error")[0]
             self.assertIn("error", failure.kv)
-            dur = reader.query(event="pipeline.stage.end")[0].kv["dur"]
-            self.assertIsInstance(dur, int)
-            self.assertGreaterEqual(dur, 0)
+            self.assertTrue(str(failure.kv["error"]))
+
+            service = spec.get("service")
+            if service:
+                starts = by_name.get("trace.start")
+                self.assertTrue(starts, "trace.start missing")
+                self.assertEqual(starts[0].kv.get("service"), service)
 
 
 if __name__ == "__main__":
