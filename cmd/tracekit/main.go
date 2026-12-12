@@ -96,8 +96,10 @@ Query flags:
                      text (aligned, human-readable), table (fixed-width
                      columns with a header), or logfmt (one line of key=value
                      pairs, grep/awk-friendly)
-  --agg MODE         aggregate a numeric kv field: sum|avg|p95
-  --agg-field KEY    numeric field for --agg (default dur)
+  --agg MODE         aggregate: count|sum|avg|p95 (default field dur)
+  --agg-field KEY    numeric field for sum|avg|p95 (default dur)
+  --group-by DIM     group aggregates by level|event|trace|span|parent|kv:KEY
+  --top N            keep the top N groups by value (0 = all)
   --examples         print runnable query examples and exit
   Positional files are treated like --file; "-" reads stdin.
   Default output is NDJSON, so query is a filter in a pipeline.

@@ -619,6 +619,49 @@ go run ./bench/cli -dir /tmp/tracekit-bench -count 5 -keep
   因此比 `count`/`sum`/`avg` 多一次 append；这与 §1 的 p95 语义一致，未改变
   nearest-rank 结果。
 
+### 11.1 P26 复测（文档站迭代）
+
+> 测量：2026-12-13（P26 轮次）；P26 只新增文档、教程测试、`.gitignore` 与
+> `tracekit --help` 摘要，未改查询/聚合/导出路径。为确认 §11 基线没有漂移，
+> 在 `p26-docsite-agg` 上用同一命令独立跑两轮；每轮仍是 1 次预热 + 5 次测量
+> 取中位，下表为两轮的 min–max。共享机器负载会让导出场景的单轮差异达到
+> 数十毫秒，因此以范围而不是单点记录。
+
+```bash
+go run ./bench/cli -dir /tmp/tracekit-bench-p26 -count 5 -keep
+```
+
+| 数据集 | 场景 | 事件数 | 中位耗时 | 峰值 RSS | 输入吞吐 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 10 MB | all（逐条 JSONL 基线） | 38,778 | 281–322 ms | 12 MB | 31–36 MB/s |
+| 10 MB | `--agg count` | 38,778 | 171–177 ms | 12 MB | 56–58 MB/s |
+| 10 MB | `--agg count --group-by event --top 10` | 38,778 | 171–182 ms | 12 MB | 55–58 MB/s |
+| 10 MB | `--agg sum --agg-field bytes --group-by event` | 38,778 | 174–179 ms | 12 MB | 56–57 MB/s |
+| 10 MB | `--agg p95 --agg-field dur --group-by kv:status --top 10` | 38,778 | 200–217 ms | 12 MB | 46–50 MB/s |
+| 10 MB | `--format csv` | 38,778 | 280–412 ms | 12 MB | 24–36 MB/s |
+| 10 MB | `--format json-array` | 38,778 | 332–451 ms | 12 MB | 22–30 MB/s |
+| 100 MB | all（逐条 JSONL 基线） | 387,552 | 2,845–3,191 ms | 12 MB | 31–35 MB/s |
+| 100 MB | `--agg count` | 387,552 | 1,597–2,188 ms | 12 MB | 46–63 MB/s |
+| 100 MB | `--agg count --group-by event --top 10` | 387,552 | 1,587–1,642 ms | 12 MB | 61–63 MB/s |
+| 100 MB | `--agg sum --agg-field bytes --group-by event` | 387,552 | 1,623–1,991 ms | 12–14 MB | 50–62 MB/s |
+| 100 MB | `--agg p95 --agg-field dur --group-by kv:status --top 10` | 387,552 | 1,731–1,968 ms | 17 MB | 51–58 MB/s |
+| 100 MB | `--format csv` | 387,552 | 2,510–3,396 ms | 12–13 MB | 29–40 MB/s |
+| 100 MB | `--format json-array` | 387,552 | 3,016–3,853 ms | 12–16 MB | 26–33 MB/s |
+
+观察：
+
+- **聚合仍在同一档**：10 MB 的 `count`/`group-by`/`sum` 约 171–182 ms，100 MB
+  约 1.59–2.19 s；`p95` 按状态分组因为保留样本，10 MB 约 200–217 ms、
+  100 MB 约 1.73–1.97 s，和 §11 的 P25 首测同量级。
+- **RSS 不随输入增长**：除 `p95` 分组保留样本（17 MB）外，峰值 RSS 为
+  12–14 MB；CSV/JSON 数组导出也没有把结果集堆在内存里。
+- **导出成本仍是编码/写出**：100 MB 的 `csv`/`json-array` 为 2.51–3.85 s，
+  与逐条 JSONL 的 2.85–3.19 s 同量级；10 MB 两轮差异较大，属于共享机器
+  噪声，不是格式路径变化。
+- **无运行时改动**：P26 没有触达查询/聚合/导出实现，§5 的 T-09 门槛与 §11
+  的 P25 结论继续有效；本轮只用于确认基线未漂移。
+
 聚合/导出的端到端命令与预期输出见
-[`example/query-agg`](../example/query-agg/README.md)，语法细节见
+[`example/query-agg`](../example/query-agg/README.md)，分步教程见
+[`aggregation-export-tutorial.md`](aggregation-export-tutorial.md)，语法细节见
 [`query-cli-guide.md`](query-cli-guide.md#15-聚合)。

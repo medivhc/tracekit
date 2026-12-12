@@ -1,7 +1,9 @@
 # 聚合与导出 quickstart：`count` / `--group-by` / CSV / JSON 数组
 
 `example/query-agg` 是 [`docs/query-cli-guide.md`](../../docs/query-cli-guide.md)
-聚合章节的可运行配套示例。它先写一份确定性 NDJSON 数据，再演示如何用
+聚合章节的可运行配套示例，也是
+[`docs/aggregation-export-tutorial.md`](../../docs/aggregation-export-tutorial.md)
+的分步教程数据源。它先写一份确定性 NDJSON 数据，再演示如何用
 `tracekit query` 做计数、分组、求和/分位数，以及 CSV / JSON 数组导出，不需要
 启动服务或外部依赖。
 
@@ -9,7 +11,7 @@
 
 ```bash
 go run ./example/query-agg -dir ./traces-agg
-# dir=./traces-agg events=200 bytes=47646
+# dir=./traces-agg events=200 bytes=<约 47.6 KB；时间戳小数位数不同会略有差异>
 ```
 
 默认生成 200 条事件，按固定 5 路混合：

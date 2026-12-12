@@ -329,7 +329,7 @@ func TestGitignoreCoversOnboardingArtifacts(t *testing.T) {
 		t.Fatalf("read .gitignore: %v", err)
 	}
 	text := string(body)
-	for _, want := range []string{"/bin/", "/traces/", "/out/"} {
+	for _, want := range []string{"/bin/", "/traces/", "/traces-agg/", "/out/"} {
 		if !strings.Contains(text, want) {
 			t.Errorf(".gitignore does not ignore onboarding artifact %s", want)
 		}
