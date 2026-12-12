@@ -59,6 +59,7 @@ tracekit query [flags] [segment.ndjson ...]
 | `--kv k>=n` / `k<=n` / `k>n` / `k<n` | 数值或 Go duration 比较；非数值字段不匹配 |
 | `--kv k` / `--kv '!k'` | 字段存在/不存在 |
 | `--level warn` | 最低级别：`trace < debug < info < warn < error < fatal` |
+| `--levels warn,error` | 精确级别集合；可重复或逗号分隔，与 `--level` 同时使用时取交集 |
 | `--since` / `--until` | 时间窗，含上界；支持 RFC3339、日期、Unix、相对时间 |
 | `--last 10m` | 等价于 `--since now-10m --until now` |
 | `--skip-bad` | 跳过坏行，适合正在写入/轮转的分段 |
@@ -158,6 +159,9 @@ tracekit query --dir ./traces --event 'http.request.done' \
 ```bash
 # 最近 15 分钟的 warn/error，表格扫读
 tracekit query --dir ./traces --last 15m --level warn --format table
+
+# 只看 warn/error，不含 info/debug/fatal
+tracekit query --dir ./traces --last 15m --levels warn,error --format table
 
 # 只看 error 及以上，限制 20 条
 tracekit query --dir ./traces --last 1h --level error --limit 20 --format text
@@ -514,8 +518,9 @@ tracekit stats --dir ./traces --by level --json
 - `--dir` 只读该目录下的 `*.ndjson`，不递归子目录；项目分目录时对每个目录分别
   查询，或使用 `tail --project`。
 - 事件名/字段名区分大小写；`--event` 是精确匹配或 glob，不是正则。
-- `--level warn` 是“warn 及以上”，不是“仅 warn”；只看 warn 需要后处理，例如
-  `--level warn --format logfmt | grep 'level=warn'`。
+- `--level warn` 是“warn 及以上”，不是“仅 warn”；只看 warn/error 用
+  `--levels warn,error`，不需要再 `grep`。`--levels` 与 `--level` 同时给出时
+  取交集。
 - 没有匹配是成功退出（退出码 0），空输出不代表命令失败；路径/语法错误才报错。
 
 ## 5. 验证与延伸阅读

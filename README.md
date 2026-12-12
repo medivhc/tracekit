@@ -491,7 +491,8 @@ CLI/运行时通用问题。
 
 - `--dir` 指向错目录；单个分段用 `--file`。用 `ls ./traces/*.ndjson` 核对。
 - 时间窗：`--last 10m` 只查最近 10 分钟；演示数据默认分布在生成前的 15 分钟。
-- `--level` 是“最低级别”，`--level warn` 不会返回 info/debug。
+- `--level` 是“最低级别”，`--level warn` 不会返回 info/debug；只看 warn/error
+  用 `--levels warn,error`（可重复/逗号分隔，和 `--level` 同时给出时取交集）。
 - `--event` 是精确名或 glob：`http.request.done`、`http.*` 都能匹配，`request` 不能。
 - 服务还在运行且未 flush：等一个 `FlushInterval`（默认 100ms），或正常退出触发
   `Close()`；实时观察用 `tail -f`。

@@ -44,6 +44,9 @@ from tracekit_embed import Reader
 reader = Reader("./out")
 for ev in reader.scan(event="queue.*", kv=["len>=64"], min_level="warn"):
     print(ev.ts_ns, ev.name, ev.kv)
+# 精确级别集合（不包含 info/debug/fatal）
+for ev in reader.scan(levels="warn,error"):
+    print(ev.level.wire, ev.name)
 print(reader.aggregate(mode="p95", field="dur", event="http.*").to_dict())
 ```
 

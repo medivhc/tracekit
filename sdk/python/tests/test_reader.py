@@ -235,6 +235,24 @@ class ReaderTest(unittest.TestCase):
                 until=rfc3339_ns(2_000_000_000))],
             ["queue.enqueue", "queue.drop"])
 
+    def test_exact_levels(self):
+        self.assertEqual(
+            [e.name for e in self.reader.query(levels="warn,error")],
+            ["queue.drop", "http.request"])
+        self.assertEqual(
+            [e.name for e in self.reader.query(levels=[Level.WARN, "error"])],
+            ["queue.drop", "http.request"])
+        self.assertEqual(
+            [e.name for e in self.reader.query(levels="warn", min_level=Level.WARN)],
+            ["queue.drop"])
+        self.assertEqual(
+            [e.name for e in self.reader.query(levels="warn", min_level="error")],
+            [])
+        with self.assertRaises(QueryError):
+            QueryFilter(levels="loud")
+        with self.assertRaises(QueryError):
+            QueryFilter(levels=["warn", "loud"])
+
     def test_limit_across_files(self):
         self.assertEqual(
             [e.name for e in self.reader.query(event="queue.*", limit=2)],

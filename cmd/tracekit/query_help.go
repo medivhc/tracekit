@@ -30,6 +30,9 @@ Filters (all selected conditions must match):
   --until TIME          inclusive upper bound
   --last D              shortcut for --since now-D --until now
   --level LEVEL         minimum level: trace|debug|info|warn|error|fatal
+  --levels LIST         exact level set, comma-separated or repeatable
+                        (for example --levels warn,error); combines with
+                        --level as an intersection
   --skip-bad            skip malformed lines instead of failing
 
 Output:
@@ -54,6 +57,9 @@ Examples:
 
   # side-by-side rows for scanning a window
   tracekit query --dir ./out --last 10m --level warn --format table
+
+  # exact levels only: warnings and errors, no info or fatal
+  tracekit query --dir ./out --levels warn,error --format text
 
   # AND multiple field filters
   tracekit query --dir ./out --event 'queue.*' \
@@ -80,6 +86,9 @@ const queryExamples = `tracekit query examples
 
   # compact table: TIME LEVEL EVENT TRACE SPAN PARENT KV
   tracekit query --dir ./out --last 10m --level warn --format table
+
+  # exact levels only (no info/debug/fatal)
+  tracekit query --dir ./out --levels warn,error --format text
 
   # errors for one trace
   tracekit query --dir ./out --trace 0x9f2c01ac --level error --format text

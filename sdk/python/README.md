@@ -156,7 +156,7 @@ tracer.query(event="trace.*")       # 读取 tracer.dir，close() 后仍可读
 | --- | --- |
 | 事件 | `event="queue.*"`、`"*drop*"`；`*`/`?` 不跨 `/` |
 | 字段 | `kv="len>=64"`、`kv=["queue=inbound", "!error"]` |
-| 级别 | `min_level="warn"` / `Level.WARN` |
+| 级别 | `min_level="warn"` / `Level.WARN`；`levels="warn,error"` 为精确集合 |
 | 关联 | `trace=0x...`、`span=...`、`parent=...` |
 | 时间 | `since`/`until`，支持 `1ms`/`1h30m` 形式的数值比较 |
 | 其他 | `limit`、`skip_bad`、`files=[...]`、`dir=...` |
@@ -266,6 +266,7 @@ tracer = Tracer(Config.from_env("CERTWARDEN", service="certwarden-agent"))
 | `QueryError: <path>:<line>: invalid NDJSON` | 段中混入坏行/截断行 | 默认严格模式会带路径行号；确认后可 `skip_bad=True` 诊断 |
 | `QueryError: since: invalid time ...` | 时间过滤写法不受支持 | 用 RFC3339、Unix 秒/纳秒或相对时长（`10m`/`1h30m`） |
 | `QueryError: min_level ... is not a valid level` | 级别名拼错 | 只用 `trace/debug/info/warn/error/fatal` 或其别名 |
+| `QueryError: levels ... is not a valid level` | `levels=` 集合里有非法项 | 用名称、CSV 或序列，例如 `levels="warn,error"` |
 
 完整排障表见 [`docs/sdk-quickstart.md`](../../docs/sdk-quickstart.md#7-常见错误按症状)，
 Python 侧 3 个具体例子见

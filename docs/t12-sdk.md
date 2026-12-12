@@ -96,7 +96,7 @@ print(avg.to_dict())
 | 名称 | 说明 |
 | --- | --- |
 | `Event` | 解码后的事件：`version/ts/ts_ns/level/trace_id/span_id/parent_id/name/kv/truncated`；`trace/span/parent` 为线上字符串 |
-| `QueryFilter` | `dir/files/trace/span/parent/event/kv/since/until/min_level/limit/skip_bad` |
+| `QueryFilter` | `dir/files/trace/span/parent/event/kv/since/until/min_level/levels/limit/skip_bad` |
 | `KVFilter` | `key/value/op`；`KVFilter.parse("len>=64")` |
 | `Reader` | 绑定目录的 `scan/query/count/aggregate/files`；也可用顶层 `scan/query/aggregate` |
 | `AggResult` | `agg/field/events/samples/skipped/value`，JSON 字段与 CLI 一致 |

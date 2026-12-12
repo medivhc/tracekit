@@ -25,6 +25,7 @@ type filterOptions struct {
 	since   string
 	until   string
 	level   string
+	levels  stringList
 	last    string
 	skipBad bool
 }
@@ -44,6 +45,7 @@ func addFilterFlags(fs *flag.FlagSet, o *filterOptions) {
 	fs.StringVar(&o.until, "until", "", "upper time bound")
 	fs.StringVar(&o.last, "last", "", "shorthand for --since now-D --until now")
 	fs.StringVar(&o.level, "level", "", "minimum level")
+	fs.Var(&o.levels, "levels", "exact level set (comma-separated or repeatable; --level remains a minimum)")
 	fs.BoolVar(&o.skipBad, "skip-bad", false, "skip malformed lines instead of failing")
 }
 
@@ -97,6 +99,19 @@ func (o *filterOptions) filter() (tracekit.QueryFilter, error) {
 			return f, fmt.Errorf("unknown level %q (want trace|debug|info|warn|error|fatal)", o.level)
 		}
 		f.MinLevel = &lvl
+	}
+	if len(o.levels) > 0 {
+		seen := make(map[tracekit.Level]bool, len(o.levels))
+		for _, raw := range o.levels {
+			lvl, ok := tracekit.ParseLevel(strings.ToLower(raw))
+			if !ok {
+				return f, fmt.Errorf("--levels: unknown level %q (want trace|debug|info|warn|error|fatal)", raw)
+			}
+			if !seen[lvl] {
+				seen[lvl] = true
+				f.Levels = append(f.Levels, lvl)
+			}
+		}
 	}
 	for _, kv := range o.kvs {
 		kf, err := parseKVFilter(kv)
