@@ -102,6 +102,79 @@ class ExamplesRunnableTest(unittest.TestCase):
                 lines[0], "agg,field,group_by,group,value,events,samples,skipped")
             self.assertTrue(lines[1].startswith("count,,event,"))
 
+    def test_query_ux_examples(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            recipes = Path(tmp) / "recipes"
+            proc = _run("sdk/python/examples/query_recipes.py", "--dir", recipes)
+            self.assertEqual(proc.stderr, "")
+            self.assertEqual(proc.stdout.strip(), "\n".join([
+                "dataset events=8 segments=1",
+                "http.*: 2",
+                "status>=400: 1",
+                "warn or above: 3",
+                "exactly error: 1",
+                "queue.* len>=32: 1",
+                "limit 2 http.*: 2",
+                "events alias queue.*: 2",
+                "trace events: 3 [http.request.end, db.query.end, queue.drop]",
+                "stream first http: http.request.end",
+            ]))
+            names = [event["event"] for event in load_events(str(recipes))]
+            self.assertEqual(sum(
+                1 for name in names
+                if name.startswith(("http.", "db.", "queue.", "cache.", "worker."))), 8)
+
+            report = Path(tmp) / "report"
+            proc = _run("sdk/python/examples/aggregate_report.py", "--dir", report)
+            self.assertEqual(proc.stderr, "")
+            self.assertEqual(proc.stdout.strip(), "\n".join([
+                "dataset events=8",
+                "count by event:",
+                "  demo.db.query: 3 (events=3 samples=3 skipped=0)",
+                "  demo.http.request: 3 (events=3 samples=3 skipped=0)",
+                "  demo.queue.enqueue: 2 (events=2 samples=2 skipped=0)",
+                "sum bytes by event:",
+                "  demo.http.request: 600 (events=3 samples=3 skipped=0)",
+                "  demo.db.query: 180 (events=3 samples=3 skipped=0)",
+                "  demo.queue.enqueue: 30 (events=2 samples=2 skipped=0)",
+                "p95 dur by event:",
+                "  demo.db.query: 20000000 (events=3 samples=2 skipped=1)",
+                "  demo.http.request: 6000000 (events=3 samples=3 skipped=0)",
+                "  demo.queue.enqueue: 3000000 (events=2 samples=2 skipped=0)",
+                "top 2 by count:",
+                "  demo.db.query: 3 (events=3 samples=3 skipped=0)",
+                "  demo.http.request: 3 (events=3 samples=3 skipped=0)",
+                "csv sum bytes:",
+                "agg,field,group_by,group,value,events,samples,skipped",
+                "sum,bytes,event,demo.http.request,600,3,3,0",
+                "sum,bytes,event,demo.db.query,180,3,3,0",
+                "sum,bytes,event,demo.queue.enqueue,30,2,2,0",
+            ]))
+            names = [event["event"] for event in load_events(str(report))]
+            self.assertEqual(sum(1 for name in names if name.startswith("demo.")), 8)
+
+            timeline = Path(tmp) / "timeline"
+            proc = _run("sdk/python/examples/trace_timeline.py", "--dir", timeline)
+            self.assertEqual(proc.stderr, "")
+            self.assertEqual(proc.stdout.strip(), "\n".join([
+                "trace timeline: events=11 spans=4",
+                "  span.start name=trace-timeline",
+                "    span.start name=http.request",
+                "    http.request.end status=200 bytes=2048 dur=12ms",
+                "      span.start name=db.query",
+                "      db.query.end table=items rows=10 dur=8ms",
+                "      span.end",
+                "      span.start name=cache.lookup",
+                "      cache.miss key=items:list",
+                "      span.end",
+                "    http.response status=200 bytes=2048",
+                "    span.end",
+            ]))
+            names = [event["event"] for event in load_events(str(timeline))]
+            self.assertIn("span.start", names)
+            self.assertIn("http.request.end", names)
+            self.assertIn("cache.miss", names)
+
     def test_fixture_examples(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             fixture = Path(tmp) / "fixture"

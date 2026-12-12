@@ -308,6 +308,9 @@ print(agg_results_to_csv(reader.aggregate_groups(
 | [`example/adoption`](example/adoption) | 5 个舰队项目的 10 分钟可复制片段（4 Go + 1 Python） |
 | [`sdk/python/examples/read_events.py`](sdk/python/examples/read_events.py) | Python 读 SDK 查询目录，jsonl/logfmt/agg |
 | [`sdk/python/examples/query_demo.py`](sdk/python/examples/query_demo.py) | 写后读、过滤、聚合、trace 关联闭环 |
+| [`sdk/python/examples/query_recipes.py`](sdk/python/examples/query_recipes.py) | Python 查询配方：glob/kv/level/limit/trace/scan |
+| [`sdk/python/examples/aggregate_report.py`](sdk/python/examples/aggregate_report.py) | Python 分组聚合报表与 CSV 导出 |
+| [`sdk/python/examples/trace_timeline.py`](sdk/python/examples/trace_timeline.py) | Python 单 trace 层级时间线 |
 | [`example/sdk-quickstart`](example/sdk-quickstart) | Go/Python 5 步接入示例，与 `docs/sdk-quickstart.md` 逐字一致 |
 | [`example/query-agg`](example/query-agg) | 聚合/导出 quickstart：`count`、`--group-by`、CSV 与 JSON 数组；分步教程见 [`docs/aggregation-export-tutorial.md`](docs/aggregation-export-tutorial.md) |
 

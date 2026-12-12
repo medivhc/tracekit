@@ -11,6 +11,12 @@ version and remains `1`.
 
 ### Added
 
+- Python SDK 查询 UX 示例（p28-pysdk-iter）：新增三个自包含、可直接运行的
+  示例——`query_recipes.py`（event glob、kv 数值、级别、limit、trace 关联与
+  流式 `scan`）、`aggregate_report.py`（`count`/`sum`/`p95` 分组、`top`、
+  缺失字段 `skipped` 与 CSV）、`trace_timeline.py`（按 `span`/`parent` 还原
+  单条 trace 层级）。三者内置确定性数据，`test_examples.py` 逐个运行并比对
+  stdout；README、`docs/t12-sdk.md` 的示例索引同步更新。
 - Python SDK 体验迭代（p27-pysdk-iter）：`Reader` 新增 `events()` 别名与
   `__iter__`（迭代等价 `scan`），`Tracer` 新增 `aggregate_groups()` 快捷方式；
   `Tracer.last_error` 与 `Stats.last_error` 暴露后台写盘异常。级别拼错不再

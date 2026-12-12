@@ -196,6 +196,20 @@ PYTHONPATH=sdk/python python3 sdk/python/examples/read_events.py \
   --dir ./out --event 'http.*' --agg p95 --agg-field dur
 ```
 
+查询 UX 三个自包含示例（都内置确定性数据，无需先跑写侧）：
+
+| 示例 | 演示 |
+| --- | --- |
+| [`examples/query_recipes.py`](examples/query_recipes.py) | 最常用过滤组合：event glob、kv 数值、级别、limit、trace 关联与流式 `scan` |
+| [`examples/aggregate_report.py`](examples/aggregate_report.py) | `count`/`sum`/`p95` 分组报表、`top` 截断、缺失字段计入 `skipped`、CSV 输出 |
+| [`examples/trace_timeline.py`](examples/trace_timeline.py) | 从单个 span 反查整条 trace，并按 `span`/`parent` 还原层级 |
+
+```bash
+PYTHONPATH=sdk/python python3 sdk/python/examples/query_recipes.py
+PYTHONPATH=sdk/python python3 sdk/python/examples/aggregate_report.py
+PYTHONPATH=sdk/python python3 sdk/python/examples/trace_timeline.py
+```
+
 ## 生命周期（与 Go v0.2 对齐）
 
 ```text
