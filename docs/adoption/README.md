@@ -91,15 +91,16 @@ go test ./example/adoption/tun-cake -count=1 -v
 一致；随后用 `go run` 执行指南里印出的命令，并用 `tracekit.Query` 断言关键
 事件确实落盘。文档改了、代码没改（或反过来）都会让测试失败。
 
-## 状态（巡检 2026-12-12）
+## 状态（回访 2026-12-13）
 
-| 项目 | `wt-tracekit` | 合入 main | 依赖形态 | 备注 |
+| 项目 | `main` | 合入 main | 依赖形态 | 备注 |
 | --- | --- | --- | --- | --- |
-| platoon | `625ae7d` | ✅ | vendored Python SDK | 默认关闭，需显式开启 |
-| tun-cake | `9d36a3b` | ✅ | vendored `third_party/tracekit` | 热路径零分配 |
-| agent-runtime | `cfcde1a` | ❌ | `replace ../tracekit` | 合并前需改版本化依赖 |
-| fwdstack | `de62409` | ✅ | v0.1.0 → 建议升 v0.2.0 | CLI 仍是配置工具，未接数据面 |
-| certwarden | `7e1e28a` | ✅ | v0.1.0 → 建议升 v0.2.0 | ACME/HTTP 已完整接线 |
+| platoon | `a9b544e` | ✅ | vendored Python SDK（与 v0.2.0 一致） | 默认关闭，需显式开启 |
+| tun-cake | `f4da1b6` | ✅ | vendored `third_party/tracekit`（实为 v0.1.0） | 热路径零分配；升级见 issue #13 |
+| agent-runtime | `83a66b6` | ✅ | `replace ../tracekit` | 独立 clone 构建失败，见 issue #7 |
+| fwdstack | `b3b7e38` | ✅ | v0.1.0 → 建议升 v0.2.0 | CLI 仍未接数据面，见 issue #5 |
+| certwarden | `9feaf62` | ✅ | v0.1.0 → 建议升 v0.2.0 | ACME/HTTP 已完整接线 |
 
-后续动作与缺口见各指南末尾；总体差异见
+最近一次五项目回访（事件类别、生产接线与重构破坏检查）见
+[`sweep-2026-12.md`](sweep-2026-12.md)；后续动作与缺口见各指南末尾，总体差异见
 [`../integration-guide-v2.md`](../integration-guide-v2.md)。
