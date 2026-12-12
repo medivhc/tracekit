@@ -117,7 +117,8 @@ curl -s 'localhost:8080/job?id=43&fail=1'
 内存 ring（有界，默认 65,536 事件）  ──►  Snapshot / Query（进程内可查）
   │  后台 writer（默认 100ms；单段 8 MiB 轮转）
   ▼
-NDJSON 分段（*.ndjson，schema v1）
+存储 Sink（默认 NDJSONBackend，可替换；见 docs/backends.md）
+  ├── *.ndjson 分段（schema v1）             默认落盘格式
   ├── tracekit query / stats / tail          命令行排障
   ├── Python Reader（scan/query/aggregate）   程序化读取
   └── tracekit bridge sync → SQLite          历史/离线查询
@@ -127,10 +128,12 @@ NDJSON 分段（*.ndjson，schema v1）
 | --- | --- | --- |
 | 采集 | `sdk/go/tracekitx`、`sdk/python/tracekit_embed` | 进程根 span、业务事件、HTTP 中间件；Go/Python 写同一 wire format |
 | 缓冲 | 核心 `tracekit` ring | 有界队列，满了丢最旧并计数；`Emit` 不等待磁盘 |
-| 落盘 | 后台 writer | 按 `FlushInterval` drain，按 `SegmentBytes` 轮转，失败计入 `Stats.WriteErrors` |
+| 落盘 | 后台 writer → `Sink` | 按 `FlushInterval` drain；默认 `NDJSONBackend` 按 `SegmentBytes` 轮转，失败计入 `Stats.WriteErrors`；可用 `Config.Backend` 替换存储目标 |
 | 查询 | `cmd/tracekit`、Python `Reader`、`bridge` | 同一过滤/聚合语义；`bridge` 把 NDJSON 同步到 SQLite |
 
 热路径只写 ring；落盘与查询都在后台或独立进程，因此 `Emit` 的延迟不随磁盘 I/O 抖动。
+默认 NDJSON 后端之外，存储目标通过 `tracekit.Backend`/`Sink` 插拔，契约见
+[docs/backends.md](docs/backends.md)。
 Go 与 Python 的示例共用 [`testdata/quickstart-events.json`](testdata/quickstart-events.json)
 和 `./scripts/verify-quickstart.sh` 校验，CLI 是同一份事件的第三个消费端。
 

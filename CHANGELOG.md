@@ -51,9 +51,16 @@ version and remains `1`.
   Python SDK、CLI 共用的 9 个业务事件契约，Go/Python 示例测试与
   `scripts/verify-quickstart.sh` 都从该文件断言事件名、级别、字段和数值类型；
   脚本一条命令跑完 build → Go/Python 示例 → CLI 查询（T-15 docsite）。
+- 存储后端抽象：新增公开的 `Backend`/`Sink`/`BackendConfig`/`SinkStatser`，
+  默认 NDJSON 分段实现改为 `NDJSONBackend`；`Config.Backend` 可替换落盘目标，
+  `Stats.Persist`/`Segments` 对自定义后端同样生效。契约与自定义示例见
+  `docs/backends.md`，回归见 `backend_test.go`（T-10 backend）。
 
 ### Changed
 
+- 落盘从 `Tracer` 内联的文件/缓冲区字段迁移到 `Sink` 接口；默认
+  `NDJSONBackend` 的文件名、轮转阈值与错误统计语义保持不变，`Config` 仅新增
+  可选 `Backend` 字段（零值行为与 v0.2.0 一致）。
 - CI 新增 Python SDK/CLI 契约 job；Release workflow 增加 race、发布元数据与
   Python 契约校验，发布前重跑 `TestReleaseMetadata`。
 - `docs/integration-guide-v2.md` 按五个项目 `wt-tracekit` 分支的实际接入结果

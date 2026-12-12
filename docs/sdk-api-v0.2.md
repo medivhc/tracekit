@@ -21,7 +21,9 @@
 
 | 符号 | 说明 |
 | --- | --- |
-| `Config{Dir, Capacity, SegmentBytes, FlushInterval, MinLevel, Service}` | 零值可用（64k ring、仅内存） |
+| `Config{Dir, Backend, Capacity, SegmentBytes, FlushInterval, MinLevel, Service}` | 零值可用（64k ring、仅内存）；`Backend` 为 nil 时按 `Dir` 选择默认 NDJSON |
+| `Backend` / `Sink` / `BackendConfig` | 存储后端工厂/落盘目标/打开参数，见 [backends.md](backends.md) |
+| `NDJSONBackend` / `SinkStats` / `SinkStatser` | 默认 NDJSON 后端与可选分段计数接口 |
 | `Span` / `Level` / `Field` / `Stats` / `Event` | 复用 `tracekit` 的值类型别名 |
 | `QueryFilter` / `KVFilter` | 读侧过滤类型别名 |
 | `LevelTrace..LevelFatal` | 与核心级别一致 |

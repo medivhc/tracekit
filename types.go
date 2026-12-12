@@ -3,8 +3,9 @@
 // The hot path (Emit / EmitSpan) is designed to be non-blocking and
 // allocation-free: events are copied into a pre-allocated ring buffer of
 // fixed-size slots. A background writer drains the ring into rotated NDJSON
-// segment files. Events that cannot be kept (ring full and not consumed, or
-// a slot contended by a reader) are counted in Stats().Dropped.
+// segment files (the default Backend) or into any custom Sink configured
+// through Config.Backend. Events that cannot be kept (ring full and not
+// consumed, or a slot contended by a reader) are counted in Stats().Dropped.
 package tracekit
 
 import (
@@ -165,12 +166,18 @@ type Config struct {
 	// a power of two. Default 65536.
 	Capacity int
 
-	// Dir enables NDJSON persistence into this directory. Empty means memory
-	// only (Snapshot is still available, but nothing is written to disk).
+	// Dir enables the default NDJSON backend and names its output directory.
+	// Empty means memory only (Snapshot is still available, but nothing is
+	// written to disk) unless Backend is set.
 	Dir string
 
+	// Backend replaces the default NDJSON storage backend. When nil, a
+	// non-empty Dir selects NDJSONBackend and an empty Dir keeps the tracer
+	// memory-only. A non-nil Backend is opened once by Init; see docs/backends.md.
+	Backend Backend
+
 	// SegmentBytes is the approximate maximum size of one NDJSON segment
-	// before rotation. Default 8 MiB.
+	// before rotation. Default 8 MiB. It is passed to Backend as well.
 	SegmentBytes int64
 
 	// FlushInterval is the background drain/flush period. Default 100ms.
