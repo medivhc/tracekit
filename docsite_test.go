@@ -196,11 +196,19 @@ func TestDocsIndexNavigation(t *testing.T) {
 		target string
 	}{
 		{"README / 快速开始", "../README.md"},
+		{"五项目接入总览", "adoption/README.md"},
+		{"platoon 接入", "adoption/platoon.md"},
+		{"tun-cake 接入", "adoption/tun-cake.md"},
+		{"agent-runtime 接入", "adoption/agent-runtime.md"},
+		{"fwdstack 接入", "adoption/fwdstack.md"},
+		{"certwarden 接入", "adoption/certwarden.md"},
+		{"T-12 接入演示", "t12-adoption.md"},
 		{"SDK 总览", "../sdk/README.md"},
 		{"Go SDK 契约", "sdk-api-v0.2.md"},
 		{"Python SDK", "../sdk/python/README.md"},
 		{"查询语法", "query-cli-guide.md"},
 		{"性能基准", "benchmarks.md"},
+		{"产品视角验收", "product-acceptance.md"},
 	}
 	for _, entry := range entries {
 		if !strings.Contains(text, "]("+entry.target+")") {
@@ -208,7 +216,9 @@ func TestDocsIndexNavigation(t *testing.T) {
 		}
 	}
 
-	for _, heading := range []string{"## 快速开始", "## SDK", "## 查询语法", "## 性能基准"} {
+	for _, heading := range []string{
+		"## 快速开始", "## 五项目接入", "## SDK", "## 查询语法", "## 性能基准",
+	} {
 		if !strings.Contains(text, heading) {
 			t.Errorf("docs/index.md is missing heading %q", heading)
 		}

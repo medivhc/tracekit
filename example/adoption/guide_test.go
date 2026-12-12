@@ -1,6 +1,7 @@
 package adoption
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -156,6 +157,22 @@ func TestPlatoonGuidePython(t *testing.T) {
 	} {
 		if names[want] == 0 {
 			t.Fatalf("event %q missing; got %v", want, names)
+		}
+	}
+	for _, ev := range evs {
+		if ev.Name != "pipeline.stage.end" {
+			continue
+		}
+		raw, ok := ev.KV["dur"]
+		if !ok {
+			t.Fatalf("pipeline.stage.end has no dur: %v", ev.KV)
+		}
+		num, ok := raw.(json.Number)
+		if !ok {
+			t.Fatalf("pipeline.stage.end dur = %T(%v), want numeric nanoseconds", raw, raw)
+		}
+		if ns, err := num.Int64(); err != nil || ns < 0 {
+			t.Fatalf("pipeline.stage.end dur = %v, want non-negative nanoseconds", raw)
 		}
 	}
 	var traceID uint64
