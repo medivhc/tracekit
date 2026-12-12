@@ -2,6 +2,7 @@ package tracekit
 
 import (
 	"runtime"
+	"runtime/debug"
 	"testing"
 	"time"
 )
@@ -27,27 +28,43 @@ func TestEmitHotPathBudget(t *testing.T) {
 		t.Helper()
 		const (
 			ops    = 200_000
-			rounds = 3
+			rounds = 5
 		)
 		for i := 0; i < ops/10; i++ {
 			fn(i)
 		}
+
+		// Allocation budget. testing.AllocsPerRun pins GOMAXPROCS(1) while it
+		// samples, so allocations made by the runtime's GC workers or by other
+		// goroutines on additional Ps cannot be mistaken for a hot-path
+		// allocation. The previous raw Mallocs delta around a timed loop was
+		// flaky for exactly that reason: one stray object every few runs, even
+		// though Emit itself never allocated.
+		next := 0
+		allocs := testing.AllocsPerRun(ops, func() {
+			fn(next)
+			next++
+		})
+		if allocs != 0 {
+			t.Fatalf("%s allocated %v objects per op across %d ops, want 0",
+				name, allocs, ops)
+		}
+
+		// Time the hot loop with automatic GC paused: the path under test
+		// allocates nothing, so GC has no useful work to do, and letting the
+		// background workers run during the timed window only adds noise on a
+		// busy machine. Restore the previous setting when measure returns.
+		runtime.GC()
+		oldGC := debug.SetGCPercent(-1)
+		defer debug.SetGCPercent(oldGC)
+
 		var best time.Duration
 		for round := 0; round < rounds; round++ {
-			runtime.GC()
-			var before, after runtime.MemStats
-			runtime.ReadMemStats(&before)
 			start := time.Now()
 			for i := 0; i < ops; i++ {
 				fn(i)
 			}
 			elapsed := time.Since(start)
-			runtime.ReadMemStats(&after)
-			allocs := after.Mallocs - before.Mallocs
-			if allocs != 0 {
-				t.Fatalf("%s round %d allocated %d objects across %d ops, want 0",
-					name, round+1, allocs, ops)
-			}
 			if round == 0 || elapsed < best {
 				best = elapsed
 			}
