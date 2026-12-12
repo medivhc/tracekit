@@ -15,6 +15,20 @@ v0.2.x 的加法 API，不改变 NDJSON schema。
 > 仓库根目录 `TestPythonSDKInterop` / `TestPythonReadSDKInterop`。
 > 设计说明见 [`docs/t12-sdk.md`](../../docs/t12-sdk.md)。
 
+## 5 步接入
+
+完整版（含 Go 对照、五项目事件表和常见错误）：
+[`docs/sdk-quickstart.md`](../../docs/sdk-quickstart.md)。可运行版本：
+[`sdk/python/examples/quickstart.py`](examples/quickstart.py)。
+
+1. **安装**：`PYTHONPATH=sdk/python` 或 `pip install -e sdk/python`（仅标准库）。
+2. **启动时初始化一次**：`Tracer(Config.from_env("MYAPP", service="myapp"))`。
+3. **请求/任务一个 span**：`with tracer.span("job.handle") as span:`，把 `span`
+   传给 `emit_span`；后台用 `tracer.child(tracer.root, "worker")`。
+4. **写关键事件**：`emit_span` / `emit_error`，耗时用 `Dur`（线上整数纳秒）。
+5. **关闭并验证**：`tracer.close()` 后 `tracer.query()` 或
+   `tracekit query --dir ./out ...`。
+
 ## 安装
 
 ```bash
@@ -68,6 +82,24 @@ finally:
 
 `Dur` 接收秒数或 `datetime.timedelta`，上线为整数纳秒；回归查询可直接用
 `tracekit query --kv 'dur>=1ms'`。
+
+## 关键事件示例
+
+与 Go 侧共用同一套事件名（完整表见
+[`docs/sdk-quickstart.md`](../../docs/sdk-quickstart.md#52-五个项目的事件速查)）：
+
+| 项目 | 关键事件 | Python 写法 |
+| --- | --- | --- |
+| platoon | `pipeline.stage.start/end`、`task.dispatch`、`acceptance.result` | `tracer.emit_span(span, Level.INFO, "pipeline.stage.end", Str("stage","acceptance"), Dur("dur", seconds))` |
+| tun-cake | `queue.enqueue/dequeue`、`queue.drop`（warn） | `tracer.emit_span(span, Level.WARN, "queue.drop", Str("queue","outbound"), Str("reason","overflow"))` |
+| agent-runtime | `session.create`、`tool.call`、`provider.request` | `with tracer.span("tool.call") as span:` + `tracer.emit_span` |
+| fwdstack | `udp.deliver`、`route.lookup_miss`、`trace.degraded` | `tracer.emit_span(span, Level.INFO, "udp.deliver", Str("proto","udp"), Int("packets",3))` |
+| certwarden | `cert.renew`、`backup.create`、`http.request.*` | `tracer.emit_span(span, Level.INFO, "cert.renew", Str("domain","edge.example"), Dur("dur", 0.012))` |
+
+注意：`emit(**kv)` 便利写法会把普通值自动包成 `Str/Int/Float`，但**已经类型化**
+的 `Field`（例如 `Dur(...)`）必须直接透传，否则会落盘成 `Field(...)` 字符串，
+导致 `--agg` 没有样本。示例见
+[`sdk/python/examples/quickstart.py`](examples/quickstart.py)。
 
 ## 读取与查询
 
@@ -194,6 +226,22 @@ tracer = Tracer(Config.from_env("CERTWARDEN", service="certwarden-agent"))
   `Stats` 新增 `rejected`/`closed`。
 - `trace.start` 写入 `sdk=python` 与 `version=VERSION`，与 Go 的
   `sdk=go`/`version=Version` 对齐，便于按 SDK 版本审计混合语言目录。
+
+## 常见错误
+
+| 症状 | 原因 | 处理 |
+| --- | --- | --- |
+| `ModuleNotFoundError: tracekit_embed` | 未设置 `PYTHONPATH` 或未安装 | `PYTHONPATH=sdk/python` 或 `pip install -e sdk/python` |
+| 没有生成文件 | `dir=""`/`dir="-"` 或 `TRACE=off` | 检查 `Config.dir`、`Config.disabled`；`-` 是仅内存 |
+| 一次请求多条 trace | 每层新建 span/未传 `parent` | 入口一个 `with tracer.span(...)`，子调用传 `span` 或依赖 `contextvars` |
+| 子事件丢关联 | 传了零值 `Span`/`None` | 用 `emit_span`；后台用 `tracer.child(tracer.root, ...)` |
+| `--agg` 的 `samples=0` | `Dur` 被再次包成 `Str` | 已类型化 `Field` 直接透传，不要再包一层 |
+| 关闭后 emit 无效果 | `close()` 已开始 | 属预期：只累计 `stats().rejected`，不抛异常 |
+| `flush()` 抛 `ErrClosed` | 在 `close()` 之后调用 | 把 `flush()` 放在 `close()` 前 |
+| 写入成为热路径瓶颈 | Python 每次 emit 都做 JSON 编码 | 热路径改用 Go SDK；Python 只用于控制面/批处理 |
+| 配置启动即失败 | 非法级别/容量/刷新间隔 | 按 `ValueError` 文本里的变量名修正 |
+
+完整排障表见 [`docs/sdk-quickstart.md`](../../docs/sdk-quickstart.md#7-常见错误按症状)。
 
 ## 测试
 

@@ -12,6 +12,22 @@
 - HTTP 中间件（`http.request.start/end/panic` + `X-Trace-ID`）；
 - `Clip` 截断工具，便于错误文本/路径字段。
 
+## 5 步接入
+
+完整版（含 Python 对照、五项目事件表和常见错误）：
+[`docs/sdk-quickstart.md`](../../../docs/sdk-quickstart.md)。可运行版本：
+[`example/sdk-quickstart`](../../../example/sdk-quickstart)。
+
+1. **加依赖**：同一 module 内直接 import；外部服务 `go get medivhc/tracekit@v0.2.0`。
+2. **启动时初始化一次**：`tracekitx.InitFromEnv("MYAPP", "myapp")`，用
+   `errors.Is(err, tracekitx.ErrInvalidConfig)` 区分配置错误。
+3. **每个请求/任务一个 span**：`ctx, span := rt.Start(ctx, "job.handle")`，
+   `defer rt.End(span)`；后台 worker 用 `rt.Child(rt.Root(), "worker")`。
+4. **写关键事件**：`rt.EmitContext` / `rt.EmitSpan` / `rt.EmitError`，耗时统一
+   `tracekitx.Dur`（线上整数纳秒）。
+5. **退出前关闭并验证**：`rt.Close()` 后再
+   `tracekit query --dir ./out --event '...' --format text`。
+
 ## 最小接入
 
 两参数入口，适合绝大多数服务：
@@ -57,6 +73,22 @@ _ = span
 - `EmitError` 对 nil error 仍写事件但不追加 `error` 字段。
 - 配置错误统一满足 `errors.Is(err, ErrInvalidConfig)`；`Query` 错误带
   `tracekitx: query:` 前缀并保留底层错误链。
+
+## 关键事件示例
+
+五个舰队项目在 main 上的真实事件（完整表见
+[`docs/sdk-quickstart.md`](../../../docs/sdk-quickstart.md#52-五个项目的事件速查)）：
+
+| 项目 | 关键事件 | 写法 |
+| --- | --- | --- |
+| tun-cake | `queue.enqueue/dequeue/drop`、`flow.new/close` | `rt.EmitContext(ctx, tracekitx.LevelWarn, "queue.drop", tracekitx.Str("queue","outbound"), tracekitx.Str("reason","overflow"))` |
+| agent-runtime | `session.create`、`tool.call`、`provider.request` | `ctx, span := rt.Start(ctx, "tool.call")` + `rt.EmitContext` |
+| fwdstack | `route.add`、`udp.deliver`、`udp.write`、`trace.degraded` | `rt.EmitSpan`/`rt.EmitRoot` + `tracekitx.Dur("dur", ...)` |
+| certwarden | `cert.renew`、`backup.create`、`http.request.*` | `rt.Middleware(mux)` + `rt.EmitContext` |
+| platoon（Python 侧） | `pipeline.stage.start/end`、`acceptance.result` | Python `tracer.emit_span` + `Dur`，见 Python README |
+
+事件规则：事件名低基数、`queue.drop` 用 `warn`、`reason` 用固定枚举、错误正文
+放 `error`、耗时用 `Dur`；不要记录凭据、私钥、完整 CSR 或请求正文。
 
 ## 健壮性
 
@@ -105,6 +137,21 @@ srv := &http.Server{
 全部复用 `medivhc/tracekit`。v0.2.0 热路径 `EmitRoot` 约 110–123ns、
 `EmitError` 约 147–159ns，均 0 alloc（见
 [`docs/benchmarks.md`](../../../docs/benchmarks.md)）。
+
+## 常见错误
+
+| 症状 | 原因 | 处理 |
+| --- | --- | --- |
+| 没有文件 | `Dir` 为空/`-` 或 `*_TRACE=off` | 检查 `rt.Dir()` / `rt.Enabled()`；配置错误先处理 `ErrInvalidConfig` |
+| 一次请求多条 trace | 每层重新 `context.Background()` | 入口 `Start` 一次，把 `ctx` 传给所有子调用 |
+| 子事件丢关联 | 传了 `Span{}` 或零值 | 用 `EmitContext`；后台用 `Child(rt.Root(), ...)` |
+| `os.Exit` 后最后几条丢失 | `log.Fatal`/`os.Exit` 不执行 defer | 退出分支显式 `rt.Close()` 后再退出 |
+| 事件被丢弃 | ring 满 | 看 `rt.Dropped()`；诊断期调大 `Capacity` |
+| 关闭后 emit 无效果 | `Close` 已开始 | 属预期：只增加 `rt.Rejected()`，据此修正生命周期 |
+| `--agg` 的 `samples=0` | 字段不是数值或名字不匹配 | 用 `Dur` 写耗时，确认 `--agg-field dur` |
+| `Flush` 返回 `ErrClosed` | 在 `Close` 之后调用 | 把 `Flush` 放在 `Close` 前 |
+
+完整排障表见 [`docs/sdk-quickstart.md`](../../../docs/sdk-quickstart.md#7-常见错误按症状)。
 
 ## 测试
 

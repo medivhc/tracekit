@@ -24,6 +24,9 @@ Python 读写分层与跨语言契约见 [`docs/t12-sdk.md`](../docs/t12-sdk.md)
 
 发版时只改 `sdk/VERSION` 和 Go/Python 两个常量，测试会阻止遗漏。
 
+上手路径（5 步接入、五项目事件速查、常见错误）：
+[`docs/sdk-quickstart.md`](../docs/sdk-quickstart.md)。
+
 | SDK | 路径 | 适用 | 写入 | 读取/查询 | 热路径 |
 | --- | --- | --- | --- | --- | --- |
 | Go | [`sdk/go/tracekitx`](go/tracekitx) | Go 服务/数据面 | 是 | `tracekit.Query` / CLI | 是（0 alloc，约 110–123ns/事件） |
