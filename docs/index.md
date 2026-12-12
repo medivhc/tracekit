@@ -1,0 +1,82 @@
+# tracekit 文档导航
+
+> 本页是 `docs/` 的静态入口，按“先上手、再接入、后排障”的顺序组织。
+> 所有链接都使用仓库内相对路径：`go test ./...` 中的
+> `TestDocsLinkIntegrity` 会检查链接目标是否存在，
+> `TestDocsIndexNavigation` 会检查下面四个主入口以及本页对全部文档的覆盖。
+
+**四个主入口：**
+
+| 入口 | 从这里开始 | 内容 |
+| --- | --- | --- |
+| README / 快速开始 | [仓库 README](../README.md) | 安装、三步上手、查询速查、FAQ |
+| SDK | [SDK 总览](../sdk/README.md) | Go/Python API、接入模板、错误语义 |
+| 查询语法 | [query CLI 实战指南](query-cli-guide.md) | 过滤、时间窗、输出格式、聚合 |
+| 性能基准 | [性能基准](benchmarks.md) | ring 写入、Query QPS、CLI/SDK/桥端到端 |
+
+## 快速开始
+
+- [仓库 README](../README.md)：安装 CLI/Go/Python、三步上手与 FAQ。
+- [三步上手与演示数据](t08-onboarding.md)：不写业务代码也能生成一份可查询的数据。
+- [示例 demo](../example/demo/README.md)：确定性事件生成器与查询演练。
+- [五项目接入指南 v2](integration-guide-v2.md)：platoon、tun-cake 等项目的实测配置。
+
+## SDK
+
+### Go
+
+- [Go SDK v0.2 API 契约](sdk-api-v0.2.md)：稳定公开面、生命周期、错误语义与兼容策略。
+- [Go SDK 接入示例](sdk-integration.md)：最小服务、HTTP/worker span、关闭与排障。
+- [sdk/go/tracekitx README](../sdk/go/tracekitx/README.md)：包级快速参考。
+- [SDK 总览](../sdk/README.md)：Go/Python 的共同线格式与接入约定。
+
+### Python
+
+- [Python SDK README](../sdk/python/README.md)：零依赖写入端、`Reader` 读端、代码示例。
+- [跨语言 SDK 设计与 Python 读写](t12-sdk.md)：为什么以 NDJSON 为唯一契约。
+- [Python 生命周期对齐](t06-python-sdk.md)：与 Go v0.2 的关闭/拒绝语义。
+
+### 设计与稳定性
+
+- [T-03 SDK 设计](t03-sdk.md)：值类型、span、上下文与 wire schema。
+- [T-04 SDK 健壮性](t04-sdk-robust.md)：ring 满、并发 writer、Close 竞态。
+
+## 查询语法
+
+- [query CLI 实战指南](query-cli-guide.md)：**查询语法的权威说明**，含过滤、时间窗、
+  输出格式、聚合和五个典型场景。
+- [README 查询 CLI](../README.md#查询-cli)：最小可复制命令速查。
+- [P1 查询扩展](p1-query-extras.md)：`--limit`、`--skip-bad`、stdin 等基础能力。
+- [P2 查询加固](p2-query-hardening.md)：8 MiB 行上限、坏行定位、边界行为。
+- [P3 查询 UX](p3-query-ux.md)：`--format text`、`-` 管道输入、帮助文案。
+- [T-07 CLI UX](t07-query-cli-ux.md)：示例、错误提示与退出码。
+- [T-09 聚合与打磨](t09-query-polish.md)：`--agg sum|avg|p95` 与 SDK 错误文案。
+- [SQLite 历史桥](p5-bridge.md)：`tracekit bridge` 的离线/历史查询路径。
+
+## 性能基准
+
+- [性能基准](benchmarks.md)：ring 写入、Query QPS、Python SDK、CLI 10/100 MB、
+  SQLite 桥的实测数据与复现命令。
+- [T-05 SDK/生态基准](t05-sdk-bench.md)：SDK 热路径与查询 QPS 的详细方法。
+- [T-11 发布回归](t11-release-regression.md)：v0.2.0 发布前的跨端回归结果。
+- [T-05 生态产品化](t05-ecosystem.md)：五项目接入前的生态盘点。
+
+## 设计与发布
+
+- [设计文档 DESIGN](DESIGN.md)：事件模型、ring buffer、落盘与查询实现。
+- [发布流程](releasing.md)：版本号、tag、产物与回归清单。
+- [v0.2.0 发布说明](releases/v0.2.0.md)：本版本的公开面与兼容承诺。
+- [CHANGELOG](../CHANGELOG.md)：按版本累积的变更记录。
+
+## 历史工作包
+
+- [集成审计](integration-audit.md)：五项目接入审计的过程与结论。
+- [协调者总览](coordinator/00-overview.md)：任务拆分与并行线约定。
+
+## 文档维护
+
+- 新文档请放进 `docs/`，并在本页对应分类中加一条链接；如果属于新的工作包，
+  同时放进“历史工作包”。
+- 内部链接一律写相对路径（不要写 `/docs/...` 或 GitHub 绝对 URL），并尽量链接
+  到具体文件而不是目录。
+- 运行 `go test . -run 'TestDocs'` 可在本地检查链接完整性与本页覆盖情况。

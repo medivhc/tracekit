@@ -213,8 +213,7 @@ go run ./bench/cli -dir /tmp/tracekit-bench -count 5 -keep
    0.1–0.5 s（未测）。`limit`/`text` 场景的毫秒级耗时主要是进程启动，
    继续优化意义不大。
 
-## 6. 复现与注意事项
-## 4. SQLite 历史桥（P5）
+## 6. SQLite 历史桥（P5）
 
 数据：20,000 条事件（约 5.9 MiB，10% warn），batch=512，文件型数据库（非 tmpfs）。
 `BenchmarkSync` 每次迭代新建数据库并冷启动 ingest；查询基准复用已 ingest 的库。
@@ -247,7 +246,7 @@ CLI 端到端（100k 条 / 19.4 MiB，warm page cache）：
 - 桥是离线/历史路径，不参与 emit 热路径；`--watch` 的 poll 间隔（默认 250ms）
   决定入库延迟。
 
-## 5. 复现与注意事项
+## 7. 复现与注意事项
 
 - 结果对 CPU 频率、后台负载、文件系统敏感；建议在同机、空载下对比。
 - Go 基准的 `allocs/op` 是硬指标；吞吐/QPS 数字仅作趋势参考。
@@ -267,8 +266,7 @@ go test -run '^$' -bench . -benchmem -count=10 . > new.txt
 benchstat old.txt new.txt
 ```
 
-## 7. 历史对比
-## 6. 历史对比
+## 8. 历史对比
 
 | 版本 | Emit | EmitSpan | 全量 Query | 说明 |
 | --- | --- | --- | --- | --- |
