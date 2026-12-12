@@ -1,0 +1,105 @@
+# 下游接入：5 个舰队项目的 10 分钟指南
+
+> 适用版本：**tracekit v0.2.0**（2026-12-12）
+> 覆盖：platoon · tun-cake · agent-runtime · fwdstack · certwarden
+> 每个指南都有一份**可复制、可运行**的最小程序；`example/adoption/` 下是它的
+> 源码，`example/adoption/guide_test.go` 会逐字校验文档与源码一致并真正执行命令。
+
+这套文档面向“已经有一个服务，想在一个迭代内接上 tracekit”的场景。每份指南
+控制在 10 分钟阅读 + 10 行改动以内：初始化一次、埋 3 类事件、退出时关闭、
+用 `tracekit query` 验证。真实项目的完整事件集和落点放在各自的“在项目中的
+落点”一节，便于照着扩。
+
+## 选哪份
+
+| 项目 | 语言 | 真实入口 | 默认目录 | 运行示例 |
+| --- | --- | --- | --- | --- |
+| [platoon](platoon.md) | Python | `platoon.tracing.configure()` | 关闭（显式开启） | `python3 example/adoption/platoon/main.py --dir ./out` |
+| [tun-cake](tun-cake.md) | Go | `initTrace()` → `tracekit.Init` | `./out` | `go run ./example/adoption/tun-cake -dir ./out` |
+| [agent-runtime](agent-runtime.md) | Go | `tracing.Init(tracing.FromEnv())` | `./out` | `go run ./example/adoption/agent-runtime -dir ./out` |
+| [fwdstack](fwdstack.md) | Go | `trace.New(trace.Config{...})` | `./out/trace.ndjson` 的父目录 | `go run ./example/adoption/fwdstack -path ./out/trace.ndjson` |
+| [certwarden](certwarden.md) | Go | `tracing.InitFromEnv()` | `./out` | `go run ./example/adoption/certwarden -dir ./out` |
+
+platoon 是唯一的 Python 项目，所以它的片段是 Python；其余四份是 Go。四份 Go
+指南使用公开的 [`sdk/go/tracekitx`](../../sdk/go/tracekitx)（新服务推荐的接入面），
+并在“在项目中的落点”里对应到项目现有的 `internal/trace` / `internal/tracing`
+薄封装——两者事件语义一致，项目可以渐进迁移。
+
+## 10 分钟共同路径
+
+1. **加依赖**：Go 项目在 `go.mod` 加
+   `require medivhc/tracekit v0.2.0` 和
+   `replace medivhc/tracekit => github.com/medivhc/tracekit v0.2.0`；
+   Python 项目 `pip install "git+https://github.com/medivhc/tracekit@v0.2.0#subdirectory=sdk/python"`
+   或直接 `PYTHONPATH=/path/to/tracekit/sdk/python`。
+2. **初始化一次**：进程启动时创建 runtime/tracer；目录来自环境变量或启动参数，
+   不要在每个请求里重建。
+3. **埋 3 类事件**：模块边界（`*.start/.done`）、错误路径（`*.error` + `error`
+   字段）、状态迁移或外部调用耗时（`from/to`、`dur`）。事件名用
+   `<category>.<action>`，全小写、低基数；id/路径/错误文本放 kv。
+4. **退出时关闭**：`Close()` / `tracer.close()` 负责 drain ring、flush、写
+   `trace.stop`。`os.Exit` 前要显式关闭，不能只依赖 `defer`。
+5. **验证**：`tracekit query --dir <dir> --event '<category>.*'` 至少命中一条；
+   `stats --by event` 能看到事件分布；`tail --project <name>` 能在统一目录下
+   跟随单个项目。
+
+## 一条必须知道的 span 语义
+
+`Start(context.Background(), "x")` / `tracer.span("x")` 在**没有父 span** 时会
+创建一条**新 trace**，而不是挂到进程根 span。想要“一次请求一条 trace”：
+
+- 把 `Start` 返回的 `ctx` 继续往下传；子调用用同一个 `ctx` 再 `Start`；
+- 或把业务 span 建成进程根的子 span：Go 用 `rt.Child(rt.Root(), "session")`，
+  Python 用 `with tracer.span("session", parent=tracer.root)`。
+
+指南里的示例按各自项目的真实形态演示了两种写法：tun-cake 挂进程根，
+agent-runtime/certwarden 由入口 `Start` 出新 trace 并向下传 `ctx`。
+
+## 统一目录与查询
+
+推荐生产目录为 `<trace-root>/<project>`，这样 `--project` 可以直接工作：
+
+```text
+/var/log/tracekit/
+├── platoon/
+├── tun-cake/
+├── agent-runtime/
+├── fwdstack/
+└── certwarden/
+```
+
+```bash
+tracekit tail  --dir /var/log/tracekit --project certwarden --level warn --json
+tracekit query --dir /var/log/tracekit/tun-cake --event 'queue.*' --level warn
+tracekit stats --dir /var/log/tracekit/agent-runtime --by event --top 20
+tracekit query --dir /var/log/tracekit/certwarden --event 'acme.issue.done' \
+  --agg p95 --agg-field dur
+```
+
+## 自验
+
+```bash
+# 文档片段 == 可运行源码；执行 4 个 Go 命令；跨语言运行 platoon 片段
+go test ./example/adoption/... -count=1 -v
+
+# 只跑某个项目的示例
+go test ./example/adoption/tun-cake -count=1 -v
+```
+
+`guide_test.go` 会读取每份 `docs/adoption/*.md` 中
+`<!-- e2e: example/adoption/... -->` 标记后的第一个代码块，要求它与源码逐字
+一致；随后用 `go run` 执行指南里印出的命令，并用 `tracekit.Query` 断言关键
+事件确实落盘。文档改了、代码没改（或反过来）都会让测试失败。
+
+## 状态（巡检 2026-12-12）
+
+| 项目 | `wt-tracekit` | 合入 main | 依赖形态 | 备注 |
+| --- | --- | --- | --- | --- |
+| platoon | `625ae7d` | ✅ | vendored Python SDK | 默认关闭，需显式开启 |
+| tun-cake | `9d36a3b` | ✅ | vendored `third_party/tracekit` | 热路径零分配 |
+| agent-runtime | `cfcde1a` | ❌ | `replace ../tracekit` | 合并前需改版本化依赖 |
+| fwdstack | `de62409` | ✅ | v0.1.0 → 建议升 v0.2.0 | CLI 仍是配置工具，未接数据面 |
+| certwarden | `7e1e28a` | ✅ | v0.1.0 → 建议升 v0.2.0 | ACME/HTTP 已完整接线 |
+
+后续动作与缺口见各指南末尾；总体差异见
+[`../integration-guide-v2.md`](../integration-guide-v2.md)。
