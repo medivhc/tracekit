@@ -47,7 +47,7 @@
 
 ### Go
 
-- [Go SDK v0.2 API 契约](sdk-api-v0.2.md)：稳定公开面、生命周期、错误语义与兼容策略。
+- [Go SDK v0.3 API 契约](sdk-api-v0.3.md)：稳定公开面、生命周期、错误语义与兼容策略。
 - [Go SDK 接入示例](sdk-integration.md)：最小服务、HTTP/worker span、关闭与排障。
 - [sdk/go/tracekitx README](../sdk/go/tracekitx/README.md)：包级快速参考。
 - [SDK 总览](../sdk/README.md)：Go/Python 的共同线格式与接入约定。
@@ -93,13 +93,15 @@
   SQLite 桥、固定负载集 ingest/query 的实测数据、复现命令与 CLI 回归门槛（T-14）。
 - [T-05 SDK/生态基准](t05-sdk-bench.md)：SDK 热路径与查询 QPS 的详细方法。
 - [T-11 发布回归](t11-release-regression.md)：v0.2.0 发布前的跨端回归结果。
+- [T-19 v0.3 发布回归](release/v03-regression.md)：全量测试与 CLI/query 冒烟证据。
 - [T-05 生态产品化](t05-ecosystem.md)：五项目接入前的生态盘点。
 
 ## 设计与发布
 
 - [设计文档 DESIGN](DESIGN.md)：事件模型、ring buffer、落盘与查询实现。
 - [发布流程](releasing.md)：版本号、tag、产物与回归清单。
-- [v0.2.0 发布说明](releases/v0.2.0.md)：本版本的公开面与兼容承诺。
+- [v0.3.0 发布说明](releases/v0.3.0.md)：本版本的公开面与兼容承诺。
+- [v0.2.0 发布说明（历史）](releases/v0.2.0.md)：上一版本的公开面与兼容承诺。
 - [产品视角验收（v0.2.0）](product-acceptance.md)：从 README 出发逐条跑通用户路径。
 - [CHANGELOG](../CHANGELOG.md)：按版本累积的变更记录。
 

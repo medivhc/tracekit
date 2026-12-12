@@ -12,8 +12,8 @@ out/ecosystem/
 都带 `sdk` 与 `version` 字段：
 
 ```json
-{"v":1,"event":"trace.start","level":"info","kv":{"sdk":"go","version":"0.2.0",...}}
-{"v":1,"event":"trace.start","level":"info","kv":{"sdk":"python","version":"0.2.0",...}}
+{"v":1,"event":"trace.start","level":"info","kv":{"sdk":"go","version":"0.3.0",...}}
+{"v":1,"event":"trace.start","level":"info","kv":{"sdk":"python","version":"0.3.0",...}}
 ```
 
 ## 运行
@@ -32,9 +32,9 @@ go run ./example/ecosystem -dir /tmp/trace-ecosystem
 输出示例：
 
 ```text
-gateway  events=8   sdk=go     version=0.2.0
+gateway  events=8   sdk=go     version=0.3.0
          db.query=1 http.request=1 http.response=1 span.end=1 span.start=2 trace.start=1 trace.stop=1
-worker   events=7   sdk=python version=0.2.0
+worker   events=7   sdk=python version=0.3.0
          job.claim=1 job.done=1 span.end=1 span.start=2 trace.start=1 trace.stop=1
 
 ecosystem: wrote NDJSON under ./out/ecosystem

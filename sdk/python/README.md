@@ -7,8 +7,8 @@
 - 与 Go 服务共用 `./out` 分段目录；
 - 在 Python 服务（certwarden agent、脚本、批处理）里补 span/事件。
 
-当前版本 **v0.2.0**，与 Go `tracekitx` v0.2 的生命周期/关闭语义对齐；读侧是
-v0.2.x 的加法 API，不改变 NDJSON schema。
+当前版本 **v0.3.0**，与 Go `tracekitx` v0.3 的生命周期/关闭语义对齐；读侧是
+v0.3.x 的加法 API，不改变 NDJSON schema。
 
 > 跨语言约束：`sdk/python/tests/test_go_alignment.py`、
 > `sdk/python/tests/test_reader.py`、`test_cli_contract.py` +
@@ -210,7 +210,7 @@ PYTHONPATH=sdk/python python3 sdk/python/examples/aggregate_report.py
 PYTHONPATH=sdk/python python3 sdk/python/examples/trace_timeline.py
 ```
 
-## 生命周期（与 Go v0.2 对齐）
+## 生命周期（与 Go v0.3 对齐）
 
 ```text
 Tracer():
@@ -306,7 +306,7 @@ tracer = Tracer(Config.from_env("CERTWARDEN", service="certwarden-agent"))
 - 写入使用后台线程 + 有界 ring，ring 满时丢最旧事件并在 `stats().dropped` 计数。
 - `trace.start` / `span.start` / `span.end` / `trace.stop` 事件命名与 Go 适配层一致。
 - 线程/协程传播使用 `contextvars`，`with tracer.span(...)` 对 asyncio 任务安全。
-- `VERSION`/`__version__` 为 `0.2.0`，与 `sdk/VERSION`、Go 模块版本一致；
+- `VERSION`/`__version__` 为 `0.3.0`，与 `sdk/VERSION`、Go 模块版本一致；
   `Stats` 新增 `rejected`/`closed`/`last_error`，`Tracer` 也暴露 `last_error`。
 - `trace.start` 写入 `sdk=python` 与 `version=VERSION`，与 Go 的
   `sdk=go`/`version=Version` 对齐，便于按 SDK 版本审计混合语言目录。
