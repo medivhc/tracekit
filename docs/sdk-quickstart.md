@@ -36,10 +36,14 @@ Python。两者写出完全相同的 NDJSON `v:1`，可以共用同一个 `./out
 
 ### Go
 
-SDK 与核心库在同一个 module：
+SDK 与核心库在同一个 module。模块声明路径是 `medivhc/tracekit`，与仓库 URL
+`github.com/medivhc/tracekit` 不同，因此不能直接 `go get` 该模块路径（会报
+`malformed module path`）；用 `require` + `replace` 固定版本：
 
 ```bash
-go get medivhc/tracekit@v0.2.0
+go mod edit -require=medivhc/tracekit@v0.2.0
+go mod edit -replace=medivhc/tracekit=github.com/medivhc/tracekit@v0.2.0
+go mod tidy
 ```
 
 ```go
@@ -274,7 +278,7 @@ tracekit query --dir ./out --event 'http.request.end' --agg p95 --agg-field dur
 ```
 
 注意：`--dir` 指向**分段目录**，不是单个 `*.ndjson` 文件；单文件用
-`--file`。目录不存在时查询返回空结果而不是报错。
+`--file`。目录不存在时会像其它坏路径一样在扫描前报错；空目录才返回空结果。
 
 ## 7. 常见错误（按症状）
 

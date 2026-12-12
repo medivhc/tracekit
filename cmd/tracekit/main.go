@@ -168,6 +168,15 @@ func runQuery(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		writeQueryExamples(stdout)
 		return nil
 	}
+	// Track explicit --agg-field even when it equals the default "dur". A bare
+	// value comparison cannot distinguish `--agg-field dur` from the default,
+	// and silently ignoring the flag makes the command dump every event.
+	aggFieldSet := false
+	fs.Visit(func(fl *flag.Flag) {
+		if fl.Name == "agg-field" {
+			aggFieldSet = true
+		}
+	})
 	if stdinArg {
 		o.files = append(o.files, "-")
 	}
@@ -197,7 +206,7 @@ func runQuery(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	}
 
 	if *agg == "" {
-		if *aggField != "dur" {
+		if aggFieldSet {
 			return errors.New("--agg-field requires --agg")
 		}
 	} else {

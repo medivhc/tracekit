@@ -423,7 +423,9 @@ if err := rt.Close(); err != nil { slog.Error("tracekit close", "err", err) }
 
 ## 接入约定（舰队统一）
 
-- 每个项目 `internal/` 直接 `go get medivhc/tracekit`
+- 每个项目 `internal/` 用 `require medivhc/tracekit v0.2.0` +
+  `replace medivhc/tracekit => github.com/medivhc/tracekit v0.2.0` 引入（模块
+  路径与仓库 URL 不同，不能直接 `go get` 该模块路径）
 - 关键事件点：模块边界（入队/出队/丢弃/重试）、错误路径、状态迁移、外部调用耗时
 - 项目 CI 必须 `go vet` + tracekit 事件覆盖 smoke test
 

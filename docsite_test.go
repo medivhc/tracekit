@@ -293,3 +293,45 @@ func TestDocsIndexCoversAllDocs(t *testing.T) {
 			len(missing), strings.Join(missing, "\n"))
 	}
 }
+
+// TestDocsGoModuleInstall pins the install path that actually works. The
+// module declares "medivhc/tracekit" while the repository lives at
+// github.com/medivhc/tracekit, so `go get medivhc/tracekit` fails with
+// "malformed module path: missing dot in first path element". Onboarding docs
+// must pair require with a versioned replace instead.
+func TestDocsGoModuleInstall(t *testing.T) {
+	root := repoRoot(t)
+	for _, rel := range []string{
+		"README.md",
+		"docs/sdk-quickstart.md",
+		"sdk/go/tracekitx/README.md",
+	} {
+		body, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatalf("read %s: %v", rel, err)
+		}
+		text := string(body)
+		if strings.Contains(text, "go get medivhc/tracekit") {
+			t.Errorf("%s recommends `go get medivhc/tracekit`, which fails; use require + replace", rel)
+		}
+		if !strings.Contains(text, "replace medivhc/tracekit") {
+			t.Errorf("%s does not document `replace medivhc/tracekit` for external modules", rel)
+		}
+	}
+}
+
+// TestGitignoreCoversOnboardingArtifacts keeps the quickstart from dirtying
+// the worktree: README and docs build to ./bin/tracekit and write ./traces or
+// ./out, so all three must stay out of git.
+func TestGitignoreCoversOnboardingArtifacts(t *testing.T) {
+	body, err := os.ReadFile(filepath.Join(repoRoot(t), ".gitignore"))
+	if err != nil {
+		t.Fatalf("read .gitignore: %v", err)
+	}
+	text := string(body)
+	for _, want := range []string{"/bin/", "/traces/", "/out/"} {
+		if !strings.Contains(text, want) {
+			t.Errorf(".gitignore does not ignore onboarding artifact %s", want)
+		}
+	}
+}
