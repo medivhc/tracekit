@@ -14,12 +14,11 @@ import (
 	"log"
 	"math/rand"
 	"net/http"
-	"os"
 	"os/signal"
-	"syscall"
 	"time"
 
 	"medivhc/tracekit"
+	"medivhc/tracekit/internal/platform"
 )
 
 func main() {
@@ -54,7 +53,7 @@ func main() {
 	mux.HandleFunc("/job", handleJob)
 
 	srv := &http.Server{Addr: *addr, Handler: mux}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(context.Background(), platform.Signals()...)
 	defer stop()
 	go func() {
 		<-ctx.Done()

@@ -49,6 +49,23 @@ PYTHONPATH=/path/to/tracekit/sdk/python python3 your_service.py
 
 维护者发版流程见 [`docs/releasing.md`](docs/releasing.md)。
 
+### 平台支持（Linux / Windows / Android）
+
+核心库、Go SDK 和 CLI 都是纯 Go（`CGO_ENABLED=0`），Windows 与 Android
+（Termux）和 Linux 使用同一套安装/查询语义。平台差异（盘符/UNC 路径、
+Ctrl+C 与 SIGTERM、权限、SQLite/WAL、Android 私有目录）和两平台冒烟脚本见
+[`docs/PLATFORMS.md`](docs/PLATFORMS.md)。
+
+```powershell
+# Windows
+.\scripts\windows-smoke.ps1
+```
+
+```bash
+# Android / Termux
+scripts/termux-smoke.sh
+```
+
 ## 快速上手（3 步）
 
 目标：不写代码、不启服务，5 分钟内走完 build → capture → query 的排障闭环。

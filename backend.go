@@ -1,6 +1,7 @@
 package tracekit
 
 import (
+	"path/filepath"
 	"bufio"
 	"fmt"
 	"os"
@@ -170,7 +171,7 @@ func (s *ndjsonSink) SinkStats() SinkStats {
 
 func (s *ndjsonSink) openSegment() error {
 	for {
-		name := fmt.Sprintf("%s/tracekit-%020d-%06d.ndjson", s.dir, s.startNS, s.segSeq)
+		name := filepath.Join(s.dir, fmt.Sprintf("tracekit-%020d-%06d.ndjson", s.startNS, s.segSeq))
 		s.segSeq++
 		f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 		if err != nil {

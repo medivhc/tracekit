@@ -13,17 +13,17 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
-	"syscall"
 	"time"
 
 	"medivhc/tracekit"
+	"medivhc/tracekit/internal/platform"
 )
 
 // defaultProjectRoot is used when --project is given without --dir/--file.
 const defaultProjectRoot = "./out"
 
 func runTail(args []string, stdout, stderr io.Writer) error {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(context.Background(), platform.Signals()...)
 	defer stop()
 	return runTailContext(ctx, args, stdout, stderr)
 }

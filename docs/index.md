@@ -17,6 +17,8 @@
 ## 快速开始
 
 - [仓库 README](../README.md)：安装 CLI/Go/Python、三步上手与 FAQ。
+- [平台支持（Linux/Windows/Android）](PLATFORMS.md)：安装、路径/信号/权限差异、
+  Termux 与 emulator 验证、三平台 ring 基准。
 - [三步上手与演示数据](t08-onboarding.md)：不写业务代码也能生成一份可查询的数据。
 - [示例 demo](../example/demo/README.md)：确定性事件生成器与查询演练。
 - [双语言示例 ecosystem](../example/ecosystem/README.md)：Go gateway + Python worker
