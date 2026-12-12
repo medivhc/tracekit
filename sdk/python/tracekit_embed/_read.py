@@ -34,6 +34,7 @@ from dataclasses import dataclass, field as _dc_field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple, Union
 
+from ._errors import QueryError
 from ._schema import Level, rfc3339_ns, try_parse_level
 
 # Mirrors tracekit.maxLineBytes. A single event is far smaller; oversized
@@ -41,10 +42,6 @@ from ._schema import Level, rfc3339_ns, try_parse_level
 MAX_LINE_BYTES = 8 << 20
 
 _EVENT_GLOB_CHARS = "*?["
-
-
-class QueryError(ValueError):
-    """Raised when a segment cannot be read or a filter is invalid."""
 
 
 # ---------------------------------------------------------------------------
@@ -898,7 +895,8 @@ class Reader:
     def query(self, **kwargs: Any) -> List[Event]:
         return query(self.filter(**kwargs))
 
-    __call__ = query
+    def __call__(self, **kwargs: Any) -> List[Event]:
+        return self.query(**kwargs)
 
     def count(self, **kwargs: Any) -> int:
         total = 0

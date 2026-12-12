@@ -20,8 +20,21 @@ from collections import deque
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import Any, Deque, Dict, Iterable, Iterator, List, Optional, Tuple
+from types import TracebackType
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Deque,
+    Dict,
+    Iterable,
+    Iterator,
+    List,
+    Optional,
+    Tuple,
+    Type,
+)
 
+from ._errors import ErrClosed, ErrInvalidConfig
 from ._schema import (
     Bool,
     Dur,
@@ -38,23 +51,13 @@ from ._schema import (
     try_parse_level,
 )
 
+if TYPE_CHECKING:  # pragma: no cover - imports for type checkers only
+    from ._read import AggResult, Event, Reader
+
 DEFAULT_CAPACITY = 65536
 DEFAULT_SEGMENT_BYTES = 8 << 20
 DEFAULT_FLUSH_INTERVAL = 0.1
 VERSION = "0.2.0"
-
-
-class ErrClosed(RuntimeError):
-    """Raised by flush() after close(), mirroring tracekit.ErrClosed."""
-
-
-class ErrInvalidConfig(ValueError):
-    """Raised for invalid tracer configuration.
-
-    Mirrors ``tracekitx.ErrInvalidConfig`` so Go and Python callers can handle
-    startup failures the same way. It subclasses ``ValueError`` to stay
-    backward compatible with earlier Python SDK releases.
-    """
 
 
 @dataclass
@@ -648,7 +651,7 @@ class Tracer:
             self._ring.wait_idle(5.0)
         self._sink.flush()
 
-    def snapshot(self) -> List[dict]:
+    def snapshot(self) -> List[Dict[str, Any]]:
         if not self._enabled or self._ring is None:
             return []
         out = []
@@ -722,7 +725,7 @@ class Tracer:
 
     # -- read side ---------------------------------------------------------
 
-    def reader(self) -> Any:
+    def reader(self) -> "Reader":
         """Return a :class:`tracekit_embed.Reader` bound to this tracer's dir.
 
         Reads work after close(), matching Go ``Runtime.Query``. A memory-only
@@ -732,11 +735,11 @@ class Tracer:
 
         return Reader(self._dir)
 
-    def query(self, **kwargs: Any) -> List[Any]:
+    def query(self, **kwargs: Any) -> List["Event"]:
         """Read persisted events; mirrors Go ``Runtime.Query``."""
         return self.reader().query(**kwargs)
 
-    def scan(self, **kwargs: Any) -> Iterator[Any]:
+    def scan(self, **kwargs: Any) -> Iterator["Event"]:
         """Stream persisted events from this tracer's segment directory."""
         return self.reader().scan(**kwargs)
 
@@ -744,20 +747,23 @@ class Tracer:
         """Count persisted events matching the filters."""
         return self.reader().count(**kwargs)
 
-    def aggregate(self, mode: str = "avg", field: str = "dur", **kwargs: Any) -> Any:
+    def aggregate(self, mode: str = "avg", field: str = "dur",
+                  **kwargs: Any) -> "AggResult":
         """Aggregate one numeric kv field from this tracer's segments."""
         return self.reader().aggregate(mode=mode, field=field, **kwargs)
 
     def __enter__(self) -> "Tracer":
         return self
 
-    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+    def __exit__(self, exc_type: Optional[Type[BaseException]],
+                 exc: Optional[BaseException],
+                 tb: Optional[TracebackType]) -> None:
         self.close()
 
 
-def load_events(directory: str) -> List[dict]:
+def load_events(directory: str) -> List[Dict[str, Any]]:
     """Read every ``*.ndjson`` segment in *directory*, in name order."""
-    out: List[dict] = []
+    out: List[Dict[str, Any]] = []
     for name in sorted(glob.glob(os.path.join(directory, "*.ndjson"))):
         try:
             with open(name, "r", encoding="utf-8") as fh:

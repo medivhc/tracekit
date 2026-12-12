@@ -83,7 +83,8 @@ Go writer 与 Python writer 都按下面的顺序输出，测试逐行断言 key
 
 ## 5. Python 读侧错误（p23 / T17）
 
-读侧错误统一带**文件名 + 行号 + 修复方式**（`QueryError`，`ValueError` 子类）：
+读侧错误统一带**文件名 + 行号 + 修复方式**（`QueryError`，`ValueError` 与
+`TracekitError` 的子类）：
 
 | 症状 | 错误文本关键片段 | 修复 |
 | --- | --- | --- |

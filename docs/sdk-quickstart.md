@@ -125,9 +125,10 @@ finally:
   文件也不产生事件。
 - 非法级别、容量、分段、刷新间隔是**启动错误**：Go 返回
   `errors.Is(err, ErrInvalidConfig)`，Python 抛 `ErrInvalidConfig`（`ValueError`
-  子类，兼容旧代码），错误文本带变量名和实际值。
+  与 `TracekitError` 子类，兼容旧代码），错误文本带变量名和实际值。
 - 关闭后 `Stats/Snapshot/Query/LastError` 仍可读；`Flush` 返回
-  `ErrClosed`（Python `ErrClosed`）。
+  `ErrClosed`（Python `ErrClosed`，同时是 `RuntimeError` 与 `TracekitError`
+  子类）。Python 侧可用 `except TracekitError` 统一兜底。
 
 ## 4. Step 3 — 每个请求或任务一个 span
 

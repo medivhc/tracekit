@@ -209,6 +209,34 @@ st = tracer.stats()
 print(st.emitted, st.rejected, st.closed)
 ```
 
+## 异常层次
+
+SDK 主动抛出的错误都继承自 `TracekitError`，可以按具体类型处理，也可以一次
+捕获整族错误；具体类保留历史内置基类，旧的 `except ValueError` /
+`except RuntimeError` 代码无需修改：
+
+| 异常 | 基类 | 何时抛出 |
+| --- | --- | --- |
+| `TracekitError` | `Exception` | 所有 SDK 主动错误的公共基类 |
+| `ErrInvalidConfig` | `TracekitError`、`ValueError` | `Tracer` / `Config.from_env` 的配置或环境变量非法 |
+| `ErrClosed` | `TracekitError`、`RuntimeError` | `close()` 之后调用 `flush()` |
+| `QueryError` | `TracekitError`、`ValueError` | 坏段/坏行、非法过滤、`since > until` |
+
+```python
+from tracekit_embed import QueryError, TracekitError
+
+try:
+    events = tracer.query()
+except QueryError:
+    ...   # 数据或过滤条件需要修正
+except TracekitError:
+    ...   # 其他 SDK 错误
+```
+
+`TracekitError` 只覆盖 SDK 主动抛出的错误；底层 I/O 保持 Python 标准异常，
+例如显式文件不存在仍是 `FileNotFoundError`。读侧遇到坏行仍抛 `QueryError`
+（带 `<path>:<line>`），诊断期可用 `skip_bad=True` 先跳过。
+
 ## 环境变量
 
 `Config.from_env(prefix, service=None)` 与 Go 的
@@ -244,6 +272,8 @@ tracer = Tracer(Config.from_env("CERTWARDEN", service="certwarden-agent"))
   `Stats` 新增 `rejected`/`closed`。
 - `trace.start` 写入 `sdk=python` 与 `version=VERSION`，与 Go 的
   `sdk=go`/`version=Version` 对齐，便于按 SDK 版本审计混合语言目录。
+- 包内自带 PEP 561 `py.typed` 与内联类型标注，`mypy`/`pyright`/IDE 可直接
+  推断 `Tracer`、`Reader`、`Event`、`QueryFilter` 和异常类型的签名。
 
 ## 常见错误
 
@@ -314,6 +344,12 @@ PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -t sdk/py
   与零 id、Unicode/控制字符往返、uint64 id。
 - `test_error_messages.py`：读侧错误文本带字段名、`<path>:<line>` 与修复
   建议（空过滤、坏行、超长行、非法级别/时间）。
+- `test_errors.py`：`TracekitError` 公共基类、`ValueError`/`RuntimeError`
+  兼容基类与子模块重导出同一对象。
+- `test_typing.py`：`py.typed` 随包发布、所有函数完整标注、`__all__` 可解析、
+  读侧 helper 返回具体类型而非 `Any`。
+- `test_readme_snippets.py`：编译 README 全部 Python 代码块，并真实运行两个
+  自包含 quickstart 片段，断言落盘事件与数值类型。
 
 互相兼容性由仓库根目录的 Go 测试双向验证：`TestPythonSDKInterop` 用
 Python 写、Go 读；`TestPythonReadSDKInterop` 用 Go 写、Python 读；
