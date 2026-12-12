@@ -37,6 +37,7 @@
 | 坏行 | `SkipBad=false` 返回 `path:line` | `scan` 同；`load_events` 宽松跳过 | 同；`--skip-bad` 跳过 | `skip_bad` 同时跳过超长行 |
 | `--limit` 跨文件 | `QueryFilter.Limit` | `scan(limit=)` | `--limit` | 命中计数跨段 |
 | 空目录 | 返回空结果 | 返回空迭代 | 返回空结果（合法） | 缺失路径仍是错误 |
+| NDJSON 顶层字段 | 固定顺序 `v,ts,ts_ns,level,trace,span,parent,event,kv` | 同顺序；`to_dict()` 同 | 读取时忽略未知字段 | 任一侧改字段/顺序都会让 Go/Python 用例同时失败 |
 
 ## 2. 可执行用例
 
@@ -45,7 +46,8 @@
 | Go 核心 | [`contract_matrix_test.go`](../contract_matrix_test.go)：`TestContractMatrixFieldOperators`、`TestContractMatrixEventPatterns`、`TestContractMatrixCoreLevels` |
 | Go SDK | [`sdk/go/tracekitx/contract_matrix_test.go`](../sdk/go/tracekitx/contract_matrix_test.go)：`TestSDKContractFieldOperators`、`TestSDKContractTimeWindowIsInclusive`、`TestSDKContractDefaultsToRuntimeDir`、`TestSDKContractQueryErrorSemantics`、`TestSDKContractCloseSemantics`、`TestSDKContractPythonFieldOperators` |
 | CLI | [`cmd/tracekit/contract_matrix_test.go`](../cmd/tracekit/contract_matrix_test.go)：`TestCLIContractFieldOperators`、`TestCLIContractEventPatterns`、`TestCLIContractLevelAliases`、`TestCLIContractRelativeTime`、`TestCLIContractErrorSemantics`、`TestCLIContractStreamingBoundaries` |
-| Python SDK | [`sdk/python/tests/test_contract_matrix.py`](../sdk/python/tests/test_contract_matrix.py)：`FieldOperatorMatrixTest`、`LevelMatrixTest`、`EncodingMatrixTest`、`StreamingBoundaryTest`、`ErrorSemanticsTest`、`TimeAndIdentityMatrixTest` |
+| Python SDK | [`sdk/python/tests/test_contract_matrix.py`](../sdk/python/tests/test_contract_matrix.py)：`FieldOperatorMatrixTest`、`LevelMatrixTest`、`EncodingMatrixTest`、`StreamingBoundaryTest`、`ErrorSemanticsTest`、`TimeAndIdentityMatrixTest`；[`test_wire_alignment.py`](../sdk/python/tests/test_wire_alignment.py)：顶层字段顺序/类型、Go 行解码、未知字段忽略 |
+| 双端字段对齐 | [`wire_alignment_test.go`](../wire_alignment_test.go)：`TestPythonSDKNDJSONFieldAlignment` 让 Go/Python 各写一个分段，逐行比较顶层 key 顺序并用 `DecodeLine` 读回 |
 
 其中 `TestSDKContractPythonFieldOperators` 会让 Python SDK 用同一份 fixture 写出
 NDJSON，再由 Go SDK 跑全部字段算子，确保编码端与读取端没有各自“自洽但互不
