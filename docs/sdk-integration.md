@@ -11,6 +11,7 @@
 go run ./example/sdk-minimal -dir ./out
 go run ./example/sdk-http -addr :8097 -dir ./out
 go run ./example/sdk-workers
+go run ./example/sdk-errors -dir ./out   # 错误语义可运行示例
 ```
 
 ## 1. 最小服务（3 行接入）
@@ -161,6 +162,26 @@ SDK 不 panic、不阻塞业务；错误只从显式返回 error 的入口出来
   与 `errors.Is(err, fs.ErrNotExist)` 仍然有效。
 - **nil runtime** 所有方法安全：emit/span no-op，`Close/Flush/Query` 返回零值。
 - **禁用 runtime**（`*_TRACE=off`）与 nil 类似，但不创建文件；`Enabled()==false`。
+
+### 5.1 可运行错误示例
+
+[`example/sdk-errors`](../example/sdk-errors/main.go) 把上表跑成一段可执行代码，
+并在测试中断言每种错误仍可按文档判定：
+
+```bash
+go run ./example/sdk-errors -dir ./out
+# config: tracekitx: invalid config: capacity must be >= 0, got -1
+# closed: tracekit: closed
+# query: tracekitx: query: ...missing.ndjson: no such file or directory
+# read-back: 4 events, errors.demo.start=1
+```
+
+它覆盖：
+
+- `Init(Config{Capacity:-1})` → `errors.Is(err, ErrInvalidConfig)`；
+- `Close()` 后 `Flush()` → `errors.Is(err, ErrClosed)`，重复 `Close` 无副作用；
+- 查询缺失文件 → 前缀 `tracekitx: query:` 且 `errors.Is(err, fs.ErrNotExist)`；
+- 关闭后 `Query` 仍能读回已落盘事件。
 
 推荐启动模板：
 

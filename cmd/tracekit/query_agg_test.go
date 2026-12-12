@@ -136,6 +136,23 @@ func TestQueryAggregateOutputFormats(t *testing.T) {
 	if out != wantLogfmt {
 		t.Fatalf("logfmt = %q, want %q", out, wantLogfmt)
 	}
+
+	out, _, err = runQueryString(t, append(args, "table"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := nonEmptyLines(out)
+	if len(lines) != 2 {
+		t.Fatalf("table = %q, want header + row", out)
+	}
+	wantHeader := []string{"AGG", "FIELD", "VALUE", "EVENTS", "SAMPLES", "SKIPPED"}
+	if got := strings.Fields(lines[0]); !equalStrings(got, wantHeader) {
+		t.Fatalf("table header = %v, want %v", got, wantHeader)
+	}
+	wantRow := []string{"sum", "dur", "600", "5", "3", "2"}
+	if got := strings.Fields(lines[1]); !equalStrings(got, wantRow) {
+		t.Fatalf("table row = %v, want %v", got, wantRow)
+	}
 }
 
 func TestQueryAggregateEmptyAndValidation(t *testing.T) {
@@ -159,6 +176,7 @@ func TestQueryAggregateEmptyAndValidation(t *testing.T) {
 		{"unknown mode", []string{"--dir", dir, "--agg", "median"}, []string{"--agg", "median", "sum", "avg", "p95"}},
 		{"empty field", []string{"--dir", dir, "--agg", "sum", "--agg-field", ""}, []string{"--agg-field", "empty"}},
 		{"field without agg", []string{"--dir", dir, "--agg-field", "wait"}, []string{"--agg-field", "--agg"}},
+		{"default field without agg", []string{"--dir", dir, "--agg-field", "dur"}, []string{"--agg-field", "--agg"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

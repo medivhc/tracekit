@@ -18,7 +18,10 @@
 [`docs/sdk-quickstart.md`](../../../docs/sdk-quickstart.md)。可运行版本：
 [`example/sdk-quickstart`](../../../example/sdk-quickstart)。
 
-1. **加依赖**：同一 module 内直接 import；外部服务 `go get medivhc/tracekit@v0.2.0`。
+1. **加依赖**：同一 module 内直接 import；外部服务用
+   `require medivhc/tracekit v0.2.0` + `replace medivhc/tracekit =>
+   github.com/medivhc/tracekit v0.2.0`（模块路径与仓库 URL 不同，不能直接
+   `go get` 该模块路径）。
 2. **启动时初始化一次**：`tracekitx.InitFromEnv("MYAPP", "myapp")`，用
    `errors.Is(err, tracekitx.ErrInvalidConfig)` 区分配置错误。
 3. **每个请求/任务一个 span**：`ctx, span := rt.Start(ctx, "job.handle")`，

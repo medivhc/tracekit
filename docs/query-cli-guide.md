@@ -1,6 +1,6 @@
 # tracekit query CLI 实战指南
 
-> 适用：tracekit v0.2.0+（`query` 已支持 `--format logfmt`、`--agg`、时间窗与 stdin）
+> 适用：tracekit v0.2.0+（`query` 已支持 `--format text|table|logfmt`、`--agg`、时间窗与 stdin）
 > 目标：把 NDJSON 分段查成可行动的结论。本文给出 **5 个典型查询场景**，以及
 > 基于实测数据的性能提示。
 >
@@ -91,8 +91,13 @@ tracekit query --dir ./traces --last 10m
 - 相对 duration（`10m`、`1h30m`）与 `now`、`today`、`yesterday`。
 
 相对 duration 表示“从现在往回推”，所以 `--since 30m` 是 30 分钟前，`--until
-5m` 是 5 分钟前。`--last` 不能和 `--since`/`--until` 同时使用。日期/无时区的
-绝对时间按本地时区解释，输出统一为 UTC；跨机器排障建议显式写 `Z`。
+5m` 是 5 分钟前。纯整数按 Unix 时间解释：`--since 0` 从 epoch 开始（保留全部
+事件），`--until 0` 则只匹配 epoch 及更早的事件；要表达“从现在起的零长度
+窗口”请用 `--last 0s`。`--last` 不能和 `--since`/`--until` 同时使用。日期/无
+时区的绝对时间按本地时区解释，输出统一为 UTC；跨机器排障建议显式写 `Z`。
+
+`--kv` 的 `=` 与 `==` 等价（`--kv status==500` 与 `--kv status=500` 相同）。
+显式给 `--agg-field` 但不给 `--agg` 会报错，避免拼写错误被静默忽略。
 
 ### 1.4 输出格式
 
@@ -100,18 +105,31 @@ tracekit query --dir ./traces --last 10m
 | --- | --- |
 | `--format jsonl`（默认） | 一行一个 JSON 事件，适合 `jq`、再次喂给 `query` |
 | `--format text` | 对齐表头 + 缩进排序 kv，适合人眼排查 |
+| `--format table` | 固定列宽表格 + 表头，一行一事件，适合横向扫读 |
 | `--format logfmt` | 一行一个 `key=value`，适合 `grep`/`awk`/`cut` |
 
-三种格式只改变展示，不改变过滤、顺序或 `--limit` 语义。
+四种格式只改变展示，不改变过滤、顺序或 `--limit` 语义。
+
+`table` 的列固定为 `TIME LEVEL EVENT TRACE SPAN PARENT KV`；`KV` 列是排序后的
+紧凑 `k=v` 列表，因此任意字段都能显示，不需要预先把字段名变成列。即使没有命中，
+也会输出一行表头（方便区分“没有数据”和“查询失败”）。该格式逐行输出，内存占用
+不随结果集增长。
 
 ```text
 # text
 2026-12-12T01:52:07.983Z  ERROR  db.query                        trace=0x9f0000000000000a span=0x5a00000000000093 parent=0x5a00000000000091
     dur=9246249 err=deadlock ok=false op=select rows=0 svc=checkout table=items
 
+# table
+TIME                      LEVEL  EVENT                           TRACE               SPAN                PARENT              KV
+2026-12-12T01:52:07.983Z  ERROR  db.query                        0x9f0000000000000a  0x5a00000000000093  0x5a00000000000091  dur=9246249 err=deadlock ok=false op=select rows=0 svc=checkout table=items
+
 # logfmt
 ts=2026-12-12T01:52:07.983475693Z level=error event=db.query trace=0x9f0000000000000a span=0x5a00000000000093 parent=0x5a00000000000091 dur=9246249 err=deadlock ok=false op=select rows=0 svc=checkout table=items
 ```
+
+表头与事件名较长时可能把右侧列推后；这与 `text` 格式的行为一致，不会截断事件名
+或字段值。
 
 JSONL 的字段与落盘 schema 一致：`v`、`ts`、`ts_ns`、`level`、`trace`、`span`、
 `parent`、`event`、`kv`，事件被截断时还有 `trunc`。输出经过重新编码，字段顺序
@@ -132,6 +150,65 @@ tracekit query --dir ./traces --event 'http.request.done' \
   `skipped`：字段缺失或非数值的事件数，不会当作 0。
 - `p95` 使用 nearest-rank：排序后取 `ceil(0.95*n)`；没有样本时 `value=0`。
 - 值的单位跟随字段。tracekit 的 `Dur` 是纳秒，所以 `33481966` 表示约 33.5ms。
+
+### 1.6 常见一行命令速查
+
+复制即用；默认数据目录为 `./traces`，按需替换。
+
+```bash
+# 最近 15 分钟的 warn/error，表格扫读
+tracekit query --dir ./traces --last 15m --level warn --format table
+
+# 只看 error 及以上，限制 20 条
+tracekit query --dir ./traces --last 1h --level error --limit 20 --format text
+
+# 跟一条 trace 的全链路
+tracekit query --dir ./traces --trace 0x9f0000000000000a --format table
+
+# 某个 span 的直接子事件
+tracekit query --dir ./traces --parent 0x5a00000000000091 --format table
+
+# 5xx HTTP 请求（数值比较）
+tracekit query --dir ./traces --event 'http.request.done' --kv 'status>=500' --format logfmt
+
+# 慢 DB 查询（dur 直接用 5ms，不必换算纳秒）
+tracekit query --dir ./traces --event 'db.query' --kv 'dur>=5ms' --format table
+
+# 入站队列中长度 >= 1000 的事件（event glob + 两个 kv 条件，AND）
+tracekit query --dir ./traces --event 'queue.*' \
+  --kv 'queue=inbound' --kv 'len>=1000' --format logfmt
+
+# 失败且错误信息含 deadlock 的 DB 事件
+tracekit query --dir ./traces --event 'db.query' \
+  --kv 'ok=false' --kv 'err~deadlock' --format table
+
+# 有/没有 reason 字段
+tracekit query --dir ./traces --event 'queue.drop' --kv reason --format logfmt
+tracekit query --dir ./traces --event 'queue.*' --kv '!reason' --format logfmt
+
+# 最近 30 分钟 HTTP p95 延迟
+tracekit query --dir ./traces --event 'http.request.done' \
+  --last 30m --agg p95 --agg-field dur --format text
+
+# 最近 30 分钟总字节数
+tracekit query --dir ./traces --event 'http.request.done' \
+  --last 30m --agg sum --agg-field bytes --format logfmt
+
+# 实时管道：只保留入站队列的 logfmt 行
+tail -f /var/log/tracekit/*.ndjson \
+  | tracekit query - --event 'queue.*' --kv 'len>=64' --format logfmt \
+  | grep 'queue=inbound'
+
+# 默认 JSONL 接 jq，只取关键字段
+tracekit query --dir ./traces --level error \
+  | jq -c '{ts, event, trace, kv}'
+
+# 先看量和分布，再决定查什么
+tracekit stats --dir ./traces --by event --top 10
+```
+
+写错参数或过滤语法时，CLI 会给出下一步提示（例如 `did you mean --format?`）。
+`tracekit query --help` 看完整语法，`tracekit query --examples` 看多步管道示例。
 
 ## 2. 五个典型查询场景
 
@@ -370,19 +447,20 @@ tracekit stats --dir ./traces --by level --json
 基准环境：Linux amd64、共享 20 核、页缓存已预热；每场景 1 次预热 + 5 次测量取
 中位，stdout 写 `/dev/null`。数据集为 10 MB / 38,778 事件 和 100 MB / 387,552
 事件（6 段）。完整表格与复现方式见 [`benchmarks.md` §5](benchmarks.md#5-query-cli-端到端t-09)。
+下表取两轮各 5 次中位中较慢的一轮：
 
 | 场景 | 10 MB | 100 MB |
 | --- | ---: | ---: |
-| 全量输出 `all` | 335 ms | 3,441 ms |
-| `--event 'http.*'` | 297 ms | 2,578 ms |
-| `--level warn` | 249 ms | 2,090 ms |
-| `--kv 'status>=500'` | 229 ms | 2,219 ms |
-| 时间窗（约 95% 命中） | 331 ms | 3,550 ms |
-| `--limit 100` | 5 ms | 6 ms |
-| `--format text --limit 1000` | 12 ms | 16 ms |
-| `--agg p95 --agg-field dur` | 257 ms | 2,807 ms |
-| stdin `-` + `http.*` | 331 ms | 3,094 ms |
-| 峰值 RSS | 12 MB | 12 MB（p95 15 MB） |
+| 全量输出 `all` | 358 ms | 3,756 ms |
+| `--event 'http.*'` | 323 ms | 3,149 ms |
+| `--level warn` | 232 ms | 2,415 ms |
+| `--kv 'status>=500'` | 221 ms | 2,243 ms |
+| 时间窗（约 95% 命中） | 358 ms | 3,485 ms |
+| `--limit 100` | 6–12 ms | 4–7 ms |
+| `--format text --limit 1000` | 16–20 ms | 11–18 ms |
+| `--agg p95 --agg-field dur` | 247–271 ms | 2,810–2,907 ms |
+| stdin `-` + `http.*` | 305–317 ms | 2,560–3,024 ms |
+| 峰值 RSS | 12 MB | 12 MB（p95 16 MB） |
 
 结论与可操作建议：
 
@@ -395,17 +473,18 @@ tracekit stats --dir ./traces --by level --json
 3. **选择性过滤能省输出编码，但不能省解码。** `--level`/`--kv` 仍会解析每一行；
    从基准看，选择性过滤约 44–48 MB/s，全量输出约 29 MB/s，差额主要花在逐条
    重新编码和写出。
-4. **只关心数字时用 `--agg`。** 聚合不输出逐条事件，100 MB p95 为 2.8 s，快于
-   全量 3.4 s。`sum`/`avg` 是 O(1) 内存；`p95` 需要保留样本，内存随样本数增长，
-   但仍远小于输入（100 MB 时峰值约 15 MB）。
+4. **只关心数字时用 `--agg`。** 聚合不输出逐条事件，100 MB p95 为 2.81–2.91 s，
+   快于全量 3.6–3.8 s。`sum`/`avg` 是 O(1) 内存；`p95` 需要保留样本，内存随
+   样本数增长，但仍远小于输入（100 MB 时峰值约 16 MB）。
 5. **只关心“有多少”时用 `stats`。** 它同样要扫描解码，但不逐条写 stdout，适合
    作为排障第一步；不要用 `query | wc -l` 代替，后者还要付出格式化/管道成本。
-6. **默认 JSONL，展示才用 text/logfmt。** JSONL 最适合继续喂给 `jq` 或下一次
-   `query`；`text`/`logfmt` 是终端阅读和 `grep`/`awk` 的终点格式。不要为了
-   “好看”在长管道中间转 text。
-7. **stdin 多一次管道复制。** 100 MB 的 stdin 查询比同过滤的文件路径慢约 20%
-   （3.09 s vs 2.58 s）。实时 `tail -f` 场景这点开销通常可接受；离线大批量优先
-   直接 `--dir`/`--file`。
+6. **默认 JSONL，展示才用 text/table/logfmt。** JSONL 最适合继续喂给 `jq` 或
+   下一次 `query`；`text`/`table`/`logfmt` 是终端阅读和 `grep`/`awk` 的终点格式。
+   `table` 逐行输出、内存恒定，但列宽按常见长度固定，超长事件名会推后右侧列；
+   不要为了“好看”在长管道中间转成表格。
+7. **stdin 多一次管道复制。** 100 MB 的 stdin 查询（2.56–3.02 s）与同过滤的
+   文件路径（3.10–3.15 s）同量级。实时 `tail -f` 场景这点开销通常可接受；离线
+   大批量优先直接 `--dir`/`--file`。
 8. **按需要开 `--skip-bad`。** 它适合正在写入、可能截断的分段；正常归档数据
    不开，避免掩盖真正的坏行。文件尾部的半行本来就会忽略，stdin 的 EOF 则会解析
    最后一行。

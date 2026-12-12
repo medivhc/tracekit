@@ -12,7 +12,7 @@
 | README / 快速开始 | [仓库 README](../README.md) | 安装、三步上手、查询速查、FAQ |
 | SDK | [SDK 总览](../sdk/README.md) | Go/Python API、接入模板、错误语义 |
 | 查询语法 | [query CLI 实战指南](query-cli-guide.md) | 过滤、时间窗、输出格式、聚合 |
-| 性能基准 | [性能基准](benchmarks.md) | ring 写入、Query QPS、CLI/SDK/桥端到端 |
+| 性能基准 | [性能基准](benchmarks.md) | ring 写入、Query QPS、CLI/SDK/桥端到端、固定负载集 ingest/query |
 
 ## 快速开始
 
@@ -71,12 +71,13 @@
 - [P3 查询 UX](p3-query-ux.md)：`--format text`、`-` 管道输入、帮助文案。
 - [T-07 CLI UX](t07-query-cli-ux.md)：示例、错误提示与退出码。
 - [T-09 聚合与打磨](t09-query-polish.md)：`--agg sum|avg|p95` 与 SDK 错误文案。
+- [T-15 CLI UX](t15-cli-ux.md)：`--format table` 表格输出与常见一行命令速查。
 - [SQLite 历史桥](p5-bridge.md)：`tracekit bridge` 的离线/历史查询路径。
 
 ## 性能基准
 
 - [性能基准](benchmarks.md)：ring 写入、Query QPS、Python SDK、CLI 10/100 MB、
-  SQLite 桥的实测数据与复现命令。
+  SQLite 桥、固定负载集 ingest/query 的实测数据、复现命令与 CLI 回归门槛（T-14）。
 - [T-05 SDK/生态基准](t05-sdk-bench.md)：SDK 热路径与查询 QPS 的详细方法。
 - [T-11 发布回归](t11-release-regression.md)：v0.2.0 发布前的跨端回归结果。
 - [T-05 生态产品化](t05-ecosystem.md)：五项目接入前的生态盘点。
@@ -91,8 +92,11 @@
 
 ## 历史工作包
 
-- [集成审计](integration-audit.md)：五项目接入审计的过程与结论。
+- [WT-A 接入覆盖巡检](integration-audit.md)：五项目关键事件 ≥3 类、生产接线与全量测试复核。
+- [T-07 集成审计](integration-audit-t07.md)：原始五项目审计的过程与结论。
 - [集成审计整改回访](integration-audit-followup.md)：T-07 整改项在 v0.2.0 后的复核。
+- [T-14 v0.2 发布准备](t14-release-v02.md)：版本/发布元数据对齐、CLI 查询基线
+  回归门槛与 docs 索引收口。
 - [协调者总览](coordinator/00-overview.md)：任务拆分与并行线约定。
 
 ## 文档维护

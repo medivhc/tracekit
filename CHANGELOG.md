@@ -11,6 +11,9 @@ version and remains `1`.
 
 ### Added
 
+- 错误语义可运行示例 `example/sdk-errors`：依次触发 `ErrInvalidConfig`、
+  关闭后 `ErrClosed`、缺失查询源的 `tracekitx: query:` + `fs.ErrNotExist`，
+  并在测试中断言，`docs/sdk-integration.md` §5.1 引用。
 - Python 读写 SDK：新增 `Reader`/`QueryFilter`/`KVFilter`/`Event`、
   `scan/query/count/aggregate` 与 `sum/avg/p95` 聚合；过滤语义与
   `tracekit query` 对齐（event glob、kv 全语法、level、trace/span/parent、
@@ -40,6 +43,10 @@ version and remains `1`.
   混合语言目录按 SDK 版本审计（NDJSON schema 仍为 `v:1`）。
 - 审计整改回访：`docs/integration-audit-followup.md` 复核 T-07 的 P0/P1 项，
   记录五项目当前状态、测试证据和剩余缺口；P7 交付见 `docs/p7-ecosystem.md`。
+- CLI 查询性能回归门槛：`TestQueryCLIPerformanceRegression` 对 20,000 条
+  确定性分段断言 `--limit` 提前退出、每事件墙钟上界与分配上界，只做相对/
+  数量级判断，避免易抖动的绝对耗时断言；`docs/benchmarks.md` 固化基线并
+  说明门槛与复现方式（T-14）。
 
 ### Changed
 
@@ -54,6 +61,11 @@ version and remains `1`.
 
 ### Fixed
 
+- CLI `--since 0` / `--until 0` 按 Unix epoch 解析（之前 `time.ParseDuration("0")`
+  会把 `--since 0` 当成“现在”），`--kv k==v` 成为 `=` 的正式别名，显式写
+  `--agg-field dur` 而不给 `--agg` 会报错而不是被默认值掩盖。
+- `docs/benchmarks.md` §5 与 `docs/query-cli-guide.md` 的性能表按主线重跑数据
+  更新（两轮各 5 次中位取较慢值），并保留 T-14 的回归门槛说明。
 - `docs/releasing.md` 的发布后资产检查从 5 个平台修正为 6 个
   （Linux/macOS/Windows × amd64/arm64）。
 

@@ -1,6 +1,6 @@
 # T-07 集成审计整改回访
 
-> 原审计：[`integration-audit.md`](integration-audit.md)，基线 `tracekit@2c54526`
+> 原审计：[`integration-audit-t07.md`](integration-audit-t07.md)，基线 `tracekit@2c54526`
 > 回访基线：`tracekit v0.2.0`（`main` `9f391ad`，P7 分支 `p7-ecosystem`）
 > 回访时间：2026-12-12　环境：Linux amd64，Go 1.23.1，Python 3.8.10
 > 方式：只读五项目 `main`，不修改其代码；固定提交后运行现有测试。

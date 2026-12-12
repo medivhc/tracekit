@@ -33,15 +33,19 @@ go run ./example/ecosystem -dir /tmp/trace-ecosystem
 
 ```text
 gateway  events=8   sdk=go     version=0.2.0
-         db.query=1 http.request=1 http.response=1 span.end=2 span.start=2 trace.start=1 trace.stop=1
+         db.query=1 http.request=1 http.response=1 span.end=1 span.start=2 trace.start=1 trace.stop=1
 worker   events=7   sdk=python version=0.2.0
-         job.claim=1 job.done=1 span.end=2 span.start=2 trace.start=1 trace.stop=1
+         job.claim=1 job.done=1 span.end=1 span.start=2 trace.start=1 trace.stop=1
 
 ecosystem: wrote NDJSON under ./out/ecosystem
   tracekit query --dir ./out/ecosystem/gateway --event 'http.*' --format text
   tracekit query --dir ./out/ecosystem/worker --event 'job.*' --format text
   tracekit tail  --dir ./out/ecosystem --project worker --level info --json
 ```
+
+进程根 span 只在启动时写一条 `span.start`，进程结束由 `trace.stop` 表示，
+不再单独写根 span 的 `span.end`；请求/任务 span 仍然成对。因此每个项目是
+`span.start=2` / `span.end=1`。
 
 ## 验证
 

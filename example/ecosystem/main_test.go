@@ -29,6 +29,11 @@ func TestEcosystemGoAndPythonShareSchema(t *testing.T) {
 
 	assertStartMeta(t, "gateway", gateway, "go")
 	assertStartMeta(t, "worker", worker, "python")
+	// The process root span emits span.start but no span.end; trace.stop marks
+	// process exit. Both examples therefore have exactly one open span. This
+	// also keeps the counts printed in README.md honest.
+	assertOpenRootSpan(t, "gateway", gateway)
+	assertOpenRootSpan(t, "worker", worker)
 
 	for _, tc := range []struct {
 		project string
@@ -142,4 +147,21 @@ func assertStartMeta(t *testing.T, project string, events []tracekit.Event, want
 		return
 	}
 	t.Fatalf("%s has no trace.start", project)
+}
+
+func assertOpenRootSpan(t *testing.T, project string, events []tracekit.Event) {
+	t.Helper()
+	var starts, ends int
+	for _, ev := range events {
+		switch ev.Name {
+		case "span.start":
+			starts++
+		case "span.end":
+			ends++
+		}
+	}
+	if starts != ends+1 {
+		t.Fatalf("%s span.start=%d span.end=%d, want exactly one open process root span",
+			project, starts, ends)
+	}
 }

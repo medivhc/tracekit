@@ -91,8 +91,9 @@ Selection flags (query/stats/tail):
 Query flags:
   --limit N          stop after N matches
   --format FORMAT    jsonl (default; one event per line, pipe-friendly)
-                     text (aligned, human-readable) or logfmt (one line of
-                     key=value pairs, grep/awk-friendly)
+                     text (aligned, human-readable), table (fixed-width
+                     columns with a header), or logfmt (one line of key=value
+                     pairs, grep/awk-friendly)
   --agg MODE         aggregate a numeric kv field: sum|avg|p95
   --agg-field KEY    numeric field for --agg (default dur)
   --examples         print runnable query examples and exit
@@ -148,7 +149,7 @@ func runQuery(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	addSourceFlags(fs, &o)
 	addFilterFlags(fs, &o)
 	limit := fs.Int("limit", 0, "maximum matches")
-	format := fs.String("format", "jsonl", "output format: jsonl|text|logfmt")
+	format := fs.String("format", "jsonl", "output format: jsonl|text|table|logfmt")
 	agg := fs.String("agg", "", "aggregate numeric field: sum|avg|p95")
 	aggField := fs.String("agg-field", "dur", "numeric kv field for --agg")
 	examples := fs.Bool("examples", false, "print examples and exit")
@@ -167,6 +168,15 @@ func runQuery(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		writeQueryExamples(stdout)
 		return nil
 	}
+	// Track explicit --agg-field even when it equals the default "dur". A bare
+	// value comparison cannot distinguish `--agg-field dur` from the default,
+	// and silently ignoring the flag makes the command dump every event.
+	aggFieldSet := false
+	fs.Visit(func(fl *flag.Flag) {
+		if fl.Name == "agg-field" {
+			aggFieldSet = true
+		}
+	})
 	if stdinArg {
 		o.files = append(o.files, "-")
 	}
@@ -174,10 +184,9 @@ func runQuery(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	switch *format {
 	case "jsonl", "ndjson", "json":
 		*format = "jsonl"
-	case "text":
-	case "logfmt":
+	case "text", "table", "logfmt":
 	default:
-		return fmt.Errorf(`--format: unknown %q (want "jsonl", "text", or "logfmt")`, *format)
+		return fmt.Errorf(`--format: unknown %q (want "jsonl", "text", "table", or "logfmt")`, *format)
 	}
 
 	useStdin, err := o.claimStdin()
@@ -197,7 +206,7 @@ func runQuery(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	}
 
 	if *agg == "" {
-		if *aggField != "dur" {
+		if aggFieldSet {
 			return errors.New("--agg-field requires --agg")
 		}
 	} else {
@@ -224,12 +233,19 @@ func runQuery(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if *format == "jsonl" {
 		enc = json.NewEncoder(w)
 	}
+	if *format == "table" {
+		if err := writeEventTableHeader(w); err != nil {
+			return err
+		}
+	}
 	if err := eachEvent(f, stdin, useStdin, func(ev tracekit.Event) error {
 		switch {
 		case enc != nil:
 			return enc.Encode(&ev)
 		case *format == "logfmt":
 			return writeEventLogfmt(w, &ev)
+		case *format == "table":
+			return writeEventTable(w, &ev)
 		default:
 			return writeEventText(w, &ev)
 		}
