@@ -32,6 +32,11 @@ version and remains `1`.
   `agg_results_to_csv(...)` 与 `AggResult.to_csv_row()`，跨语言字段/排序/CSV
   由 `test_cli_contract.py` 守卫。文档更新 `docs/query-cli-guide.md`、
   `docs/t12-sdk.md` 与 README。
+- 聚合/导出可运行示例（p25-query-examples）：新增 `example/query-agg`，用
+  确定性数据演示 `count`、`--group-by`、`sum`/`p95`、CSV 与 JSON 数组导出，
+  并附带构建 CLI 的端到端测试；`docs/benchmarks.md` §11 追加 10 MB/100 MB
+  真实聚合与导出基准（`bench/cli` 新增对应场景），README、docs 索引与
+  query CLI 指南同步入口。
 - 文档站第二轮迭代（p23-docsite-iter2）：新增
   [`docs/sdk-wire-contract.md`](docs/sdk-wire-contract.md)，固化跨语言 NDJSON
   顶层字段顺序/类型、kv 编码、8 MiB 行上限与加法兼容规则，并汇总 Python

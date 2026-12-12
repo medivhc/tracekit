@@ -190,6 +190,9 @@ tracekit query --dir ./traces --agg sum --agg-field bytes \
 - CSV/JSON 数组导出同样适用于分组结果；CSV 列为
   `agg,field,group_by,group,value,events,samples,skipped`。
 
+可直接运行的端到端示例：[`example/query-agg`](../example/query-agg/README.md)
+（生成确定性数据 → `count`/`group-by` → CSV/JSON 导出，自带测试与预期输出）。
+
 ### 1.6 常见一行命令速查
 
 复制即用；默认数据目录为 `./traces`，按需替换。

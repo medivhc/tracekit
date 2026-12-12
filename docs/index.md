@@ -73,6 +73,8 @@
 
 - [query CLI 实战指南](query-cli-guide.md)：**查询语法的权威说明**，含过滤、时间窗、
   输出格式、聚合和五个典型场景。
+- [聚合与导出示例](../example/query-agg/README.md)：可运行的 `count`/`--group-by`
+  与 CSV/JSON 数组导出 quickstart。
 - [README 查询 CLI](../README.md#查询-cli)：最小可复制命令速查。
 - [P1 查询扩展](p1-query-extras.md)：`--limit`、`--skip-bad`、stdin 等基础能力。
 - [P2 查询加固](p2-query-hardening.md)：8 MiB 行上限、坏行定位、边界行为。

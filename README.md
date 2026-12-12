@@ -309,6 +309,7 @@ print(agg_results_to_csv(reader.aggregate_groups(
 | [`sdk/python/examples/read_events.py`](sdk/python/examples/read_events.py) | Python 读 SDK 查询目录，jsonl/logfmt/agg |
 | [`sdk/python/examples/query_demo.py`](sdk/python/examples/query_demo.py) | 写后读、过滤、聚合、trace 关联闭环 |
 | [`example/sdk-quickstart`](example/sdk-quickstart) | Go/Python 5 步接入示例，与 `docs/sdk-quickstart.md` 逐字一致 |
+| [`example/query-agg`](example/query-agg) | 聚合/导出 quickstart：`count`、`--group-by`、CSV 与 JSON 数组 |
 
 上手先看 [`docs/sdk-quickstart.md`](docs/sdk-quickstart.md)（5 步接入、五项目事件
 速查、常见错误）；SDK 设计见 [`sdk/README.md`](sdk/README.md)、
