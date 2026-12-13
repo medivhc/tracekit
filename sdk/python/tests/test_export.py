@@ -13,6 +13,7 @@ import unittest
 from tracekit_embed import (
     EVENT_CSV_HEADER,
     Config,
+    ExportError,
     ExportStats,
     Reader,
     Str,
@@ -165,6 +166,22 @@ class ExportFormatsTest(unittest.TestCase):
         binary = io.BytesIO()
         self.reader.export(binary, format="jsonl")
         self.assertEqual(len(binary.getvalue().splitlines()), 2)
+
+    def test_reader_export_honors_cancel(self) -> None:
+        """The legacy Reader.export path must stop mid-stream on cancel."""
+        calls = {"n": 0}
+
+        def cancel() -> bool:
+            calls["n"] += 1
+            return calls["n"] > 2
+
+        target = os.path.join(self.dir, "canceled.jsonl")
+        with self.assertRaisesRegex(ExportError, "canceled"):
+            self.reader.export(target, cancel=cancel)
+        self.assertFalse(os.path.exists(target))
+        leftovers = [name for name in os.listdir(self.dir)
+                     if name.startswith(".canceled.jsonl.tmp-")]
+        self.assertEqual(leftovers, [])
 
 
 class ExportFilterTest(unittest.TestCase):
