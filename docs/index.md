@@ -22,6 +22,7 @@
 | 性能基准 | [性能基准](benchmarks.md) | ring 写入、Query QPS、CLI/SDK/桥端到端、固定负载集 ingest/query |
 | v0.4 规划 | [v0.4 路线图](v04-roadmap.md) | 兼容 minor 的范围、里程碑、五项目升级顺序与开放问题 |
 | 后续路线图 | [v0.4 之后的路线图](ROADMAP.md) | T-27 迭代方向：SDK 段级索引缓存与流式批量导出 |
+| v0.5 收口 | [T-40 v0.5 收口](t40-v05-closeout.md) | 缓存健康检查、W-T 巡检加固、文档站预算与退出标准 |
 | 缓存与批量导出 | [SDK 段级索引缓存与流式批量导出](sdk-cache-export.md) | `tracekit index`、Go `QueryFilter.Index`、`Runtime.Export/ExportFile` |
 | Python 缓存与导出 | [Python SDK：索引缓存与流式导出](python-sdk/cache-export.md) | `Reader.build_index`、`SegmentIndex.save/load`、`Reader.export/export_file` |
 
@@ -171,6 +172,7 @@
 
 - [v0.4 规划与落地起步](v04-roadmap.md)：兼容 minor 的目标、工作流、里程碑、风险与非目标。
 - [v0.4 之后的路线图](ROADMAP.md)：T-27 SDK 缓存/批量导出迭代的目标、工作流、里程碑、验收与开放问题。
+- [T-40 v0.5 收口](t40-v05-closeout.md)：缓存健康检查、W-T 巡检加固与文档站性能门槛的交付与 v0.5 退出标准核对。
 - [T-27 发布后回归](t27-post-release.md)：v0.4.0 发布后的基准 JSON、文档站构建与打包核验记录。
 - [设计文档 DESIGN](DESIGN.md)：事件模型、ring buffer、落盘与查询实现。
 - [发布流程](releasing.md)：版本号、tag、产物与回归清单。
