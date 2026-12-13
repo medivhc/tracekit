@@ -112,22 +112,19 @@ func buildSegmentInfo(name string) (SegmentInfo, error) {
 	r := bufio.NewReaderSize(fh, 64<<10)
 	first := true
 	for {
-		raw, complete, _, err := tkwire.ReadLine(r, tkwire.MaxLineBytes)
+		raw, _, complete, oversized, err := tkwire.ReadRecord(r, tkwire.MaxLineBytes)
 		if err != nil {
 			if errors.Is(err, io.EOF) {
 				break
-			}
-			if errors.Is(err, tkwire.ErrLineTooLong) {
-				info.BadLines++
-				if err := drainLine(r); err != nil {
-					return info, fmt.Errorf("tracekit: index %s: %w", abs, err)
-				}
-				continue
 			}
 			return info, fmt.Errorf("tracekit: index %s: %w", abs, err)
 		}
 		if !complete {
 			break
+		}
+		if oversized {
+			info.BadLines++
+			continue
 		}
 		raw = tkwire.TrimLine(raw)
 		if len(raw) == 0 {
@@ -153,22 +150,6 @@ func buildSegmentInfo(name string) (SegmentInfo, error) {
 		info.Levels[ev.Level.String()]++
 	}
 	return info, nil
-}
-
-func drainLine(r *bufio.Reader) error {
-	for {
-		_, err := r.ReadSlice('\n')
-		switch {
-		case err == nil:
-			return nil
-		case errors.Is(err, bufio.ErrBufferFull):
-			continue
-		case errors.Is(err, io.EOF):
-			return nil
-		default:
-			return err
-		}
-	}
 }
 
 // Save writes idx atomically: a temporary file in the same directory is

@@ -4,15 +4,14 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"io"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"reflect"
-	"runtime"
 	"strings"
 	"testing"
 
 	"medivhc/tracekit"
+
+	"medivhc/tracekit/internal/testutil"
 )
 
 // These numbers are also printed in README.md; keep them in sync when the
@@ -27,18 +26,6 @@ const (
 	dbBytesSum     = 519680
 	eventCSVHeader = "ts,ts_ns,level,event,trace,span,parent,kv"
 )
-
-func repoRoot(t *testing.T) string {
-	t.Helper()
-	root, err := filepath.Abs(filepath.Join("..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(root, "go.mod")); err != nil {
-		t.Fatalf("tests must run from the repository: %v", err)
-	}
-	return root
-}
 
 func TestRunWritesDeterministicDataset(t *testing.T) {
 	dirA, dirB := t.TempDir(), t.TempDir()
@@ -96,7 +83,7 @@ func TestCLIAggregationAndExport(t *testing.T) {
 	if _, err := run(dir, totalEvents); err != nil {
 		t.Fatal(err)
 	}
-	bin := buildCLI(t)
+	bin := testutil.BuildCLI(t)
 
 	t.Run("count by event", func(t *testing.T) {
 		out := runCLI(t, bin, "query", "--dir", dir,
@@ -194,24 +181,10 @@ func TestCLIAggregationAndExport(t *testing.T) {
 	})
 }
 
-func buildCLI(t *testing.T) string {
-	t.Helper()
-	bin := filepath.Join(t.TempDir(), "tracekit")
-	if runtime.GOOS == "windows" {
-		bin += ".exe"
-	}
-	cmd := exec.Command("go", "build", "-o", bin, "./cmd/tracekit")
-	cmd.Dir = repoRoot(t)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("go build ./cmd/tracekit: %v\n%s", err, out)
-	}
-	return bin
-}
-
 func runCLI(t *testing.T, bin string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command(bin, args...)
-	cmd.Dir = repoRoot(t)
+	cmd.Dir = testutil.RepoRoot(t)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

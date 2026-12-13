@@ -7,13 +7,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"medivhc/tracekit"
 	"medivhc/tracekit/sdk/go/tracekitx"
+
+	"medivhc/tracekit/internal/testutil"
 )
 
 // wireEvent is the stable NDJSON shape shared by the Go tracer, Python SDK and
@@ -43,20 +44,6 @@ type statsResult struct {
 	Events       int64            `json:"events"`
 	Levels       map[string]int64 `json:"levels"`
 	EventsByName map[string]int64 `json:"events_by_name"`
-}
-
-func buildCLI(t *testing.T) string {
-	t.Helper()
-	bin := filepath.Join(t.TempDir(), "tracekit")
-	if runtime.GOOS == "windows" {
-		bin += ".exe"
-	}
-	cmd := exec.Command("go", "build", "-o", bin, "./cmd/tracekit")
-	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("build tracekit: %v\n%s", err, out)
-	}
-	return bin
 }
 
 func runCLI(t *testing.T, bin string, args ...string) string {
@@ -99,7 +86,7 @@ func decodeAgg(t *testing.T, out string) aggResult {
 // TestCLIVersionMatchesSDKs pins the three user-visible version sources: the Go
 // module, the Python package and the CLI banner.
 func TestCLIVersionMatchesSDKs(t *testing.T) {
-	bin := buildCLI(t)
+	bin := testutil.BuildCLI(t)
 	got := strings.TrimSpace(runCLI(t, bin, "version"))
 	if want := "tracekit " + tracekit.Version; got != want {
 		t.Fatalf("version = %q, want %q", got, want)
@@ -179,7 +166,7 @@ func TestWireSchemaSharedBySDKs(t *testing.T) {
 // paths that downstream operators use: logfmt, kv filters, stats and --agg.
 func TestCLIConsumesPythonSDKEvents(t *testing.T) {
 	pythonDir := runPythonFixture(t)
-	bin := buildCLI(t)
+	bin := testutil.BuildCLI(t)
 
 	out := runCLI(t, bin, "query", "--dir", pythonDir,
 		"--event", "fixture.job.done", "--format", "logfmt")
@@ -259,7 +246,7 @@ func TestCLIConsumesGoSDKEvents(t *testing.T) {
 		t.Fatalf("direct matches = %d, want 3", len(direct))
 	}
 
-	bin := buildCLI(t)
+	bin := testutil.BuildCLI(t)
 	out := runCLI(t, bin, "query", "--dir", dir, "--event", "contract.work", "--format", "jsonl")
 	cliEvents := decodeWireLines(t, out)
 	if len(cliEvents) != len(direct) {

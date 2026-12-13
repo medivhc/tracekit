@@ -345,7 +345,7 @@ func eventCSVValue(col string, ev *Event) string {
 		if tsNS == 0 && !ev.Time.IsZero() {
 			tsNS = ev.Time.UnixNano()
 		}
-		return time.Unix(0, tsNS).UTC().Format(time.RFC3339Nano)
+		return tkwire.FormatTimeNS(tsNS)
 	case "ts_ns":
 		return strconv.FormatInt(ev.TimeNS, 10)
 	case "level":

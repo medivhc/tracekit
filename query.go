@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"medivhc/tracekit/internal/tkvalue"
 	"medivhc/tracekit/internal/tkwire"
 )
 
@@ -327,17 +328,11 @@ func compareKV(got, want, op string) bool {
 	return compareFloat(g, w, op)
 }
 
-// parseKVNumber accepts plain numbers and Go durations. Durations are encoded
-// as integer nanoseconds by the event encoder, so "5ms" is comparable with a
-// Duration field stored as 5000000.
+// parseKVNumber accepts plain numbers and Go durations. The grammar is shared
+// with aggregation so a filter and an --agg-field treat the same spelling as
+// numeric.
 func parseKVNumber(s string) (float64, bool) {
-	if v, err := strconv.ParseFloat(s, 64); err == nil {
-		return v, true
-	}
-	if d, err := time.ParseDuration(s); err == nil {
-		return float64(d), true
-	}
-	return 0, false
+	return tkvalue.ParseNumber(s)
 }
 
 func compareFloat(a, b float64, op string) bool {
@@ -400,7 +395,7 @@ func (e Event) MarshalJSON() ([]byte, error) {
 	}
 	return json.Marshal(wire{
 		Version: e.Version,
-		TS:      time.Unix(0, tsNS).UTC().Format(time.RFC3339Nano),
+		TS:      tkwire.FormatTimeNS(tsNS),
 		TSNS:    tsNS,
 		Level:   e.Level.String(),
 		Trace:   tkwire.FormatID(e.TraceID),

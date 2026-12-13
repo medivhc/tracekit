@@ -230,30 +230,10 @@ func readChunk(name string, offset, size int64, fn func(line []byte)) (int64, in
 	consumed := int64(0)
 	skipped := 0
 	for {
-		line, complete, n, err := tkwire.ReadLine(r, tkwire.MaxLineBytes)
+		line, n, complete, oversized, err := tkwire.ReadRecord(r, tkwire.MaxLineBytes)
 		if err != nil {
-			consumed += int64(n)
 			if errors.Is(err, io.EOF) {
 				return offset + consumed, skipped, nil
-			}
-			if errors.Is(err, tkwire.ErrLineTooLong) {
-				// Drain the rest of the oversized line, bounded by size.
-				for {
-					frag, e := r.ReadSlice('\n')
-					consumed += int64(len(frag))
-					if e == nil {
-						break
-					}
-					if e == bufio.ErrBufferFull {
-						continue
-					}
-					if e == io.EOF {
-						break
-					}
-					return offset + consumed, skipped, e
-				}
-				skipped++
-				continue
 			}
 			return offset + consumed, skipped, err
 		}
@@ -262,7 +242,13 @@ func readChunk(name string, offset, size int64, fn func(line []byte)) (int64, in
 			// the completed line.
 			return offset + consumed, skipped, nil
 		}
-		consumed += int64(n)
+		consumed += n
+		if oversized {
+			// ReadRecord drained the record, so a bad line cannot stall the
+			// follower.
+			skipped++
+			continue
+		}
 		line = tkwire.TrimLine(line)
 		if len(line) > 0 {
 			fn(line)

@@ -6,28 +6,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
+
+	"medivhc/tracekit/internal/testutil"
 )
 
 // buildTracekitBinary builds the real command so the tests exercise main,
 // os.Exit and stream wiring instead of the run* helpers.
-func buildTracekitBinary(t *testing.T) string {
-	t.Helper()
-	bin := filepath.Join(t.TempDir(), "tracekit")
-	if runtime.GOOS == "windows" {
-		bin += ".exe"
-	}
-	cmd := exec.Command("go", "build", "-o", bin, ".")
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("go build .: %v\n%s", err, stderr.String())
-	}
-	return bin
-}
-
 type cliRun struct {
 	code   int
 	stdout string
@@ -57,7 +43,7 @@ func runTracekit(t *testing.T, bin string, args ...string) cliRun {
 // failures are 1 with a "tracekit <cmd>:" prefix, and only a missing or unknown
 // subcommand is 2. Errors never write stdout; help never writes stderr.
 func TestCLIExitCodeContract(t *testing.T) {
-	bin := buildTracekitBinary(t)
+	bin := testutil.BuildCLI(t)
 	dir := t.TempDir()
 	writeSeg(t, dir, "tracekit-1.ndjson",
 		testLine(1700000000123456789, "info", "ok", `"dur":1`, 1, 2))

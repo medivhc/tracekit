@@ -16,6 +16,7 @@ import (
 
 	"medivhc/tracekit/bridge"
 	"medivhc/tracekit/internal/platform"
+	"medivhc/tracekit/internal/tkwire"
 )
 
 func runBridge(args []string, stdout, stderr io.Writer) error {
@@ -375,5 +376,5 @@ func nsTime(ns int64) string {
 	if ns == 0 {
 		return "-"
 	}
-	return time.Unix(0, ns).UTC().Format(time.RFC3339Nano)
+	return tkwire.FormatTimeNS(ns)
 }

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"strconv"
+	"time"
 )
 
 // MaxLineBytes bounds one NDJSON line. Events are capped at a few hundred
@@ -24,10 +25,23 @@ var ErrLineTooLong = errors.New("line too long")
 // FormatID renders an event/span/parent id exactly like the NDJSON wire
 // format: "0" for the zero id and 0x-prefixed lowercase hex otherwise.
 func FormatID(id uint64) string {
+	return string(AppendID(nil, id))
+}
+
+// AppendID appends the wire form of id to dst without allocating. It is the
+// allocation-free form used by the NDJSON encoder on the hot path.
+func AppendID(dst []byte, id uint64) []byte {
 	if id == 0 {
-		return "0"
+		return append(dst, '0')
 	}
-	return "0x" + strconv.FormatUint(id, 16)
+	dst = append(dst, '0', 'x')
+	return strconv.AppendUint(dst, id, 16)
+}
+
+// FormatTimeNS renders a Unix-nanosecond timestamp in the RFC3339Nano form
+// used by the ts field, the CSV exporter, the CLI and the benchmark corpus.
+func FormatTimeNS(ns int64) string {
+	return time.Unix(0, ns).UTC().Format(time.RFC3339Nano)
 }
 
 // TrimLine removes trailing newlines and carriage returns. Lines produced by
@@ -66,6 +80,50 @@ func ReadLine(r *bufio.Reader, max int) (line []byte, complete bool, consumed in
 			return line, false, consumed, nil
 		default:
 			return nil, false, consumed, err
+		}
+	}
+}
+
+// ReadRecord reads one line and always leaves the reader positioned after a
+// newline (or at EOF). Unlike ReadLine, an oversized line is drained instead of
+// being left for the caller: oversized is true, line is nil, complete is true
+// and consumed counts every byte of the discarded record. A partial final line
+// is returned with complete=false so incremental readers can leave it for the
+// next pass.
+//
+// The bridge ingester, the tail follower and the index builder all need the
+// drain-and-count behavior, so it lives here instead of in each caller.
+func ReadRecord(r *bufio.Reader, max int) (line []byte, consumed int64, complete, oversized bool, err error) {
+	var buf []byte
+	for {
+		frag, e := r.ReadSlice('\n')
+		consumed += int64(len(frag))
+		if len(buf)+len(frag) > max {
+			// Drain the rest of this record, bounded by the caller's reader.
+			for e == bufio.ErrBufferFull {
+				frag, e = r.ReadSlice('\n')
+				consumed += int64(len(frag))
+			}
+			switch e {
+			case nil, io.EOF:
+				return nil, consumed, true, true, nil
+			default:
+				return nil, consumed, false, true, e
+			}
+		}
+		buf = append(buf, frag...)
+		switch e {
+		case nil:
+			return buf, consumed, true, false, nil
+		case bufio.ErrBufferFull:
+			continue
+		case io.EOF:
+			if len(buf) == 0 {
+				return nil, consumed, false, false, io.EOF
+			}
+			return buf, consumed, false, false, nil
+		default:
+			return nil, consumed, false, false, e
 		}
 	}
 }

@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"medivhc/tracekit"
+
+	"medivhc/tracekit/internal/testutil"
 )
 
 // guides ties each 10-minute guide to the runnable file embedded in it.
@@ -27,15 +29,6 @@ var guides = []struct {
 // snippetRE matches the marker followed by the first fenced block.
 var snippetRE = regexp.MustCompile("(?s)<!-- e2e: ([^\\s]+) -->\\s*\\n```[a-zA-Z0-9]*\\n(.*?)\\n```")
 
-func repoRoot(t *testing.T) string {
-	t.Helper()
-	root, err := filepath.Abs(filepath.Join("..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return root
-}
-
 func norm(s string) string {
 	return strings.TrimRight(strings.ReplaceAll(s, "\r\n", "\n"), " \t\n")
 }
@@ -43,7 +36,7 @@ func norm(s string) string {
 // TestGuidesEmbedRunnableCode is the anti-drift check: the code a reader copies
 // from a guide must be exactly the file exercised by the example tests.
 func TestGuidesEmbedRunnableCode(t *testing.T) {
-	root := repoRoot(t)
+	root := testutil.RepoRoot(t)
 	for _, g := range guides {
 		t.Run(filepath.Base(g.doc), func(t *testing.T) {
 			body, err := os.ReadFile(filepath.Join(root, g.doc))
@@ -77,7 +70,7 @@ func TestDocumentedCommands(t *testing.T) {
 	if err != nil {
 		t.Skip("go binary not on PATH")
 	}
-	root := repoRoot(t)
+	root := testutil.RepoRoot(t)
 	cases := []struct {
 		name   string
 		subdir string
@@ -132,7 +125,7 @@ func TestPlatoonGuidePython(t *testing.T) {
 	if err != nil {
 		t.Skip("python3 not on PATH")
 	}
-	root := repoRoot(t)
+	root := testutil.RepoRoot(t)
 	dir := t.TempDir()
 	cmd := exec.Command(python, filepath.Join("example", "adoption", "platoon", "main.py"), "--dir", dir)
 	cmd.Dir = root

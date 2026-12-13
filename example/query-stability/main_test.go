@@ -5,43 +5,18 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"testing"
+
+	"medivhc/tracekit/internal/testutil"
 )
 
 // repoRoot is two levels up: example/query-stability -> repository root.
-func repoRoot(t *testing.T) string {
-	t.Helper()
-	root, err := filepath.Abs(filepath.Join("..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(root, "go.mod")); err != nil {
-		t.Fatalf("tests must run from the repository: %v", err)
-	}
-	return root
-}
-
-func buildCLI(t *testing.T) string {
-	t.Helper()
-	bin := filepath.Join(t.TempDir(), "tracekit")
-	if runtime.GOOS == "windows" {
-		bin += ".exe"
-	}
-	cmd := exec.Command("go", "build", "-o", bin, "./cmd/tracekit")
-	cmd.Dir = repoRoot(t)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("go build ./cmd/tracekit: %v\n%s", err, out)
-	}
-	return bin
-}
-
 func runCLI(t *testing.T, bin string, stdin []byte, args ...string) string {
 	t.Helper()
 	cmd := exec.Command(bin, args...)
-	cmd.Dir = repoRoot(t)
+	cmd.Dir = testutil.RepoRoot(t)
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
 	}
@@ -103,7 +78,7 @@ func TestCLIOutputIsStable(t *testing.T) {
 	if _, err := run(dir); err != nil {
 		t.Fatal(err)
 	}
-	bin := buildCLI(t)
+	bin := testutil.BuildCLI(t)
 
 	cases := []struct {
 		name string
@@ -187,7 +162,7 @@ func TestStdinMatchesDirectory(t *testing.T) {
 	if _, err := run(dir); err != nil {
 		t.Fatal(err)
 	}
-	bin := buildCLI(t)
+	bin := testutil.BuildCLI(t)
 
 	var input []byte
 	for _, name := range segmentNames(t, dir) {

@@ -355,7 +355,7 @@ func (s *Store) Sync(source string, opts SyncOptions) (SyncResult, error) {
 	}
 
 	for {
-		line, n, complete, oversized, err := readRecord(r, maxLineBytes)
+		line, n, complete, oversized, err := tkwire.ReadRecord(r, maxLineBytes)
 		if err != nil {
 			if errors.Is(err, io.EOF) {
 				break
@@ -510,44 +510,6 @@ func (s *Store) Query(f tracekit.QueryFilter, fn func(Row) error) (int, error) {
 		return matched, fmt.Errorf("bridge: rows: %w", err)
 	}
 	return matched, nil
-}
-
-// readRecord reads one newline-terminated line. An oversized line is drained
-// and reported with oversized=true; consumed counts every byte removed from r.
-// complete is false only when EOF arrived before a newline.
-func readRecord(r *bufio.Reader, max int) (line []byte, consumed int64, complete, oversized bool, err error) {
-	var buf []byte
-	for {
-		frag, e := r.ReadSlice('\n')
-		consumed += int64(len(frag))
-		if len(buf)+len(frag) > max {
-			// Drain the rest of this line, bounded by the limit reader.
-			for e == bufio.ErrBufferFull {
-				frag, e = r.ReadSlice('\n')
-				consumed += int64(len(frag))
-			}
-			switch e {
-			case nil, io.EOF:
-				return nil, consumed, true, true, nil
-			default:
-				return nil, consumed, false, true, e
-			}
-		}
-		buf = append(buf, frag...)
-		switch e {
-		case nil:
-			return buf, consumed, true, false, nil
-		case bufio.ErrBufferFull:
-			continue
-		case io.EOF:
-			if len(buf) == 0 {
-				return nil, consumed, false, false, io.EOF
-			}
-			return buf, consumed, false, false, nil
-		default:
-			return nil, consumed, false, false, e
-		}
-	}
 }
 
 // SourceInfo describes the persisted ingest state of one segment file.

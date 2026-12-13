@@ -72,6 +72,8 @@ import (
 	"time"
 
 	"medivhc/tracekit"
+	"medivhc/tracekit/internal/tkvalue"
+	"medivhc/tracekit/internal/tkwire"
 )
 
 // Span, Level, Field, Stats and Event alias tracekit's value types so callers
@@ -503,7 +505,7 @@ func TraceID(ctx context.Context) string {
 	if !ok || span.TraceID == 0 {
 		return ""
 	}
-	return "0x" + strconv.FormatUint(span.TraceID, 16)
+	return tkwire.FormatID(span.TraceID)
 }
 
 // Middleware traces HTTP requests with http.request.start/end/panic events,
@@ -633,13 +635,8 @@ func (r *Runtime) Query(f tracekit.QueryFilter) ([]Event, error) {
 	if !r.ready() {
 		return nil, nil
 	}
-	// QueryFilter.Dir means a segment directory. Passing a single *.ndjson
-	// file used to glob "<file>/*.ndjson" and return zero events with no
-	// explanation; point the caller at Files instead.
-	if f.Dir != "" {
-		if info, err := os.Stat(f.Dir); err == nil && !info.IsDir() {
-			return nil, fmt.Errorf("tracekitx: query: dir %q is a file; use Files for a single segment", f.Dir)
-		}
+	if err := rejectFileDir("query", f.Dir); err != nil {
+		return nil, err
 	}
 	events, err := r.tracer.Query(f)
 	if err != nil {
@@ -704,16 +701,8 @@ func (r *Runtime) Close() error {
 
 // Clip shortens s to at most n bytes without splitting a UTF-8 rune when the
 // cut lands inside one. The result is not marked; callers use it for
-// diagnostic fields such as paths and error text.
+// diagnostic fields such as paths and error text. It shares the core and CLI
+// implementation.
 func Clip(s string, n int) string {
-	if n <= 0 {
-		return ""
-	}
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && n < len(s) && s[n]&0xC0 == 0x80 {
-		n--
-	}
-	return s[:n]
+	return tkvalue.Clip(s, n)
 }

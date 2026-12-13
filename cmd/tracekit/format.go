@@ -1,15 +1,14 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
 	"medivhc/tracekit"
+	"medivhc/tracekit/internal/tkvalue"
 	"medivhc/tracekit/internal/tkwire"
 )
 
@@ -111,6 +110,19 @@ func writeEventTable(w io.Writer, ev *tracekit.Event) error {
 // sortedKVTokens renders kv as sorted k=v tokens shared by text and table
 // output.
 func sortedKVTokens(kv map[string]any) []string {
+	keys := sortedKVKeys(kv)
+	if len(keys) == 0 {
+		return nil
+	}
+	tokens := make([]string, len(keys))
+	for i, k := range keys {
+		tokens[i] = k + "=" + formatKVValue(kv[k])
+	}
+	return tokens
+}
+
+// sortedKVKeys returns the map keys in stable display order.
+func sortedKVKeys(kv map[string]any) []string {
 	if len(kv) == 0 {
 		return nil
 	}
@@ -119,11 +131,7 @@ func sortedKVTokens(kv map[string]any) []string {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	tokens := make([]string, len(keys))
-	for i, k := range keys {
-		tokens[i] = k + "=" + formatKVValue(kv[k])
-	}
-	return tokens
+	return keys
 }
 
 func writeEventLogfmt(w io.Writer, ev *tracekit.Event) error {
@@ -146,18 +154,11 @@ func writeEventLogfmt(w io.Writer, ev *tracekit.Event) error {
 	if ev.Truncated {
 		b.WriteString(" truncated=true")
 	}
-	if len(ev.KV) > 0 {
-		keys := make([]string, 0, len(ev.KV))
-		for k := range ev.KV {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		for _, k := range keys {
-			b.WriteByte(' ')
-			b.WriteString(quoteIfAmbiguous(k))
-			b.WriteByte('=')
-			b.WriteString(formatKVValue(ev.KV[k]))
-		}
+	for _, k := range sortedKVKeys(ev.KV) {
+		b.WriteByte(' ')
+		b.WriteString(quoteIfAmbiguous(k))
+		b.WriteByte('=')
+		b.WriteString(formatKVValue(ev.KV[k]))
 	}
 	b.WriteByte('\n')
 	_, err := io.WriteString(w, b.String())
@@ -169,35 +170,12 @@ func writeEventLogfmt(w io.Writer, ev *tracekit.Event) error {
 var eventCSVHeader = tracekit.EventCSVHeader
 
 func formatKVValue(v any) string {
-	switch x := v.(type) {
-	case nil:
-		return "null"
-	case string:
-		return quoteIfAmbiguous(x)
-	case bool:
-		return strconv.FormatBool(x)
-	case json.Number:
-		return x.String()
-	case float64:
-		return strconv.FormatFloat(x, 'g', -1, 64)
-	case int64:
-		return strconv.FormatInt(x, 10)
-	case uint64:
-		return strconv.FormatUint(x, 10)
-	default:
-		if b, err := json.Marshal(x); err == nil {
-			return string(b)
-		}
-		return fmt.Sprint(x)
-	}
+	return tkvalue.Format(v)
 }
 
 // quoteIfAmbiguous keeps simple values bare (path=/a, queue=inbound) and quotes
 // anything containing separators or whitespace so the line stays parseable by
-// eye and by shell tools.
+// eye and by shell tools. It shares the SDK's group-key quoting.
 func quoteIfAmbiguous(s string) string {
-	if s == "" || strings.ContainsAny(s, " \t\r\n\"'=\\") {
-		return strconv.Quote(s)
-	}
-	return s
+	return tkvalue.QuoteAmbiguous(s)
 }

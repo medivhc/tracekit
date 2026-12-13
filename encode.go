@@ -6,6 +6,8 @@ import (
 	"math"
 	"strconv"
 	"time"
+
+	"medivhc/tracekit/internal/tkwire"
 )
 
 const maxInt = int(^uint(0) >> 1)
@@ -171,15 +173,6 @@ func EncodedKVBytes(fields []Field) (int, bool) {
 	return len(buf), len(buf) <= maxKVBytes
 }
 
-// appendWireID writes a hex id with a 0x prefix.
-func appendWireID(dst []byte, id uint64) []byte {
-	if id == 0 {
-		return append(dst, '0')
-	}
-	dst = append(dst, '0', 'x')
-	return strconv.AppendUint(dst, id, 16)
-}
-
 // appendEventLine renders one ring slot as an NDJSON line. The slot's kv bytes
 // are already a valid JSON object body.
 func appendEventLine(dst []byte, s *ringSlot) []byte {
@@ -191,11 +184,11 @@ func appendEventLine(dst []byte, s *ringSlot) []byte {
 	dst = append(dst, `,"level":"`...)
 	dst = append(dst, s.level.String()...)
 	dst = append(dst, `","trace":"`...)
-	dst = appendWireID(dst, s.trace)
+	dst = tkwire.AppendID(dst, s.trace)
 	dst = append(dst, `","span":"`...)
-	dst = appendWireID(dst, s.span)
+	dst = tkwire.AppendID(dst, s.span)
 	dst = append(dst, `","parent":"`...)
-	dst = appendWireID(dst, s.parent)
+	dst = tkwire.AppendID(dst, s.parent)
 	dst = append(dst, '"')
 	dst = append(dst, `,"event":"`...)
 	dst = appendEscapedRaw(dst, s.name[:s.nameLen])

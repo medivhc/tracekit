@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"sort"
-	"time"
 
 	"medivhc/tracekit"
 	"medivhc/tracekit/internal/tkwire"
@@ -139,8 +138,7 @@ func statsRange(from, to int64) string {
 	if from == 0 && to == 0 {
 		return "-"
 	}
-	return time.Unix(0, from).UTC().Format(time.RFC3339Nano) + " .. " +
-		time.Unix(0, to).UTC().Format(time.RFC3339Nano)
+	return tkwire.FormatTimeNS(from) + " .. " + tkwire.FormatTimeNS(to)
 }
 
 // levelOrder keeps severity order in the human-readable summary.

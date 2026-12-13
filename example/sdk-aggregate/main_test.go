@@ -13,19 +13,9 @@ import (
 
 	"medivhc/tracekit"
 	"medivhc/tracekit/sdk/go/tracekitx"
-)
 
-func repoRoot(t *testing.T) string {
-	t.Helper()
-	root, err := filepath.Abs(filepath.Join("..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(root, "go.mod")); err != nil {
-		t.Fatalf("tests must run from the repository: %v", err)
-	}
-	return root
-}
+	"medivhc/tracekit/internal/testutil"
+)
 
 // expectedRows is the dataset shared with sdk/python/examples/aggregate_report.py.
 // Keeping the numbers here makes a change in either emitter or in the
@@ -107,7 +97,7 @@ func TestRunWritesDeterministicDataset(t *testing.T) {
 }
 
 func TestCommandRunsEndToEnd(t *testing.T) {
-	root := repoRoot(t)
+	root := testutil.RepoRoot(t)
 	bin := filepath.Join(t.TempDir(), "sdk-aggregate")
 	if runtime.GOOS == "windows" {
 		bin += ".exe"
@@ -176,7 +166,7 @@ func TestAggregateMatchesPythonSDK(t *testing.T) {
 	if err != nil {
 		t.Skip("python3 not available")
 	}
-	root := repoRoot(t)
+	root := testutil.RepoRoot(t)
 	pythonRoot := filepath.Join(root, "sdk", "python")
 	if _, err := os.Stat(filepath.Join(pythonRoot, "tracekit_embed", "__init__.py")); err != nil {
 		t.Fatalf("python SDK: %v", err)
@@ -252,7 +242,7 @@ func TestPythonExampleReadByGoSDK(t *testing.T) {
 	if err != nil {
 		t.Skip("python3 not available")
 	}
-	root := repoRoot(t)
+	root := testutil.RepoRoot(t)
 	pythonRoot := filepath.Join(root, "sdk", "python")
 	script := filepath.Join(pythonRoot, "examples", "aggregate_report.py")
 	if _, err := os.Stat(script); err != nil {

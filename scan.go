@@ -108,22 +108,10 @@ func scanFile(name string, f *QueryFilter, fn func(Event) error, stats *ScanStat
 	r := bufio.NewReaderSize(fh, 64<<10)
 	line := 0
 	for {
-		raw, complete, _, err := tkwire.ReadLine(r, tkwire.MaxLineBytes)
+		raw, _, complete, oversized, err := tkwire.ReadRecord(r, tkwire.MaxLineBytes)
 		if err != nil {
 			if errors.Is(err, io.EOF) {
 				return nil
-			}
-			if errors.Is(err, tkwire.ErrLineTooLong) {
-				stats.BadLines++
-				if !f.SkipBad {
-					return fmt.Errorf("%s:%d: %w (%d bytes)", name, line+1, err, tkwire.MaxLineBytes)
-				}
-				stats.Skipped++
-				if err := drainLine(r); err != nil {
-					return err
-				}
-				line++
-				continue
 			}
 			return err
 		}
@@ -133,6 +121,14 @@ func scanFile(name string, f *QueryFilter, fn func(Event) error, stats *ScanStat
 			return nil
 		}
 		line++
+		if oversized {
+			stats.BadLines++
+			if !f.SkipBad {
+				return fmt.Errorf("%s:%d: %w (%d bytes)", name, line, tkwire.ErrLineTooLong, tkwire.MaxLineBytes)
+			}
+			stats.Skipped++
+			continue
+		}
 		raw = tkwire.TrimLine(raw)
 		if len(raw) == 0 {
 			continue

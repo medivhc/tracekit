@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"medivhc/tracekit"
-	"medivhc/tracekit/internal/tkwire"
 )
 
 const (
@@ -200,29 +199,19 @@ type Spec struct {
 	SHA256   string `json:"sha256"`
 }
 
-type wireEvent struct {
-	Version int            `json:"v"`
-	TS      string         `json:"ts"`
-	TSNS    int64          `json:"ts_ns"`
-	Level   string         `json:"level"`
-	Trace   string         `json:"trace"`
-	Span    string         `json:"span"`
-	Parent  string         `json:"parent"`
-	Event   string         `json:"event"`
-	KV      map[string]any `json:"kv"`
-}
-
-func wireOf(s Sample) wireEvent {
-	return wireEvent{
-		Version: 1,
-		TS:      time.Unix(0, s.TimeNS).UTC().Format(time.RFC3339Nano),
-		TSNS:    s.TimeNS,
-		Level:   s.Level.String(),
-		Trace:   tkwire.FormatID(s.TraceID),
-		Span:    tkwire.FormatID(s.SpanID),
-		Parent:  tkwire.FormatID(s.ParentID),
-		Event:   s.Event,
-		KV:      s.KV(),
+// wireOf turns a sample into the canonical Event whose MarshalJSON produces
+// the exact segment line. Sharing Event's encoder keeps the benchmark corpus
+// byte-identical to library output instead of maintaining a second wire shape.
+func wireOf(s Sample) tracekit.Event {
+	return tracekit.Event{
+		Version:  1,
+		TimeNS:   s.TimeNS,
+		Level:    s.Level,
+		TraceID:  s.TraceID,
+		SpanID:   s.SpanID,
+		ParentID: s.ParentID,
+		Name:     s.Event,
+		KV:       s.KV(),
 	}
 }
 

@@ -94,14 +94,10 @@ func (r *Runtime) LoadIndex(path string) (*SegmentIndex, error) {
 // the segments; a non-nil error means the filter or filesystem could not be
 // read, not that the cache needs a rebuild. Use IndexCheck.OK for that.
 func (r *Runtime) CheckIndex(idx *SegmentIndex, f tracekit.QueryFilter) (IndexCheck, error) {
-	if f.Dir != "" {
-		if info, err := os.Stat(f.Dir); err == nil && !info.IsDir() {
-			return IndexCheck{}, fmt.Errorf("tracekitx: check index: dir %q is a file; use Files for a single segment", f.Dir)
-		}
+	if err := rejectFileDir("check index", f.Dir); err != nil {
+		return IndexCheck{}, err
 	}
-	if f.Dir == "" && len(f.Files) == 0 {
-		f.Dir = r.Dir()
-	}
+	f = r.withDefaultDir(f)
 	check, err := idx.Check(f)
 	if err != nil {
 		return IndexCheck{}, fmt.Errorf("tracekitx: check index: %w", err)
@@ -145,13 +141,31 @@ func (r *Runtime) ExportFile(path string, f tracekit.QueryFilter, opts ExportOpt
 }
 
 func (r *Runtime) exportFilter(f tracekit.QueryFilter) (tracekit.QueryFilter, error) {
-	if f.Dir != "" {
-		if info, err := os.Stat(f.Dir); err == nil && !info.IsDir() {
-			return f, fmt.Errorf("tracekitx: export: dir %q is a file; use Files for a single segment", f.Dir)
-		}
+	if err := rejectFileDir("export", f.Dir); err != nil {
+		return f, err
 	}
+	return r.withDefaultDir(f), nil
+}
+
+// withDefaultDir fills QueryFilter.Dir from the runtime when the filter names
+// no source. Files always win over the runtime directory.
+func (r *Runtime) withDefaultDir(f tracekit.QueryFilter) tracekit.QueryFilter {
 	if f.Dir == "" && len(f.Files) == 0 {
 		f.Dir = r.Dir()
 	}
-	return f, nil
+	return f
+}
+
+// rejectFileDir reports a QueryFilter.Dir that points at a single segment.
+// Dir means a directory; passing a file used to glob "<file>/*.ndjson" and
+// return zero events with no explanation, so callers get a Files hint instead.
+func rejectFileDir(op, dir string) error {
+	if dir == "" {
+		return nil
+	}
+	info, err := os.Stat(dir)
+	if err == nil && !info.IsDir() {
+		return fmt.Errorf("tracekitx: %s: dir %q is a file; use Files for a single segment", op, dir)
+	}
+	return nil
 }

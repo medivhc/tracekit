@@ -10,7 +10,15 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"medivhc/tracekit/internal/testutil"
 )
+
+// repoRoot is the module root shared by the package's integration tests.
+func repoRoot(t *testing.T) string {
+	t.Helper()
+	return testutil.RepoRoot(t)
+}
 
 // markdownLinkRE matches inline markdown links and images. The repository uses
 // only inline links (no reference-style definitions), so a small extractor is
@@ -25,18 +33,6 @@ type docLink struct {
 	path  string // cleaned absolute path (when err is empty)
 	local bool
 	err   string
-}
-
-func repoRoot(t *testing.T) string {
-	t.Helper()
-	root, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("getwd: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(root, "go.mod")); err != nil {
-		t.Fatalf("tests must run from the repository root: %v", err)
-	}
-	return root
 }
 
 func markdownFiles(t *testing.T, root string) []string {
@@ -152,7 +148,7 @@ func documentLinks(root, source string, body []byte) []docLink {
 // repository resolvable. It runs as part of `go test ./...`, so a moved or
 // renamed document fails CI instead of silently shipping a dead link.
 func TestDocsLinkIntegrity(t *testing.T) {
-	root := repoRoot(t)
+	root := testutil.RepoRoot(t)
 	var problems []string
 	for _, file := range markdownFiles(t, root) {
 		body, err := os.ReadFile(file)
@@ -183,7 +179,7 @@ func TestDocsLinkIntegrity(t *testing.T) {
 // TestDocsIndexNavigation pins the four primary entry points, the section
 // headings of the documentation index, and the link from the root README.
 func TestDocsIndexNavigation(t *testing.T) {
-	root := repoRoot(t)
+	root := testutil.RepoRoot(t)
 	indexPath := filepath.Join(root, "docs", "index.md")
 	body, err := os.ReadFile(indexPath)
 	if err != nil {
@@ -243,7 +239,7 @@ func TestDocsIndexNavigation(t *testing.T) {
 // contract) links a detailed companion document. Historical work-package notes
 // still need a path from the index so they do not become undiscoverable.
 func TestDocsIndexCoversAllDocs(t *testing.T) {
-	root := repoRoot(t)
+	root := testutil.RepoRoot(t)
 	indexPath := filepath.Join(root, "docs", "index.md")
 	if _, err := os.Stat(indexPath); err != nil {
 		t.Fatalf("docs/index.md is missing: %v", err)
@@ -302,7 +298,7 @@ func TestDocsIndexCoversAllDocs(t *testing.T) {
 // "malformed module path: missing dot in first path element". Onboarding docs
 // must pair require with a versioned replace instead.
 func TestDocsGoModuleInstall(t *testing.T) {
-	root := repoRoot(t)
+	root := testutil.RepoRoot(t)
 	for _, rel := range []string{
 		"README.md",
 		"docs/sdk-quickstart.md",
@@ -326,7 +322,7 @@ func TestDocsGoModuleInstall(t *testing.T) {
 // the worktree: README and docs build to ./bin/tracekit and write ./traces or
 // ./out, so all three must stay out of git.
 func TestGitignoreCoversOnboardingArtifacts(t *testing.T) {
-	body, err := os.ReadFile(filepath.Join(repoRoot(t), ".gitignore"))
+	body, err := os.ReadFile(filepath.Join(testutil.RepoRoot(t), ".gitignore"))
 	if err != nil {
 		t.Fatalf("read .gitignore: %v", err)
 	}

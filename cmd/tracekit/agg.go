@@ -5,15 +5,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"math"
 	"sort"
 	"strconv"
 	"strings"
 	"text/tabwriter"
-	"time"
 
 	"medivhc/tracekit"
-	"medivhc/tracekit/internal/tkwire"
+	"medivhc/tracekit/internal/tkagg"
+	"medivhc/tracekit/internal/tkvalue"
 )
 
 // aggResult is one summary row emitted by query --agg. Events counts every
@@ -32,12 +31,10 @@ type aggResult struct {
 }
 
 func validateAgg(mode string) error {
-	switch mode {
-	case "count", "sum", "avg", "p95":
+	if tkagg.ValidMode(mode) {
 		return nil
-	default:
-		return fmt.Errorf(`--agg: unknown %s (want "count", "sum", "avg", or "p95")`, quoteDiag(mode))
 	}
+	return fmt.Errorf(`--agg: unknown %s (want "count", "sum", "avg", or "p95")`, quoteDiag(mode))
 }
 
 // normalizeGroupBy validates the aggregate grouping dimension and returns its
@@ -62,24 +59,7 @@ func normalizeGroupBy(group string) (string, error) {
 }
 
 func groupKey(ev tracekit.Event, groupBy string) string {
-	switch groupBy {
-	case "level":
-		return ev.Level.String()
-	case "event":
-		return ev.Name
-	case "trace":
-		return tkwire.FormatID(ev.TraceID)
-	case "span":
-		return tkwire.FormatID(ev.SpanID)
-	case "parent":
-		return tkwire.FormatID(ev.ParentID)
-	}
-	key := strings.TrimPrefix(groupBy, "kv:")
-	raw, ok := ev.KV[key]
-	if !ok {
-		return "(missing)"
-	}
-	return formatKVValue(raw)
+	return tkagg.GroupKey(ev, groupBy)
 }
 
 type aggAccumulator struct {
@@ -90,7 +70,7 @@ type aggAccumulator struct {
 
 func (a *aggAccumulator) add(mode, field string, ev tracekit.Event) {
 	a.res.Events++
-	if mode == "count" {
+	if mode == tkagg.Count {
 		a.res.Samples++
 		a.sum++
 		return
@@ -107,22 +87,22 @@ func (a *aggAccumulator) add(mode, field string, ev tracekit.Event) {
 	}
 	a.res.Samples++
 	a.sum += v
-	if mode == "p95" {
+	if mode == tkagg.P95 {
 		a.values = append(a.values, v)
 	}
 }
 
 func (a *aggAccumulator) finish(mode string) {
 	switch mode {
-	case "count":
+	case tkagg.Count:
 		a.res.Value = float64(a.res.Events)
-	case "sum":
+	case tkagg.Sum:
 		a.res.Value = a.sum
-	case "avg":
+	case tkagg.Avg:
 		if a.res.Samples > 0 {
 			a.res.Value = a.sum / float64(a.res.Samples)
 		}
-	case "p95":
+	case tkagg.P95:
 		a.res.Value = nearestRank(a.values, 0.95)
 	}
 }
@@ -132,7 +112,7 @@ func (a *aggAccumulator) finish(mode string) {
 // value descending and then group key ascending; top > 0 truncates the rows.
 func aggregateQuery(f tracekit.QueryFilter, stdin io.Reader, useStdin bool,
 	mode, field, groupBy string, top int) ([]aggResult, error) {
-	if mode == "count" {
+	if mode == tkagg.Count {
 		// Count is field-independent; omit the field label so output does not
 		// imply that a numeric value was reduced.
 		field = ""
@@ -180,62 +160,15 @@ func aggregateQuery(f tracekit.QueryFilter, stdin io.Reader, useStdin bool,
 	return results, err
 }
 
-// numericValue accepts the JSON number types produced by DecodeLine plus a
-// string that is either a number or a Go duration ("5ms"). Durations are
-// written as integer nanoseconds by tracekit, so both spellings aggregate.
+// numericValue accepts the wire types DecodeLine can produce plus numeric
+// strings and Go durations. The conversion is shared with the SDK so filters,
+// aggregation and group keys agree on what is numeric.
 func numericValue(v any) (float64, bool) {
-	switch x := v.(type) {
-	case json.Number:
-		f, err := x.Float64()
-		return f, err == nil
-	case float64:
-		return x, true
-	case float32:
-		return float64(x), true
-	case int:
-		return float64(x), true
-	case int8:
-		return float64(x), true
-	case int16:
-		return float64(x), true
-	case int32:
-		return float64(x), true
-	case int64:
-		return float64(x), true
-	case uint:
-		return float64(x), true
-	case uint8:
-		return float64(x), true
-	case uint16:
-		return float64(x), true
-	case uint32:
-		return float64(x), true
-	case uint64:
-		return float64(x), true
-	case string:
-		if f, err := strconv.ParseFloat(x, 64); err == nil {
-			return f, true
-		}
-		if d, err := time.ParseDuration(x); err == nil {
-			return float64(d), true
-		}
-	}
-	return 0, false
+	return tkvalue.Number(v)
 }
 
 func nearestRank(values []float64, percentile float64) float64 {
-	if len(values) == 0 {
-		return 0
-	}
-	sort.Float64s(values)
-	rank := int(math.Ceil(percentile * float64(len(values))))
-	if rank < 1 {
-		rank = 1
-	}
-	if rank > len(values) {
-		rank = len(values)
-	}
-	return values[rank-1]
+	return tkvalue.NearestRank(values, percentile)
 }
 
 var aggCSVHeader = []string{

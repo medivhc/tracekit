@@ -1,29 +1,26 @@
 package tracekitx
 
 import (
-	"encoding/json"
 	"fmt"
-	"math"
 	"sort"
-	"strconv"
 	"strings"
-	"time"
 
 	"medivhc/tracekit"
-	"medivhc/tracekit/internal/tkwire"
+	"medivhc/tracekit/internal/tkagg"
+	"medivhc/tracekit/internal/tkvalue"
 )
 
 // Aggregate modes accepted by Aggregate and AggregateGroups. They match the
 // strings used by "tracekit query --agg" and the Python SDK.
 const (
 	// AggCount counts matching events; the field argument is ignored.
-	AggCount = "count"
+	AggCount = tkagg.Count
 	// AggSum sums a numeric field over matching events.
-	AggSum = "sum"
+	AggSum = tkagg.Sum
 	// AggAvg averages a numeric field over non-skipped samples.
-	AggAvg = "avg"
+	AggAvg = tkagg.Avg
 	// AggP95 returns the nearest-rank 95th percentile of a numeric field.
-	AggP95 = "p95"
+	AggP95 = tkagg.P95
 )
 
 // AggResult is one typed aggregate row. Its JSON shape is identical to
@@ -212,19 +209,14 @@ func (r *Runtime) AggregateGroups(
 
 // aggregateFilter mirrors Runtime.Query's default-directory behavior.
 func (r *Runtime) aggregateFilter(f tracekit.QueryFilter) tracekit.QueryFilter {
-	if f.Dir == "" && len(f.Files) == 0 {
-		f.Dir = r.Dir()
-	}
-	return f
+	return r.withDefaultDir(f)
 }
 
 func validateAggMode(mode string) error {
-	switch mode {
-	case AggCount, AggSum, AggAvg, AggP95:
+	if tkagg.ValidMode(mode) {
 		return nil
-	default:
-		return fmt.Errorf(`tracekitx: aggregate: unknown agg %s (want "count", "sum", "avg", or "p95")`, errValue(mode))
 	}
+	return fmt.Errorf(`tracekitx: aggregate: unknown agg %s (want "count", "sum", "avg", or "p95")`, errValue(mode))
 }
 
 func normalizeAggField(mode, field string) (string, error) {
@@ -261,124 +253,26 @@ func normalizeGroupBy(groupBy string) (string, error) {
 }
 
 func aggregateGroupKey(ev tracekit.Event, groupBy string) string {
-	switch groupBy {
-	case "level":
-		return ev.Level.String()
-	case "event":
-		return ev.Name
-	case "trace":
-		return tkwire.FormatID(ev.TraceID)
-	case "span":
-		return tkwire.FormatID(ev.SpanID)
-	case "parent":
-		return tkwire.FormatID(ev.ParentID)
-	}
-	key := strings.TrimPrefix(groupBy, "kv:")
-	raw, ok := ev.KV[key]
-	if !ok {
-		return "(missing)"
-	}
-	return formatAggValue(raw)
+	return tkagg.GroupKey(ev, groupBy)
 }
 
-// aggregateNumber accepts the JSON number types produced by DecodeLine plus a
-// string that is either a number or a Go duration ("5ms"). Non-finite values
-// are rejected so sum/avg/p95 never emit NaN or Inf.
+// aggregateNumber accepts the wire types DecodeLine can produce plus numeric
+// strings and Go durations. The conversion is shared with the CLI; non-finite
+// values are rejected so sum/avg/p95 never emit NaN or Inf.
 func aggregateNumber(v any) (float64, bool) {
-	var value float64
-	switch x := v.(type) {
-	case json.Number:
-		f, err := x.Float64()
-		if err != nil {
-			return 0, false
-		}
-		value = f
-	case float64:
-		value = x
-	case float32:
-		value = float64(x)
-	case int:
-		value = float64(x)
-	case int8:
-		value = float64(x)
-	case int16:
-		value = float64(x)
-	case int32:
-		value = float64(x)
-	case int64:
-		value = float64(x)
-	case uint:
-		value = float64(x)
-	case uint8:
-		value = float64(x)
-	case uint16:
-		value = float64(x)
-	case uint32:
-		value = float64(x)
-	case uint64:
-		value = float64(x)
-	case string:
-		if f, err := strconv.ParseFloat(x, 64); err == nil {
-			value = f
-		} else if d, err := time.ParseDuration(x); err == nil {
-			value = float64(d)
-		} else {
-			return 0, false
-		}
-	default:
-		return 0, false
-	}
-	if math.IsNaN(value) || math.IsInf(value, 0) {
-		return 0, false
-	}
-	return value, true
+	return tkvalue.Number(v)
 }
 
 func nearestRank(values []float64, percentile float64) float64 {
-	if len(values) == 0 {
-		return 0
-	}
-	sort.Float64s(values)
-	rank := int(math.Ceil(percentile * float64(len(values))))
-	if rank < 1 {
-		rank = 1
-	}
-	if rank > len(values) {
-		rank = len(values)
-	}
-	return values[rank-1]
+	return tkvalue.NearestRank(values, percentile)
 }
 
-// formatAggValue renders kv group keys like the CLI and Python SDK.
+// formatAggValue renders kv group keys like the CLI and Python SDK. It shares
+// the CLI's value renderer so both front ends quote and format identically.
 func formatAggValue(v any) string {
-	switch x := v.(type) {
-	case nil:
-		return "null"
-	case string:
-		return quoteAggValue(x)
-	case bool:
-		return strconv.FormatBool(x)
-	case json.Number:
-		return x.String()
-	case float64:
-		return strconv.FormatFloat(x, 'g', -1, 64)
-	case float32:
-		return strconv.FormatFloat(float64(x), 'g', -1, 64)
-	case int64:
-		return strconv.FormatInt(x, 10)
-	case uint64:
-		return strconv.FormatUint(x, 10)
-	default:
-		if b, err := json.Marshal(x); err == nil {
-			return string(b)
-		}
-		return fmt.Sprint(x)
-	}
+	return tkvalue.Format(v)
 }
 
 func quoteAggValue(s string) string {
-	if s == "" || strings.ContainsAny(s, " \t\r\n\"'=\\") {
-		return strconv.Quote(s)
-	}
-	return s
+	return tkvalue.QuoteAmbiguous(s)
 }

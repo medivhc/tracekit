@@ -10,23 +10,13 @@ import (
 	"testing"
 
 	"medivhc/tracekit"
+
+	"medivhc/tracekit/internal/testutil"
 )
 
 // snippetRE matches the marker followed by the first fenced block, mirroring
 // example/adoption/guide_test.go. Every embedded block must equal its source.
 var snippetRE = regexp.MustCompile("(?s)<!-- e2e: ([^\\s]+) -->\\s*\\n```[a-zA-Z0-9]*\\n(.*?)\\n```")
-
-func repoRoot(t *testing.T) string {
-	t.Helper()
-	root, err := filepath.Abs(filepath.Join("..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(root, "go.mod")); err != nil {
-		t.Fatalf("tests must run from the repository: %v", err)
-	}
-	return root
-}
 
 func norm(s string) string {
 	return strings.TrimRight(strings.ReplaceAll(s, "\r\n", "\n"), " \t\n")
@@ -50,7 +40,7 @@ type quickstartEvent struct {
 
 func loadQuickstartSpec(t *testing.T) quickstartSpec {
 	t.Helper()
-	body, err := os.ReadFile(filepath.Join(repoRoot(t), "testdata", "quickstart-events.json"))
+	body, err := os.ReadFile(filepath.Join(testutil.RepoRoot(t), "testdata", "quickstart-events.json"))
 	if err != nil {
 		t.Fatalf("read quickstart spec: %v", err)
 	}
@@ -124,7 +114,7 @@ func assertQuickstartEvents(t *testing.T, spec quickstartSpec, evs []tracekit.Ev
 // The guide embeds the two runnable files verbatim, so a change to either side
 // fails here instead of shipping stale instructions.
 func TestDocAndExamplesStayInSync(t *testing.T) {
-	root := repoRoot(t)
+	root := testutil.RepoRoot(t)
 	body, err := os.ReadFile(filepath.Join(root, "docs", "sdk-quickstart.md"))
 	if err != nil {
 		t.Fatalf("read guide: %v", err)
@@ -260,7 +250,7 @@ func TestPythonExample(t *testing.T) {
 	if err != nil {
 		t.Skip("python3 not on PATH")
 	}
-	root := repoRoot(t)
+	root := testutil.RepoRoot(t)
 	dir := t.TempDir()
 	cmd := exec.Command(python, filepath.Join(root, "sdk", "python", "examples", "quickstart.py"), "--dir", dir)
 	cmd.Dir = root
