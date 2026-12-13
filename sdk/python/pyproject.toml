@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tracekit-embed"
-version = "0.4.0"
+version = "0.5.0"
 description = "Dependency-free Python read/write SDK for the fleet tracekit NDJSON pipeline"
 readme = "README.md"
 requires-python = ">=3.8"

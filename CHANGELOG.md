@@ -7,10 +7,24 @@ All notable changes to tracekit are documented here. The format follows
 The event schema version (`Event.Version`, JSON `v`) is independent of the module
 version and remains `1`.
 
-## [Unreleased]
+## [0.5.0] - 2026-12-14
+
+v0.5 是 v0.4 之后的兼容 minor：NDJSON schema 仍为 `v:1`，Go/Python SDK
+只做加法，新增段级索引缓存、流式批量导出与缓存健康检查。发布说明见
+[`docs/releases/v0.5.0.md`](docs/releases/v0.5.0.md)；本小节同时是
+v0.5.0 发布候选（RC）的验收记录。
 
 ### Added
 
+- v0.5.0 发布候选与 W-T 巡检复跑（T-41）：`sdk/VERSION`、Go/Python 版本源、
+  README、API 参考、CHANGELOG 与文档站统一到 `0.5.0`，新增
+  [`docs/releases/v0.5.0.md`](docs/releases/v0.5.0.md) 与
+  [`docs/sdk-api-v0.5.md`](docs/sdk-api-v0.5.md)；`scripts/verify-release.sh`
+  在六平台上产出 `SHA256SUMS` 与 host 版本校验。五项目只读巡检复跑
+  `verify-wt-coverage.py --strict-head` 5/5 PASS，刷新矩阵 `main_head` 后
+  `verify-wt-regression.py --ref main --strict-main` 也 5/5 PASS；
+  agent-runtime 的 3 个历史快照事件继续作为 drift 警告。报告见
+  [`docs/t41-v05-rc.md`](docs/t41-v05-rc.md)。
 - W-T 覆盖率巡检加固（T-40）：`scripts/wt_coverage_lib.py` 新增
   `validate_matrix()` 与事件名/级别/短哈希校验，两个巡检脚本在扫描前先校验
   `testdata/wt-coverage.json` 与 `testdata/event-catalog.json` 的 schema；
@@ -704,7 +718,8 @@ Fixed，发布说明见 [`docs/releases/v0.3.0.md`](docs/releases/v0.3.0.md)。
 首个可用版本：ring buffer、span、NDJSON 分段落盘、`query`/`stats` CLI、
 Go/Python SDK、关闭与并发语义加固、基准与 CI。
 
-[Unreleased]: https://github.com/medivhc/tracekit/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/medivhc/tracekit/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/medivhc/tracekit/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/medivhc/tracekit/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/medivhc/tracekit/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/medivhc/tracekit/compare/v0.3.0...v0.3.1

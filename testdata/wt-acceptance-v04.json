@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-13",
+  "generated_at": "2026-12-14",
   "tracekit": {
-    "version": "0.4.0",
-    "commit": "d1b8f77",
+    "version": "0.5.0",
+    "commit": "6a5612a",
     "acceptance_doc": "docs/adoption/wt-acceptance-v04.md"
   },
   "method": "Read-only review of each downstream origin/main plus tracing contract tests; latest compatibility uses a temporary go.work or PYTHONPATH override without changing downstream files.",

@@ -3,8 +3,8 @@
 多语言接入层。两个 SDK 写出**完全相同**的 NDJSON 事件，可直接混用同一个
 `./out` 目录，并用同一个 `tracekit query/stats/tail` 查询。
 
-Go SDK 的公开面与兼容策略固定在 [`docs/sdk-api-v0.4.md`](../docs/sdk-api-v0.4.md)：
-v0.4.x 只做加法，`Version` 与模块版本一致（当前 `0.4.0`）。Python SDK 与 Go
+Go SDK 的公开面与兼容策略固定在 [`docs/sdk-api-v0.5.md`](../docs/sdk-api-v0.5.md)：
+v0.5.x 只做加法，`Version` 与模块版本一致（当前 `0.5.0`）。Python SDK 与 Go
 的生命周期/关闭语义对齐见 [`docs/t06-python-sdk.md`](../docs/t06-python-sdk.md)；
 Python 读写分层与跨语言契约见 [`docs/t12-sdk.md`](../docs/t12-sdk.md)；
 逐字段的线格式、错误语义与加法兼容规则见
@@ -21,7 +21,7 @@ Python 读写分层与跨语言契约见 [`docs/t12-sdk.md`](../docs/t12-sdk.md)
 
 | 位置 | 公开值 |
 | --- | --- |
-| `sdk/VERSION` | 唯一版本源，例如 `0.4.0` |
+| `sdk/VERSION` | 唯一版本源，例如 `0.5.0` |
 | Go | `tracekit.Version` / `tracekitx.Version` |
 | Python | `tracekit_embed.VERSION` / `__version__`；`pyproject.toml` |
 | CLI | `tracekit version` |

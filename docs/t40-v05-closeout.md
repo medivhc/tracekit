@@ -6,7 +6,8 @@
 > 相关页面：[路线图](ROADMAP.md)、
 > [SDK 缓存与批量导出](sdk-cache-export.md)、
 > [W-T 事件覆盖审计](wt-coverage-audit.md)、
-> [性能基准](benchmarks.md)、[T-37 真实链路抽样](t37-wt-live.md)
+> [性能基准](benchmarks.md)、[T-37 真实链路抽样](t37-wt-live.md)、
+> [T-41 v0.5 发布候选](t41-v05-rc.md)
 
 T-27 规划的 v0.5 功能面（段级索引 + 流式导出）在 T-30/T-32/T-33/T-37 已经
 落地。T-40 是**收口迭代**：不新增读侧数据 API，而是把“缓存是否还在生效、巡检
@@ -89,23 +90,22 @@ Docs workflow 原本会真实执行 `mkdocs build --strict`，但页面变重或
 | 内存：导出不随结果集线性增长 | ✅ 已有 | 流式编码器 + 1 GiB 级导出测试 |
 | 兼容性：`v:1` 不变，公开 API 只做加法 | ✅ T-40 复核 | 新增 `Check`/`IndexCheck`/`IndexSkipped`/CLI flags 均为加法 |
 | 文档：新页面可达，`--strict` 与两个 docs 门禁全绿 | ✅ T-40 复核 | `docs/sdk-cache-export.md` §1.5、`wt-coverage-audit.md` §10、`benchmarks.md` §27 |
-| 发布：版本源/CHANGELOG/README/发布说明到 `0.5.0`，六平台打包通过 | ⏳ 未做 | 仍是 `0.4.0`；留给发布迭代 |
+| 发布：版本源/CHANGELOG/README/发布说明到 `0.5.0`，六平台打包通过 | ✅ T-41 RC | `sdk/VERSION`/Go/Python/README/API 参考/CHANGELOG 已到 `0.5.0`；`scripts/verify-release.sh` 六平台通过，详见 [T-41 v0.5 发布候选](t41-v05-rc.md) |
 
-结论：**v0.5 的功能、正确性、性能和文档门槛已经齐备；T-40 之后只剩发布动作**。
+结论：**v0.5 的功能、正确性、性能和文档门槛已经齐备；T-40 之后只剩发布动作。**
+T-41 已把发布物定稿到 `0.5.0` 并完成 RC 打包，正式 tag 待五项目试用反馈。
 
 ## 4. 仍未做（建议下一迭代）
 
-1. **版本与发布物**：`sdk/VERSION`、Go/Python 版本源、README、CHANGELOG 与
-   `docs/releases/v0.5.0.md` 同步到 `0.5.0`，跑 `scripts/verify-release.sh`
-   六平台打包。
-2. **rc 试用**：按路线图开放问题 5，先发 `v0.5.0-rc` 让五项目用真实流量跑
-   一轮，确认索引命中率与导出内存，再定 `0.5.0`。
-3. **索引默认策略**：当前仍是显式 `--index` / `QueryFilter.Index`；是否
+1. **rc 试用**：按路线图开放问题 5，先发 `v0.5.0-rc` 让五项目用真实流量跑
+   一轮，确认索引命中率与导出内存，再推正式 `v0.5.0` tag。T-41 已完成
+   `0.5.0` 版本源、发布说明与六平台打包候选。
+2. **索引默认策略**：当前仍是显式 `--index` / `QueryFilter.Index`；是否
    “存在即用”需要先看 rc 期间的误用与陈旧缓存比例。T-40 的 `--check`
    正好提供这项数据。
-4. **缓存位置**：默认仍在分段目录内；XDG/平台缓存目录只保留 `--out` 手工
+3. **缓存位置**：默认仍在分段目录内；XDG/平台缓存目录只保留 `--out` 手工
    指定，未做自动发现。
-5. **巡检刷新**：agent-runtime 的 3 个历史快照事件需要在矩阵里注明或随下游
+4. **巡检刷新**：agent-runtime 的 3 个历史快照事件需要在矩阵里注明或随下游
    命名正式迁移；`--strict-drift` 暂不作为发布硬门禁。
 
 ## 5. 复现与验证

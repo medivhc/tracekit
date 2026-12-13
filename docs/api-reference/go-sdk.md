@@ -1,8 +1,8 @@
 # Go embed SDK `tracekitx` API 参考
 
-> 包：`medivhc/tracekit/sdk/go/tracekitx` · 适用：v0.4.x（`Version = "0.4.0"`）
+> 包：`medivhc/tracekit/sdk/go/tracekitx` · 适用：v0.5.x（`Version = "0.5.0"`）
 > 关联：[API 参考总览](../api-reference.md)、
-> [Go SDK 契约](../sdk-api-v0.4.md)、[接入示例](../sdk-integration.md)、
+> [Go SDK 契约](../sdk-api-v0.5.md)、[接入示例](../sdk-integration.md)、
 > [SDK 快速开始](../sdk-quickstart.md)
 
 `tracekitx` 在核心包之上增加进程根 span、nil-safe 方法、环境变量配置和 HTTP
@@ -93,7 +93,7 @@ nil 或禁用 runtime 上都是 no-op。
 
 中间件记录 `method`、`path`、`peer`、`status`、`bytes`、`dur` 等字段，并对
 panic 记录 `http.request.panic` 后重新抛出。完整字段见
-[Go SDK 契约](../sdk-api-v0.4.md)。
+[Go SDK 契约](../sdk-api-v0.5.md)。
 
 ## 4. 环境变量
 

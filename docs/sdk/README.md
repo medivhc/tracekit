@@ -1,6 +1,6 @@
 # tracekit SDK 使用指南
 
-> 适用版本：**tracekit v0.4.0**（`sdk/VERSION`）。
+> 适用版本：**tracekit v0.5.0**（`sdk/VERSION`）。
 > 两个 SDK 写出完全相同的 NDJSON `v:1`，可以共用同一个 `./out` 目录，并用同一个
 > `tracekit query/stats/tail` 查询。
 >
@@ -19,7 +19,7 @@
 
 ## 5 分钟路径
 
-1. **安装**：Go 用 `require + replace` 固定 `medivhc/tracekit v0.4.0`；Python 用
+1. **安装**：Go 用 `require + replace` 固定 `medivhc/tracekit v0.5.0`；Python 用
    `PYTHONPATH=sdk/python` 或 `pip install -e sdk/python`。
 2. **初始化一次**：进程启动时创建 `Runtime`/`Tracer`，退出前关闭。
 3. **每个请求/任务一个 span**：把 `ctx`/`span` 传到所有子调用，写关键事件。
@@ -81,6 +81,6 @@ go run ./cmd/tracekit query --dir /tmp/tracekit-go-demo --event 'demo.*' --forma
   Reader/聚合/CSV、FAQ。
 - [可运行示例](examples/README.md)：Go/Python 脚本与 CLI 导出命令。
 - [SDK 接入 5 步](../sdk-quickstart.md)：五项目事件速查与接入检查表。
-- [Go API 契约](../sdk-api-v0.4.md) / [Python 读侧契约](../sdk-py-contract.md)。
+- [Go API 契约](../sdk-api-v0.5.md) / [Python 读侧契约](../sdk-py-contract.md)。
 - [API 参考](../api-reference.md)：逐符号签名与参数。
 - [跨语言线格式](../sdk-wire-contract.md)：字段类型、截断与兼容规则。

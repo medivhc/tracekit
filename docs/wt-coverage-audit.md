@@ -638,3 +638,57 @@ python3 scripts/verify-wt-regression.py --ref main --strict-main --json
 加固后本轮结果：基线 schema 通过；`--strict-head` 仍为 5/5 PASS；
 `--ref main --strict-drift` 仍只在 agent-runtime 因 3 个快照历史事件失败，
 与 §8.1 的记录一致。
+
+## 11. T-41 发布候选复核：五项目巡检复跑
+
+> 复核时间：2026-12-14（T-41）
+> tracekit 基线：`origin/main@6a5612a`（T-39/T-40 已合入）
+> 下游：五仓只读；矩阵 `generated_at` 与 `main_head` 刷新到本轮
+> 完整报告：[T-41 v0.5 发布候选与退出标准复核](t41-v05-rc.md)
+
+### 11.1 分支快照
+
+`verify-wt-coverage.py --strict-head` 仍为 5/5 PASS，五个 `wt-tracekit`
+分支 tip 与矩阵记录一致：
+
+| 项目 | `wt-tracekit` | 类别（A–E） | 类别数 | 目录命中 |
+| --- | --- | --- | ---: | ---: |
+| platoon | `e5ca859` | A/B/E | 3 | 7/7 |
+| tun-cake | `9d36a3b` | A/C/E | 3 | 5/7 |
+| agent-runtime | `cfcde1a` | A/B/C/D/E | 5 | 5/6 |
+| fwdstack | `de62409` | A/B/D/E | 4 | 5/7 |
+| certwarden | `7e1e28a` | A/B/D/E | 4 | 4/7 |
+
+分支目录缺口与 §7.1 一致，属于快照滞后而非新回归。
+
+### 11.2 当前 `main` 前沿
+
+矩阵 `main_head` 已刷新到本轮五仓 `main`；`verify-wt-regression.py
+--ref main --strict-main` 首次在五项目上全部 PASS：
+
+| 项目 | `main` | 类别（A–E） | 类别数 | 目录命中 | 快照事件漂移 |
+| --- | --- | --- | ---: | ---: | --- |
+| platoon | `c22f7d9` | A/B/E | 3 | 7/7 | 无 |
+| tun-cake | `6b02bff` | A/C/E | 3 | 7/7 | 无 |
+| agent-runtime | `11f7c5c` | A/B/C/D/E | 5 | 6/6 | `process.stop`、`provider.first_delta`、`session.end` |
+| fwdstack | `e3e4d79` | A/B/D/E | 4 | 7/7 | 无 |
+| certwarden | `5095c61` | A/B/D/E | 4 | 7/7 | 无 |
+
+agent-runtime 的 3 个快照旧名仍由 `--strict-drift` 升级为失败；默认回归
+与 `--strict-main` 只记录 warning。下游正式完成命名迁移后再把
+`--strict-drift` 纳入发布硬门禁。
+
+### 11.3 矩阵变更
+
+- `generated_at`：`2026-12-13` → `2026-12-14`。
+- `main_head`：platoon `c22f7d9`、tun-cake `6b02bff`、
+  agent-runtime `11f7c5c`、fwdstack `e3e4d79`、certwarden `5095c61`。
+- 分支快照 `head`、`catalog.missing` 与 `reachable_from_main` 未改。
+
+### 11.4 复核命令
+
+```bash
+python3 scripts/verify-wt-coverage.py --strict-head
+python3 scripts/verify-wt-regression.py --ref main --strict-main
+python3 scripts/verify-wt-regression.py --ref main --strict-drift --json
+```

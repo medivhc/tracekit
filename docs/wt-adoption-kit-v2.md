@@ -1,13 +1,13 @@
 # W-T 接入包使用指南 v2
 
-> 适用版本：**tracekit v0.4.0**（2026-12-13）
+> 适用版本：**tracekit v0.5.0**（2026-12-14 发布候选）
 > 覆盖：platoon · tun-cake · agent-runtime · fwdstack · certwarden
 > 本文是 W-T 接入包（tracekit Go/Python SDK + CLI + 示例 + 校验脚本）的
 > **单页使用指南**。逐项目的完整落点仍见 [`adoption/`](adoption/README.md)。
 
 v2 相对 v1 的变化：
 
-- 版本矩阵统一到 **v0.4.0**，Go/Python/CLI 共用一个 `sdk/VERSION`；
+- 版本矩阵统一到 **v0.5.0**，Go/Python/CLI 共用一个 `sdk/VERSION`；
 - 新增 `scripts/bench-gate.sh`：基准劣化 >10% 阻断合并；
 - 文档增加 mkdocs 站点入口，Python SDK 有独立文档页；
 - 接入路径收敛为“安装 → 初始化 → 埋 3 类事件 → 验证 → 灰度”。
@@ -28,13 +28,13 @@ v2 相对 v1 的变化：
 
 ## 2. 版本矩阵
 
-| 项 | v0.4.0 要求 |
+| 项 | v0.5.0 要求 |
 | --- | --- |
-| tracekit 模块 | `medivhc/tracekit v0.4.0` |
+| tracekit 模块 | `medivhc/tracekit v0.5.0` |
 | Go | `go 1.22+`（CI 使用 `go.mod` 声明版本） |
 | Python | 3.8+，仅标准库 |
 | 事件 schema | `v=1` |
-| CLI 版本 | `tracekit 0.4.0` |
+| CLI 版本 | `tracekit 0.5.0` |
 
 版本一致性由 `TestReleaseMetadata` 与 Python `test_version_sync.py` 校验；
 升级时不要只改 `go.mod` 或 `pyproject.toml` 其中一处。
@@ -45,8 +45,8 @@ v2 相对 v1 的变化：
 
 ```go
 // go.mod
-require medivhc/tracekit v0.4.0
-replace medivhc/tracekit => github.com/medivhc/tracekit v0.4.0
+require medivhc/tracekit v0.5.0
+replace medivhc/tracekit => github.com/medivhc/tracekit v0.5.0
 ```
 
 ```go
@@ -85,13 +85,13 @@ func main() {
   `rt.Child(rt.Root(), "session")`。
 
 完整 API 见 [Go SDK 使用指南](sdk/go.md) 与
-[Go SDK v0.4 API 契约](sdk-api-v0.4.md)。
+[Go SDK v0.4 API 契约](sdk-api-v0.5.md)。
 
 ### 3.2 Python 服务
 
 ```bash
 python3 -m pip install \
-  "git+https://github.com/medivhc/tracekit@v0.4.0#subdirectory=sdk/python"
+  "git+https://github.com/medivhc/tracekit@v0.5.0#subdirectory=sdk/python"
 # 或
 export PYTHONPATH=/path/to/tracekit/sdk/python
 ```

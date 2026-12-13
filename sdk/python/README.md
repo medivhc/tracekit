@@ -7,8 +7,8 @@
 - 与 Go 服务共用 `./out` 分段目录；
 - 在 Python 服务（certwarden agent、脚本、批处理）里补 span/事件。
 
-当前版本 **v0.4.0**，与 Go `tracekitx` v0.3 的生命周期/关闭语义对齐；读侧是
-v0.4.x 的加法 API，不改变 NDJSON schema。
+当前版本 **v0.5.0**，与 Go `tracekitx` v0.3 的生命周期/关闭语义对齐；读侧是
+v0.5.x 的加法 API，不改变 NDJSON schema。
 
 > 跨语言约束：`sdk/python/tests/test_go_alignment.py`、
 > `sdk/python/tests/test_reader.py`、`test_cli_contract.py` +
@@ -47,24 +47,24 @@ pip install -e /path/to/tracekit/sdk/python
 
 ## 版本与兼容性
 
-当前发布：**tracekit v0.4.0**。Python 包 `tracekit_embed` 与 Go `tracekitx`
+当前发布：**tracekit v0.5.0**。Python 包 `tracekit_embed` 与 Go `tracekitx`
 共用一个版本源 `sdk/VERSION`，发布前由测试校验：
 
 | 项 | 当前值 | 校验方式 |
 | --- | --- | --- |
-| Python 包版本 | `0.4.0` | `tracekit_embed.VERSION` / `__version__` |
-| Go SDK 版本 | `0.4.0` | `tracekitx.Version` |
-| CLI 版本 | `tracekit 0.4.0` | `tracekit version` |
+| Python 包版本 | `0.5.0` | `tracekit_embed.VERSION` / `__version__` |
+| Go SDK 版本 | `0.5.0` | `tracekitx.Version` |
+| CLI 版本 | `tracekit 0.5.0` | `tracekit version` |
 | NDJSON schema | `v:1` | 事件 `v` 字段，与 v0.2 段兼容 |
 | Python 运行时 | 3.8+ | 仅标准库，无第三方依赖 |
 
 固定发布 tag 安装：
 
 ```bash
-pip install "git+https://github.com/medivhc/tracekit@v0.4.0#subdirectory=sdk/python"
+pip install "git+https://github.com/medivhc/tracekit@v0.5.0#subdirectory=sdk/python"
 ```
 
-v0.4.x 对 Python 读侧只做加法：`Reader`/`QueryFilter`/`Event`、`stats()`、
+v0.5.x 对 Python 读侧只做加法：`Reader`/`QueryFilter`/`Event`、`stats()`、
 `last_error`、精确 `levels` 过滤等；已有 `Tracer` 写入 API 与 NDJSON `v:1`
 保持不变。升级时不需要迁移旧段；混合语言目录可以同时包含 Go 与 Python 写入的
 段，`kv.sdk`/`kv.version` 会记录来源。
@@ -515,7 +515,7 @@ tracer = Tracer(Config.from_env("CERTWARDEN", service="certwarden-agent"))
 - 写入使用后台线程 + 有界 ring，ring 满时丢最旧事件并在 `stats().dropped` 计数。
 - `trace.start` / `span.start` / `span.end` / `trace.stop` 事件命名与 Go 适配层一致。
 - 线程/协程传播使用 `contextvars`，`with tracer.span(...)` 对 asyncio 任务安全。
-- `VERSION`/`__version__` 为 `0.4.0`，与 `sdk/VERSION`、Go 模块版本一致；
+- `VERSION`/`__version__` 为 `0.5.0`，与 `sdk/VERSION`、Go 模块版本一致；
   `Stats` 新增 `rejected`/`closed`/`last_error`，`Tracer` 也暴露 `last_error`。
 - `trace.start` 写入 `sdk=python` 与 `version=VERSION`，与 Go 的
   `sdk=go`/`version=Version` 对齐，便于按 SDK 版本审计混合语言目录。

@@ -1,6 +1,6 @@
 # 核心 Go 包 API 参考
 
-> 包：`medivhc/tracekit` · 适用：v0.4.x（`Version = "0.4.0"`）
+> 包：`medivhc/tracekit` · 适用：v0.5.x（`Version = "0.5.0"`）
 > 关联：[API 参考总览](../api-reference.md)、[设计文档](../DESIGN.md)、
 > [存储后端](../backends.md)、[线格式契约](../sdk-wire-contract.md)
 
@@ -12,7 +12,7 @@
 
 | 符号 | 签名 | 说明 |
 | --- | --- | --- |
-| `Version` | `const Version = "0.4.0"` | 模块版本，与事件 schema `v` 无关 |
+| `Version` | `const Version = "0.5.0"` | 模块版本，与事件 schema `v` 无关 |
 | `Init` | `func Init(Config) (*Tracer, error)` | 创建 tracer 并安装为进程默认；再次 Init 替换默认指针，旧 tracer 由调用方关闭 |
 | `Default` | `func Default() *Tracer` | 返回最后一次 Init 的 tracer；未初始化时为 `nil` |
 | `Close` | `func Close() error` | 关闭进程默认 tracer |
