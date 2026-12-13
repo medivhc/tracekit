@@ -11,6 +11,13 @@ version and remains `1`.
 
 ### Added
 
+- 聚合与基准输出加固（T-20）：为 Go SDK `Aggregate` / `AggregateGroups` 新增
+  `agg_hardening_test.go`，覆盖 nearest-rank 边界、数值类型/NaN/Inf 拒绝、
+  kv 分组键格式化、`Limit` 截断、并列分组排序、模式大小写与 JSON 线格式；
+  为 Python `AggMode`/聚合新增 `test_agg_hardening.py`，覆盖模式校验、非数值/
+  非有限值跳过、分组并列与 kv 引号、`AggResult` JSON/CSV 形状；新增
+  `test_bench_json_contract.py`，固定 `bench_smoke.py --quick --json` 的
+  stdout 单文档、stderr 进度与 summary/emit/query/stats 键结构。
 - Go SDK 类型化聚合（T-19）：`tracekitx.Runtime` 新增 `Aggregate` /
   `AggregateGroups` 与 `AggResult`、`AggCount`/`AggSum`/`AggAvg`/`AggP95`
   常量，补齐 Python `Reader.aggregate` / `aggregate_groups` 已有的读侧能力。
