@@ -7,6 +7,17 @@ All notable changes to tracekit are documented here. The format follows
 The event schema version (`Event.Version`, JSON `v`) is independent of the module
 version and remains `1`.
 
+## [Unreleased]
+
+### Added
+
+- 发布后回归与 T-27 规划（T-27）：新增
+  [`docs/t27-post-release.md`](docs/t27-post-release.md)，记录 v0.4.0 的
+  `bench --json` 契约、mkdocs `--strict` 实际构建、跨端测试与打包核验；
+  新增 [`docs/ROADMAP.md`](docs/ROADMAP.md)，规划 T-27 迭代的 SDK 段级索引
+  缓存与流式批量导出（`jsonl`/`json-array`/`csv`、gzip、跨语言逐字节一致），
+  目标 v0.5.0。文档站导航与首页同步加入两个入口。
+
 ## [0.4.0] - 2026-12-13
 
 v0.4 是 v0.3.2 之后的兼容 minor：NDJSON schema 仍为 `v:1`，Go/Python SDK
