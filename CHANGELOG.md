@@ -51,6 +51,17 @@ version and remains `1`.
   新增 [`docs/ROADMAP.md`](docs/ROADMAP.md)，规划 T-27 迭代的 SDK 段级索引
   缓存与流式批量导出（`jsonl`/`json-array`/`csv`、gzip、跨语言逐字节一致），
   目标 v0.5.0。文档站导航与首页同步加入两个入口。
+- Go/Python SDK 发布前回归（T-35）：新增
+  [`cmd/tracekit/release_regression_test.go`](cmd/tracekit/release_regression_test.go)
+  固定 `stats`/`tail`/`export` 的 CLI 正向与异常路径；Python
+  [`test_release_regression.py`](sdk/python/tests/test_release_regression.py)
+  增加 `Reader.export` 与 CLI 导出的逐字节对齐、覆盖保护、未知格式与坏段
+  用例，并扩充 [`scripts/verify-python-sdk.sh`](scripts/verify-python-sdk.sh)
+  为 stats/tail/export + 异常路径的一键门禁。新增
+  [`docs/t35-release-regression.md`](docs/t35-release-regression.md)，并在
+  [W-T 事件覆盖审计](docs/wt-coverage-audit.md) §7 记录五项目
+  `wt-tracekit` 快照与 `main` 前沿的发布前一致性复核；`testdata/wt-coverage.json`
+  的 `main_head` 同步到本轮五仓 `main`。
 
 ### Fixed
 
