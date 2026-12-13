@@ -36,6 +36,23 @@ p95,dur,,,12000000,4,2,2
 
 Python 也是 9 条：业务事件、级别、字段和 `dur` 单位与 Go 示例完全一致。
 
+## Python 端到端运维示例
+
+以下脚本位于 [`sdk/python/examples/`](../../../sdk/python/examples/)，每个都自己
+写入确定性数据、`close()` 后用 `Reader`/`stats()` 读回：
+
+| 示例 | 演示 |
+| --- | --- |
+| [`config_preflight.py`](../../../sdk/python/examples/config_preflight.py) | 环境变量配置、`min_level`、禁用/仅内存与非法配置 |
+| [`threaded_workers.py`](../../../sdk/python/examples/threaded_workers.py) | 线程池共用 tracer、每 job 一个 span、关闭后拒绝计数 |
+| [`slo_report.py`](../../../sdk/python/examples/slo_report.py) | 2xx/4xx/5xx、整体/路由 p95 与最慢请求 |
+
+```bash
+PYTHONPATH=sdk/python python3 sdk/python/examples/config_preflight.py
+PYTHONPATH=sdk/python python3 sdk/python/examples/threaded_workers.py
+PYTHONPATH=sdk/python python3 sdk/python/examples/slo_report.py
+```
+
 ## 用 CLI 读取与导出
 
 ```bash

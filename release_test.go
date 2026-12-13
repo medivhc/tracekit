@@ -65,6 +65,17 @@ func TestReleaseMetadata(t *testing.T) {
 		}
 	})
 
+	t.Run("docsite homepage", func(t *testing.T) {
+		body := readRepoFile(t, "docs/index.md")
+		assertVersionMatch(t, body,
+			regexp.MustCompile(`当前版本：\*\*v([0-9]+\.[0-9]+\.[0-9]+)\*\*`),
+			"docsite version banner")
+		releaseNote := "releases/v" + tracekit.Version + ".md"
+		if !strings.Contains(body, "]("+releaseNote+")") {
+			t.Fatalf("docs/index.md does not link the current release note %s", releaseNote)
+		}
+	})
+
 	t.Run("changelog", func(t *testing.T) {
 		body := readRepoFile(t, "CHANGELOG.md")
 		heading := regexp.MustCompile(`(?m)^## \[([0-9]+\.[0-9]+\.[0-9]+)\] - (\d{4}-\d{2}-\d{2})\s*$`)

@@ -247,6 +247,21 @@ PYTHONPATH=sdk/python python3 sdk/python/examples/aggregate_report.py
 PYTHONPATH=sdk/python python3 sdk/python/examples/trace_timeline.py
 ```
 
+端到端运维示例（T-17）覆盖配置自检、并发写入与 SLO 报表。每个脚本都会自己
+写入确定性数据、调用 `close()`，再用 `Reader`/`stats()` 读回：
+
+| 示例 | 演示 |
+| --- | --- |
+| [`examples/config_preflight.py`](examples/config_preflight.py) | `Config.from_env`、`min_level`、`TRACE=off`、`dir="-"`、非法级别/目录与写后读回 |
+| [`examples/threaded_workers.py`](examples/threaded_workers.py) | 线程池共用 `Tracer`、每 job 一个 span、`stats()` 与关闭后 `rejected` 计数 |
+| [`examples/slo_report.py`](examples/slo_report.py) | 2xx/4xx/5xx、整体/路由 p95 延迟与最慢请求 |
+
+```bash
+PYTHONPATH=sdk/python python3 sdk/python/examples/config_preflight.py
+PYTHONPATH=sdk/python python3 sdk/python/examples/threaded_workers.py
+PYTHONPATH=sdk/python python3 sdk/python/examples/slo_report.py
+```
+
 ## 生命周期（与 Go v0.3 对齐）
 
 ```text
