@@ -52,7 +52,7 @@
 - [fwdstack（Go）](adoption/fwdstack.md)
 - [certwarden（Go）](adoption/certwarden.md)
 - [T-12 接入演示交付说明](t12-adoption.md)
-- [W-T 事件覆盖抽查（T-31）](wt-coverage-audit.md)：五个 `wt-tracekit` 分支快照的类别覆盖、事件目录差异与缺口清单。
+- [W-T 事件覆盖抽查（T-31/T-35）](wt-coverage-audit.md)：五个 `wt-tracekit` 分支快照的类别覆盖、事件目录差异与缺口清单。
 - [W-T 使用一致性抽查（T-34）](wt-consistency-p34.md)：事件命名语法/词表、错误后缀、HTTP 边界与 ≥3 类覆盖复核。
 - [P18 接入方坑清单与 SDK 错误改进](p18-adoption-iter.md)：五项目走查、28 条 checklist、错误文案改动。
 - [可运行示例](../example/adoption/README.md)
@@ -155,6 +155,8 @@
 - [T-11 发布回归](t11-release-regression.md)：v0.2.0 发布前的跨端回归结果。
 - [T-19 v0.3 发布回归](release/v03-regression.md)：全量测试与 CLI/query 冒烟证据。
 - [P32 v0.3.1 发布回归](release/v031-regression.md)：版本同步、Go/Python 全量测试与 SDK 冒烟证据。
+- [T-35 Go/Python SDK 发布前回归](t35-release-regression.md)：`stats`/`tail`/`export`
+  双向字节对齐、异常路径与五项目接入一致性复核。
 - [T-14 v0.3.2 发布复核](releases/v0.3.2.md)：版本/文档同步、Python 基准复跑与 `--json` 输出修复。
 - [T-05 生态产品化](t05-ecosystem.md)：五项目接入前的生态盘点。
 - [T-27 发布后回归](t27-post-release.md)：v0.4.0 的 `bench --json`、docsite

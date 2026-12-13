@@ -164,4 +164,5 @@ nav:
       - v0.3 发布回归: release/v03-regression.md
       - v0.3.1 发布回归: release/v031-regression.md
       - T-11 发布回归: t11-release-regression.md
+      - T-35 发布前回归: t35-release-regression.md
       - T-14 v0.2 发布: t14-release-v02.md

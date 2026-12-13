@@ -102,6 +102,87 @@ assert all(event["v"] == 1 for event in events), events
 print("tail ok:", ", ".join(names))
 PY
 
+printf '\n==> Python export + CLI parity\n'
+clean_env "$PYTHON" - "$OUT" "$TMP/export" <<'PY'
+import sys
+
+from tracekit_embed import Reader
+
+out, base = sys.argv[1], sys.argv[2]
+reader = Reader(out)
+jsonl = reader.export_file(base + ".jsonl", event="release.*", overwrite=True)
+csv = reader.export_file(base + ".csv", event="release.*", format="csv",
+                         overwrite=True)
+assert jsonl.matched == jsonl.written == 3, jsonl
+assert jsonl.skipped == 0, jsonl
+assert csv.matched == csv.written == 3, csv
+print("export ok:", jsonl.written, "jsonl,", csv.written, "csv")
+PY
+"$BIN" query --dir "$OUT" --event 'release.*' --format jsonl > "$TMP/cli.jsonl"
+"$BIN" query --dir "$OUT" --event 'release.*' --format csv > "$TMP/cli.csv"
+cmp "$TMP/export.jsonl" "$TMP/cli.jsonl"
+cmp "$TMP/export.csv" "$TMP/cli.csv"
+echo "export parity ok: Python and CLI bytes match"
+
+printf '\n==> exception paths\n'
+clean_env "$PYTHON" - "$OUT" "$TMP" <<'PY'
+import os
+import sys
+
+from tracekit_embed import (
+    Config,
+    ErrClosed,
+    ErrInvalidConfig,
+    QueryError,
+    Reader,
+    Tracer,
+)
+
+out, tmp = sys.argv[1], sys.argv[2]
+try:
+    Tracer(Config(capacity=-1))
+except ErrInvalidConfig:
+    pass
+else:
+    raise SystemExit("invalid config accepted")
+
+tracer = Tracer(Config(dir="", service="verify-errors"))
+tracer.close()
+try:
+    tracer.flush()
+except ErrClosed:
+    pass
+else:
+    raise SystemExit("flush after close accepted")
+
+target = os.path.join(tmp, "bad.out")
+try:
+    Reader(out).export(target, format="yaml")
+except QueryError as exc:
+    assert "unknown export format" in str(exc), exc
+else:
+    raise SystemExit("unknown export format accepted")
+assert not os.path.exists(target), target
+print("exception paths ok: invalid config, closed flush, bad export format")
+PY
+
+if "$BIN" stats --dir "$TMP/missing" > "$TMP/err.out" 2> "$TMP/err.log"; then
+  echo "stats on a missing dir unexpectedly succeeded" >&2
+  exit 1
+fi
+grep -q 'tracekit stats:' "$TMP/err.log"
+if "$BIN" tail --dir "$TMP/missing" --follow=false -n 0 > "$TMP/err.out" 2> "$TMP/err.log"; then
+  echo "tail on a missing dir unexpectedly succeeded" >&2
+  exit 1
+fi
+grep -q 'tracekit tail:' "$TMP/err.log"
+if "$BIN" query --dir "$OUT" --format yaml > "$TMP/err.out" 2> "$TMP/err.log"; then
+  echo "query with an unknown export format unexpectedly succeeded" >&2
+  exit 1
+fi
+grep -q 'unknown' "$TMP/err.log"
+echo "CLI error paths ok: stats/tail missing dir, unknown export format"
+
 printf '\n==> Python unittest suite (TRACEKIT_BIN set)\n'
 TRACEKIT_BIN="$BIN" PYTHONPATH="$SDK" \
   "$PYTHON" -m unittest discover -s sdk/python/tests -t sdk/python -q

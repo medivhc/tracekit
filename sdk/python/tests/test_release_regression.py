@@ -125,6 +125,100 @@ class StatsAndTailTest(unittest.TestCase):
             self.assertEqual(events[1]["kv"].get("attempt"), 2)
 
 
+class ExportParityTest(unittest.TestCase):
+    def _write_segments(self, directory: str) -> Tracer:
+        tracer = Tracer(Config(dir=directory, service="t35-release", capacity=64))
+        tracer.info("release.one", Str("phase", "import"))
+        tracer.warn("release.two", Int("attempt", 2))
+        tracer.info("release.three")
+        tracer.info("other.event")
+        tracer.close()
+        return tracer
+
+    @unittest.skipUnless(TRACEKIT_BIN, "TRACEKIT_BIN not set")
+    def test_python_export_and_cli_export_agree(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            self._write_segments(tmp)
+            reader = Reader(tmp)
+            py_jsonl = os.path.join(tmp, "py.jsonl")
+            py_csv = os.path.join(tmp, "py.csv")
+            jsonl_stats = reader.export(py_jsonl, event="release.*")
+            csv_stats = reader.export(py_csv, event="release.*", format="csv")
+            self.assertEqual(
+                (jsonl_stats.matched, jsonl_stats.written, jsonl_stats.skipped),
+                (3, 3, 0),
+            )
+            self.assertEqual((csv_stats.matched, csv_stats.written), (3, 3))
+
+            cli_jsonl = run_cli(
+                "query", "--dir", tmp, "--event", "release.*", "--format", "jsonl"
+            )
+            cli_csv = run_cli(
+                "query", "--dir", tmp, "--event", "release.*", "--format", "csv"
+            )
+            self.assertEqual(cli_jsonl.returncode, 0, cli_jsonl.stderr)
+            self.assertEqual(cli_csv.returncode, 0, cli_csv.stderr)
+            with open(py_jsonl, "rb") as fh:
+                self.assertEqual(fh.read(), cli_jsonl.stdout.encode("utf-8"))
+            with open(py_csv, "rb") as fh:
+                self.assertEqual(fh.read(), cli_csv.stdout.encode("utf-8"))
+
+            names = [
+                json.loads(line)["event"]
+                for line in cli_jsonl.stdout.splitlines()
+                if line.strip()
+            ]
+            self.assertEqual(names, ["release.one", "release.two", "release.three"])
+
+    def test_export_error_paths_are_actionable(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            self._write_segments(tmp)
+            reader = Reader(tmp)
+            target = os.path.join(tmp, "out.jsonl")
+            reader.export(target)
+            with self.assertRaises(FileExistsError):
+                reader.export(target)
+            reader.export(target, overwrite=True)
+
+            bad = os.path.join(tmp, "bad.out")
+            with self.assertRaises(QueryError) as caught:
+                reader.export(bad, format="yaml")
+            self.assertIn("unknown export format", str(caught.exception))
+            self.assertFalse(os.path.exists(bad))
+
+
+@unittest.skipUnless(TRACEKIT_BIN, "TRACEKIT_BIN not set")
+class CliErrorPathTest(unittest.TestCase):
+    def test_cli_stats_tail_and_export_errors(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = os.path.join(tmp, "missing")
+            for args in (
+                ("stats", "--dir", missing),
+                ("tail", "--dir", missing, "--follow=false", "-n", "0"),
+                ("query", "--dir", missing, "--format", "csv"),
+            ):
+                proc = run_cli(*args)
+                self.assertNotEqual(proc.returncode, 0, proc.stdout)
+                self.assertEqual(proc.stdout, "")
+                self.assertIn("tracekit " + args[0], proc.stderr)
+
+            tracer = Tracer(Config(dir=tmp, service="t35-errors", capacity=16))
+            tracer.info("release.one")
+            tracer.close()
+            bad_format = run_cli(
+                "query", "--dir", tmp, "--format", "yaml"
+            )
+            self.assertNotEqual(bad_format.returncode, 0)
+            self.assertIn("tracekit query:", bad_format.stderr)
+            self.assertIn("unknown", bad_format.stderr)
+
+            with open(os.path.join(tmp, "bad.ndjson"), "w", encoding="utf-8") as fh:
+                fh.write("{not json\n")
+            bad_segment = run_cli("query", "--dir", tmp)
+            self.assertNotEqual(bad_segment.returncode, 0)
+            self.assertIn("bad.ndjson", bad_segment.stderr)
+
+
 class ExceptionPathTest(unittest.TestCase):
     def test_invalid_config(self) -> None:
         with self.assertRaises(ErrInvalidConfig) as caught:
