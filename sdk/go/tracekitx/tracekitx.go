@@ -72,6 +72,7 @@ import (
 	"time"
 
 	"medivhc/tracekit"
+	"medivhc/tracekit/internal/tkwire"
 )
 
 // Span, Level, Field, Stats and Event alias tracekit's value types so callers
@@ -503,7 +504,7 @@ func TraceID(ctx context.Context) string {
 	if !ok || span.TraceID == 0 {
 		return ""
 	}
-	return "0x" + strconv.FormatUint(span.TraceID, 16)
+	return tkwire.FormatID(span.TraceID)
 }
 
 // Middleware traces HTTP requests with http.request.start/end/panic events,
@@ -636,10 +637,8 @@ func (r *Runtime) Query(f tracekit.QueryFilter) ([]Event, error) {
 	// QueryFilter.Dir means a segment directory. Passing a single *.ndjson
 	// file used to glob "<file>/*.ndjson" and return zero events with no
 	// explanation; point the caller at Files instead.
-	if f.Dir != "" {
-		if info, err := os.Stat(f.Dir); err == nil && !info.IsDir() {
-			return nil, fmt.Errorf("tracekitx: query: dir %q is a file; use Files for a single segment", f.Dir)
-		}
+	if err := checkFilterDir("query", f); err != nil {
+		return nil, err
 	}
 	events, err := r.tracer.Query(f)
 	if err != nil {
