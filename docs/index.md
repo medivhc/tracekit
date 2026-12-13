@@ -24,6 +24,7 @@
 | 后续路线图 | [v0.4 之后的路线图](ROADMAP.md) | T-27 缓存/导出与 T-39 接入反馈修复、SDK 易用性 |
 | v0.5 收口 | [T-40 v0.5 收口](t40-v05-closeout.md) | 缓存健康检查、W-T 巡检加固、文档站预算与退出标准 |
 | SDK 稳定性 | [T-41 双 SDK sweep 与错误截断](t41-sdk-sweep.md) | Go/Python 重复测试、race 巡检与 120 字节错误值上限 |
+| 并行接入 | [并行接入示例（Go/Python）](sdk-parallel.md) | 一个 tracer + goroutine/线程池、关闭竞态与异常路径回归 |
 | 缓存与批量导出 | [SDK 段级索引缓存与流式批量导出](sdk-cache-export.md) | `tracekit index`、Go `QueryFilter.Index`、`Runtime.Export/ExportFile` |
 | Python 缓存与导出 | [Python SDK：索引缓存与流式导出](python-sdk/cache-export.md) | `Reader.build_index`、`SegmentIndex.save/load`、`Reader.export/export_file` |
 
@@ -66,6 +67,7 @@
 ## SDK
 
 - [SDK 接入 5 步（Go/Python）](sdk-quickstart.md)：初始化、span、五项目关键事件、关闭与常见错误，附 5 条新用户接入 FAQ。
+- [并行接入示例（Go/Python）](sdk-parallel.md)：一个 tracer 供 worker pool/线程池共享，含关闭竞态、计数器与 ≥8 条异常路径回归。
 - [SDK 使用指南（Go/Python）](sdk/README.md)：选型、5 分钟路径、共通概念与配置变量。
 - [Go `tracekitx` 完整指南](sdk/go.md)：安装、初始化、span/HTTP 埋点、查询与 CSV/JSON 导出、FAQ。
 - [Python `tracekit_embed` 完整指南](sdk/python.md)：安装、contextvars、错误 helper、Reader/聚合/CSV 导出、FAQ。
