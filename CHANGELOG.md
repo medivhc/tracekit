@@ -90,6 +90,13 @@ version and remains `1`.
 
 ### Changed
 
+- 基准复测（P44-C）：`p44-bench-iter` rebase 到 `main@d1b8f77`（含 t20 聚合
+  加固、t21 文档站页与 v0.4 发布测试）后重跑 Go 热路径、查询、固定负载、CLI
+  与 Python SDK；代码范围只有文档/测试改动，热路径与门禁第一轮即通过。共享
+  机器出现两个 CPU 频率档（Emit 中位 122.7 / 115.8 ns），已按“两轮中位 +
+  范围 + 门禁最优值”记录；另执行 t20 新增的
+  `test_bench_json_contract.py`（5 项通过）。数字见
+  [`docs/benchmarks.md`](docs/benchmarks.md) §18，基线不变。
 - 基准复测并入最新 main（P44-B）：`p44-bench-iter` rebase 到
   `main@3d31110`（含 t16/t18/t19）后重跑 Go 热路径、查询、固定负载、CLI 与
   Python SDK，并按 t16 的新门禁（3 次尝试 × 3 轮 + `TestBenchBaselineContract`）
