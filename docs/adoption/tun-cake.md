@@ -3,8 +3,10 @@
 > 项目：`tun-cake`（Go 数据面：队列 / ECN / shaper）
 > 目标：一次会话一条 trace，热路径不分配，丢弃和错误可直接查询。
 > 状态：`wt-tracekit`（`9d36a3b`）已合入 main；使用 vendored
-> `third_party/tracekit`。回访确认该副本实际是 **v0.1.0**（7/7 个 `.go`
-> 文件与 v0.1.0 字节一致），与 v0.2.0 有差异，建议按下文升到 v0.5.0，见
+> `third_party/tracekit`。回访确认该副本是 **v0.3.0**（`VERSION` 与
+> `version.go` 一致，仅库包，含 `internal/tkwire`；由
+> `tests/contract/tracekit_vendored_version_test.go` 固定），落后于 v0.5.0，
+> 建议按下文升级，见
 > [issue #13](https://github.com/medivhc/tun-cake/issues/13)。
 
 ## 1. 先看结论

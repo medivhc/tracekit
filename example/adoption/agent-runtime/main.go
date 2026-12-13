@@ -39,7 +39,7 @@ func main() {
 }
 
 func run(cfg config) error {
-	// AGENT_TRACE=off disables tracing; AGENT_RUNTIME_TRACE* also works.
+	// AGENT_TRACE=off disables tracing.
 	rt, err := tracekitx.InitFromEnv("AGENT", "agent-runtime")
 	if err != nil {
 		return err

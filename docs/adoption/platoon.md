@@ -185,7 +185,7 @@ if __name__ == "__main__":
 | --- | --- | --- |
 | `PLATOON_TRACE_DIR` | 关闭 | 分段目录；设置即开启 |
 | `PLATOON_TRACE_PATH` | — | NDJSON 路径（取父目录），与 `_DIR` 二选一 |
-| `PLATOON_TRACE` | — | `on/1/true/yes` 开启；`off/0/false/no/disabled` 关闭 |
+| `PLATOON_TRACE` | — | `on/1/true/yes` 开启（未给目录时写 `<record-dir>/trace/`）；`off/0/false/no/disabled` 关闭 |
 | `PLATOON_TRACE_LEVEL` | `info` | `trace/debug/info/warn/error/fatal` |
 | `PLATOON_TRACE_CAPACITY` | SDK 默认 | ring 容量 |
 | `PLATOON_TRACE_SEGMENT_BYTES` | SDK 默认 | 分段阈值 |
@@ -239,8 +239,9 @@ tracekit tail  --dir /var/log/tracekit --project platoon --level warn --json
 
 ## 9. 常见坑
 
-1. **以为默认会写文件**：platoon 默认关闭；不设 `PLATOON_TRACE_DIR` 就没有
-   任何输出。
+1. **以为默认会写文件**：platoon 默认关闭；既不给 `--dir`、也不设
+   `PLATOON_TRACE_DIR`/`PLATOON_TRACE_PATH`、也不设 `PLATOON_TRACE=on` 时没有
+   任何输出（`on` 且无目录时写 `<record-dir>/trace/`）。
 2. **`PLATOON_TRACE=off` 仍设置目录**：`off` 优先，目录被忽略。
 3. **记录 goal 正文**：只放 `goal_len`；正文可能含敏感需求。
 4. **重复 `configure()`**：只有第一次生效；测试里先 `shutdown()` 再重配。

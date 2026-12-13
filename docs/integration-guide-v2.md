@@ -20,21 +20,24 @@ v2 在 v1「怎么初始化」的基础上，补齐五项目各自的**真实接
 
 | 项目 | 接入方式 | 默认输出 | 关键事件类别 | 测试证据 | 巡检状态 |
 | --- | --- | --- | --- | --- | --- |
-| platoon | Python embed SDK（vendored） | `./out/platoon`（需显式开启） | pipeline / dispatch / acceptance / lifecycle | `tests/e2e/test_tracing.py` | `wt-tracekit` 未合入 main |
+| platoon | Python embed SDK（vendored） | 关闭；`PLATOON_TRACE=on` 时 `<record-dir>/trace/` | pipeline / dispatch / acceptance / lifecycle | `tests/e2e/test_tracing.py` | 已合入 main |
 | tun-cake | Go 核心库（vendored `third_party/tracekit`） | `./out` | session / queue / drop / ack / flow | `internal/trace/kit_test.go`、`internal/engine/wt_test.go` | 已合入 main |
-| agent-runtime | Go module + `replace ../tracekit` | `./out` | session / turn / tool / provider / process | `internal/*/…trace_test.go` | `wt-tracekit` 未合入 main |
-| fwdstack | Go module | `./out/trace.ndjson` 的父目录 | route / udp / icmp / lifecycle | `internal/trace/tracekit_test.go` | 已合入 main；CLI 入口仍是 stub |
+| agent-runtime | Go module（`replace` 到 github v0.2.0） | `./out` | session / turn / tool / provider / process | `internal/*/…trace_test.go` | 已合入 main |
+| fwdstack | Go module | `./out/trace.ndjson` 的父目录 | route / udp / icmp / lifecycle | `internal/trace/tracekit_test.go` | 已合入 main；CLI 未接 tracer |
 | certwarden | Go module | `./out` | acme / cert / bundle / backup / http | `internal/tracing/tracing_test.go` 及包内测试 | 已合入 main |
 
 结论：
 
 - **5 个项目都有真实埋点与 NDJSON 断言**，不再是 T-07 时的 0/1 个。
 - **3 个项目已完成进程级接线**（tun-cake、agent-runtime、certwarden）。
-- **platoon** 是 Python 项目，使用 Python SDK；默认关闭，需 `PLATOON_TRACE_DIR` 开启。
-- **fwdstack** 的 route/udp/icmp 包已接线，但 `cmd/fwdstack/main.go` 仍返回
-  `ErrNotImplemented`；当前只能通过包级测试或嵌入方使用 trace。
-- **platoon / agent-runtime** 的 `wt-tracekit` 分支尚未合入各自 main，合并前
-  以下查询命令对 main 版本不成立。
+- **platoon** 是 Python 项目，使用 Python SDK；默认关闭，需 `PLATOON_TRACE_DIR`
+  或 `PLATOON_TRACE=on` 开启。
+- **fwdstack** 的 route/udp/icmp 包已接线，但 `cmd/fwdstack/main.go` 仍只做
+  配置校验（没有调用 `trace.New`）；当前只能通过包级测试或嵌入方使用 trace。
+- **platoon / agent-runtime** 的 `wt-tracekit` 均已合入各自 main，下文查询
+  命令对 main 版本成立；差距是依赖版本（platoon vendored 0.2.0、tun-cake
+  vendored 0.3.0、agent-runtime v0.2.0、fwdstack v0.1.0、certwarden v0.1.0）
+  和 fwdstack CLI 接线。
 
 ---
 
@@ -128,7 +131,7 @@ tracekit query --dir /var/log/tracekit/certwarden --event 'acme.issue.done' \
 
 ## 3. platoon（Python）
 
-**实现**：`wt-tracekit`（`625ae7d`）· 未合入 main
+**实现**：`wt-tracekit`（`625ae7d`）· 已合入 main
 **角色**：任务编排 / worker 池。重点是可解释的派工与验收闭环。
 
 ### 接入位置
@@ -186,13 +189,15 @@ pytest tests/e2e/test_tracing.py -q
 ### 排障
 
 ```bash
-tracekit stats --dir ./out/platoon --by event --top 20
-tracekit query --dir ./out/platoon --event 'pipeline.stage.*'
-tracekit query --dir ./out/platoon --event 'acceptance.result' --kv 'result=rejected'
+# §3 片段写到 ./out；生产换成 <trace-root>/platoon
+tracekit stats --dir ./out --by event --top 20
+tracekit query --dir ./out --event 'pipeline.stage.*'
+tracekit query --dir ./out --event 'acceptance.result' --kv 'result=rejected'
 tracekit tail --dir ./out --project platoon --level warn --json
 ```
 
-**缺口**：默认关闭；不设置目录时不会产生任何文件。
+**缺口**：默认关闭；既不给目录也不设 `PLATOON_TRACE=on` 时不会产生任何文件
+（只设 `on` 时写到 `<record-dir>/trace/`）。
 
 ---
 
@@ -243,9 +248,10 @@ tracekit stats --dir ./out --by event --top 10
 
 ## 5. agent-runtime（Go）
 
-**实现**：`wt-tracekit`（`032d9ec`）· 未合入 main
-**角色**：会话、工具调用、provider 调用；本巡检时依赖仍用
-`replace medivhc/tracekit => ../tracekit`。
+**实现**：`wt-tracekit`（`032d9ec`）· 已合入 main
+**角色**：会话、工具调用、provider 调用；当前 main 的依赖已从
+`replace ../tracekit` 改成 `require v0.2.0` + `replace` 到
+`github.com/medivhc/tracekit`，独立 clone 可以构建。
 
 ### 接入位置
 
@@ -297,14 +303,15 @@ tracekit query --dir /var/log/agent-runtime --event 'provider.response' \
   --agg p95 --agg-field dur
 ```
 
-**缺口**：未合入 main；`replace ../tracekit` 需要改回版本化依赖后才能对外发布。
+**缺口**：依赖仍是 v0.2.0（建议升 v0.5.0）；只写 `process.start`，`process.stop`
+尚未接线。
 
 ---
 
 ## 6. fwdstack（Go）
 
 **实现**：`wt-tracekit`（`de62409`）· 已合入 main
-**角色**：转发数据面。route/udp/icmp 包已接线，**CLI 入口仍是 stub**。
+**角色**：转发数据面。route/udp/icmp 包已接线，**CLI 未初始化 tracer**（只做配置校验）。
 
 ### 接入位置
 
@@ -342,9 +349,9 @@ tracekit stats --dir ./out --by event --top 20
 jq 'select(.event == "udp.deliver")' ./out/*.ndjson
 ```
 
-**缺口**：`cmd/fwdstack/main.go` 仍返回 `ErrNotImplemented`，没有初始化
-tracer；因此“按文档启动后落盘”目前不成立。合并 `wt-tracekit` 后应补一个
-`TestTraceSmoke`，从真实 `run()` 入口断言 `trace.start`.
+**缺口**：`cmd/fwdstack/main.go` 只做配置校验，没有初始化 tracer；因此“按文档
+启动后落盘”目前不成立。接线后应补一个 `TestTraceSmoke`，从真实 `run()` 入口
+断言 `trace.start`。
 
 ---
 
@@ -445,8 +452,8 @@ Python 项目同理：`Tracer(Config(dir=tmp))` → 跑最小流程 → `tracer.
 
 | 项 | 现状 | 建议 |
 | --- | --- | --- |
-| platoon 合并 | `wt-tracekit` 未合入 main | 先合分支，再把 `docs/TRACING.md` 链到本指南 |
-| agent-runtime 合并 | 同上；依赖仍为 `replace ../tracekit` | 合入后改为 `require medivhc/tracekit v0.5.0` |
-| fwdstack CLI | `cmd/fwdstack/main.go` 仍 stub | 接线 `trace.New` 并加进程级 smoke test |
+| platoon 默认目录 | `PLATOON_TRACE=on` 且未给目录时写 `<record-dir>/trace/`，不是 `./out` | 生产显式设 `PLATOON_TRACE_DIR` 并链到 `docs/TRACING.md` |
+| agent-runtime 依赖 | 已合入 main；依赖 v0.2.0，缺 `process.stop` | 升 `require medivhc/tracekit v0.5.0` 并补 `process.stop` |
+| fwdstack CLI | `cmd/fwdstack/main.go` 只做配置校验，未初始化 tracer | 接线 `trace.New` 并加进程级 smoke test |
 | 默认目录不一致 | platoon 默认关闭；其余默认 `./out` | 生产统一指向 `<trace-root>/<project>` 后使用 `--project` |
 | 事件名与本文 | 本文按代码实测；后续新增事件需同步更新 | 改事件名视为契约变更，更新项目 test + 本表 |

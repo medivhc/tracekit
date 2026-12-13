@@ -43,10 +43,11 @@ v2 相对 v1 的变化：
 > vendored 0.2.0、tun-cake vendored 0.3.0、agent-runtime v0.2.0、
 > fwdstack v0.1.0、certwarden v0.1.0。v0.5.0 候选对 tracing 面兼容，
 > 但版本升级与 fwdstack CLI 接线仍由下游推进；certwarden 的
-> `internal/certutil` 已修复，但 `internal/api` 在本轮快照上仍有新的
-> 合并构建事故（下游 P0）。
-> 证据与问题回收见
-> [深化-11 五项目接入回访](adoption/deepen-11-sweep.md)。
+> `internal/certutil` 已修复，`internal/api` 在 P49 回访中已可构建并通过测试
+> （上一轮深化-11 快照里的合并事故不再复现）。
+> 历史证据见
+> [深化-11 五项目接入回访](adoption/deepen-11-sweep.md)；P49 接入方视角
+> 走查的当前状态见 [adoption/README.md](adoption/README.md)。
 
 ## 3. 10 分钟接入
 
