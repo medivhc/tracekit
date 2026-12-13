@@ -2711,3 +2711,129 @@ governor，交替运行 3 轮。
   **120.1 / 163.7 ns**，判定为宿主抢占，不是代码回归。
 - **结论：没有超过 10% 的回归，本轮不需要性能修复。** 唯一代码改动是
   新增两个 Go 导出窗口基准，使 Go 侧也能直接对照缓存开/关。
+
+## 29. 深化-11 采样与 tracing 开销基准
+
+> 测量：2026-12-14（深化-11 轮次），分支 `deepen-11`，基于
+> `origin/main@cda43dd`（T-43 合入后）。Go 1.23.1，`GOMAXPROCS=20`；
+> Python 3.8.10（系统 `python3`）与 3.13.5（platoon `.venv`）。
+>
+> 每个 Go 场景跑 3 轮 × 5 样本（`-benchtime=1s`，取 15 个样本的中位）；
+> Python 跑 3 轮 ×（1 轮预热 + 5 样本），取 3 轮中位。宿主 load average
+> 在 Go 轮次为 3.5–14、Python 轮次为 10–14，绝对纳秒只作趋势。
+>
+> 本节只新增基准，不改变热路径；`bench/baseline.json` 未刷新，§14 的 10%
+> 门禁继续覆盖既有场景。目标是把此前只有单点 `Emit` 数字的“tracing 税”拆成
+> 几档可对照的路径：应用层采样、仅采样门、级别过滤、未初始化/禁用、关闭后、
+> 以及字段预算校验。
+
+### 29.1 复现命令
+
+```bash
+# Go 核心包：采样比例 + 门 + 过滤/未初始化
+for r in 1 2 3; do
+  go test -run '^$' -bench \
+    'Benchmark(EmitSampled|SamplingGate|EmitBelowMinLevel|EmitNilTracer)$' \
+    -benchmem -benchtime=1s -count=5 .
+done
+
+# Go SDK：同样的采样比例 + disabled/closed/字段预算
+for r in 1 2 3; do
+  go test -run '^$' -bench \
+    'Benchmark(SDKEmitSampled|SDKEmitDisabled|SDKEmitClosed|FieldBudgetValidate)$' \
+    -benchmem -benchtime=1s -count=5 ./sdk/go/tracekitx
+done
+
+# Python SDK：两个解释器各 3 轮
+for r in 1 2 3; do
+  PYTHONPATH=sdk/python python3 sdk/python/bench/bench_sampling.py \
+    --count 200000 --runs 5 --json
+  PYTHONPATH=sdk/python /home/appen/repos/platoon/.venv/bin/python \
+    sdk/python/bench/bench_sampling.py --count 200000 --runs 5 --json
+done
+```
+
+采样门用 `i%N == 0` 实现，与 fwdstack 的“每 4 个包采 1 个”同一形态；
+`BenchmarkEmitSampled` 的 `ns/op` 按**逻辑操作**计（包/请求/span），
+`ns/emitted` 按实际进入 ring 的事件计，两个视图分开看。Python 脚本把
+`capacity` 设为 `max(65536, count)`，避免 1/1 时先测到丢弃路径；每个用例都
+断言 `emitted` 与期望一致，采样器写错会直接失败。
+
+### 29.2 核心包：采样与空转路径
+
+| 场景 | ns/逻辑操作 | ns/emitted | emitted/s | 分配 |
+| --- | ---: | ---: | ---: | --- |
+| `EmitSampled/1/1` | **132.1 ns** | 132.1 ns | 7.57 M/s | 0 B/op，0 allocs |
+| `EmitSampled/1/2` | **67.77 ns** | 135.5 ns | 7.38 M/s | 0 B/op，0 allocs |
+| `EmitSampled/1/4` | **39.40 ns** | 157.6 ns | 6.35 M/s | 0 B/op，0 allocs |
+| `EmitSampled/1/16` | **11.78 ns** | 188.5 ns | 5.30 M/s | 0 B/op，0 allocs |
+| `EmitSampled/1/64` | **4.35 ns** | 278.4 ns | 3.59 M/s | 0 B/op，0 allocs |
+| `SamplingGate/1/4` | **2.24 ns** | — | — | 0 B/op，0 allocs |
+| `EmitBelowMinLevel` | **7.75 ns** | — | — | 0 B/op，0 allocs |
+| `EmitNilTracer` | **7.47 ns** | — | — | 0 B/op，0 allocs |
+
+- 采样门本身 **2.2 ns**，约为一次 emit 的 **1.7%**；1/2 把每逻辑操作成本
+  直接减半，1/64 降到 **4.35 ns**（只剩 `i%64`、分支和一次 ring 写入）。
+- `ns/emitted` 符合 `132 + (r-1)×2.2` 的加法模型：1/64 时每次真正落盘
+  约 **278 ns**，仍与 §28 的 `Emit` 同数量级。采样买到的是**逻辑侧成本**，
+  不是单事件成本。
+- 级别过滤（`MinLevel=ERROR` 时发 INFO）**7.75 ns**，未初始化/nil tracer
+  **7.47 ns**：服务把 tracing 编进去但没开，税约为一次 emit 的 6%。
+
+### 29.3 Go SDK `tracekitx`
+
+| 场景 | ns/逻辑操作 | ns/emitted | emitted/s | 分配 |
+| --- | ---: | ---: | ---: | --- |
+| `SDKEmitSampled/1/1` | **127.3 ns** | 127.3 ns | 7.85 M/s | 0 B/op，0 allocs |
+| `SDKEmitSampled/1/2` | **64.51 ns** | 129.0 ns | 7.75 M/s | 0 B/op，0 allocs |
+| `SDKEmitSampled/1/4` | **32.70 ns** | 130.8 ns | 7.65 M/s | 0 B/op，0 allocs |
+| `SDKEmitSampled/1/16` | **9.98 ns** | 159.7 ns | 6.26 M/s | 0 B/op，0 allocs |
+| `SDKEmitSampled/1/64` | **4.19 ns** | 268.2 ns | 3.73 M/s | 0 B/op，0 allocs |
+| `SDKEmitDisabled` | **7.66 ns** | — | — | 0 B/op，0 allocs |
+| `SDKEmitClosed` | **21.06 ns** | — | — | 0 B/op，0 allocs |
+| `FieldBudgetValidate` | **86.75 ns** | — | — | 0 B/op，0 allocs |
+
+- SDK 与核心几乎重合：`1/1` 为 127.3 ns，与 §28 的 `SDKEmit` 120.1 ns
+  同档（本轮宿主更忙）；`ns/emitted` 从 127.3 平推到 130.8（1/4），
+  1/16 后开始被采样门累加，1/64 为 268.2 ns。
+- `disabled` 7.66 ns 是 `<PREFIX>_TRACE=off` 的完整税；`closed` 21.06 ns
+  更高，是因为关闭后调用仍会进入 tracer 并计入 rejected（便于发现
+  “goroutine 活过 Close”），仍只有一次 emit 的 1/6。
+- `FieldBudgetValidate` 86.75 ns 略低于一次 emit；它不在 emit 热路径上，
+  只用于 CI/debug hook，必要时可以按批次跑。
+
+### 29.4 Python SDK
+
+| 场景 | 3.13.5 µs/logical | 3.13.5 µs/emitted | 3.8.10 µs/logical | 3.8.10 µs/emitted |
+| --- | ---: | ---: | ---: | ---: |
+| `sample-1/1` | **6.467** | 6.467 | **8.291** | 8.291 |
+| `sample-1/2` | **3.186** | 6.373 | **4.158** | 8.316 |
+| `sample-1/4` | **1.629** | 6.515 | **2.085** | 8.340 |
+| `sample-1/16` | **0.417** | 6.673 | **0.529** | 8.470 |
+| `sample-1/64` | **0.118** | 7.574 | **0.148** | 9.491 |
+| `disabled` | **0.390** | — | **0.506** | — |
+| `filtered-info` | **0.410** | — | **0.585** | — |
+
+- 3.13.5 的 `1/1` 为 6.47 µs/emitted，与 §28 的 `emit memory` 6.31 µs
+  同档；3.8.10 慢约 28%，与 §13/§15 的跨解释器关系一致，**两者不要混比**。
+- 采样把每逻辑操作成本按比例压低：1/64 时 3.13.5 只需 **0.118 µs**，
+  剩下的是 Python 循环本身；对应 `ns/emitted` 只从 6.47 涨到 7.57 µs。
+- `disabled` 0.390 µs、`filtered-info` 0.410 µs，约为一次 emit 的 **6%**；
+  与 Go 的 7.7/127 ns 比例相同，说明“关掉 tracing 仍然有包装层税”是
+  跨语言一致的，且都很小。
+- 3.8.10 的第 1 轮整体偏高（如 disabled 1.224 µs），后两轮回落；
+  与 §28 的宿主噪声判断一致，取三轮中位。
+
+### 29.5 结论
+
+- **照常 emit 的成本不变**：采样、disabled、过滤、nil 都没有引入分配，
+  既有 `Emit` 数字与 §28 同档，`bench/baseline.json` 不需要刷新。
+- **应用层采样划算**：门本身 2.2 ns，1/N 采样让逻辑侧成本近似降到 1/N；
+  单事件成本只按加法增加 `(N-1)×2.2 ns`，1/64 仍只有 278 ns/事件。
+- **“编进去但没开”很便宜**：Go 约 7.5–7.7 ns、Python 约 0.4–0.6 µs；
+  适合默认关闭、按需开启的接入形态（platoon 当前就是这样）。
+- **关闭后调用仍可观测**：Go SDK 的 21 ns 拒绝路径比静默丢弃更适合定位
+  关停竞态；这条路径没有分配，也不会写盘。
+- **CI 建议**：采样/空转场景只做趋势与 0-alloc 断言，不设 wall-clock
+  门禁——`TestEmitHotPathBudget` 的 200 ns 预算在共享宿主上会假失败；
+  同轮单独复测为 `Emit` 128 ns、`EmitSpan` 139 ns（best of 5，0 allocs）。

@@ -95,6 +95,26 @@ nil 或禁用 runtime 上都是 no-op。
 panic 记录 `http.request.panic` 后重新抛出。完整字段见
 [Go SDK 契约](../sdk-api-v0.5.md)。
 
+### 3.5 段索引与批量导出
+
+| 方法/符号 | 签名 | 说明 |
+| --- | --- | --- |
+| `BuildIndex` | `(tracekit.QueryFilter) (*SegmentIndex, error)` | 生成段级索引；只读分段，不写文件 |
+| `LoadIndex` | `(path string) (*SegmentIndex, error)` | 读取索引；坏 JSON/未知版本报错 |
+| `CheckIndex` | `(*SegmentIndex, tracekit.QueryFilter) (IndexCheck, error)` | 诊断新鲜度；`IndexCheck.OK()` 汇总 |
+| `Export` | `(io.Writer, tracekit.QueryFilter, ExportOptions) (ExportStats, error)` | 流式导出到任意 writer |
+| `ExportFile` | `(path string, tracekit.QueryFilter, ExportOptions) (ExportStats, error)` | 原子写文件；默认拒绝覆盖 |
+| `LoadSegmentIndex` | `func LoadSegmentIndex(path string) (*SegmentIndex, error)` | 包级读取入口 |
+| `DefaultSegmentIndexPath` | `func DefaultSegmentIndexPath(dir string) string` | 返回 `<dir>/.tracekit-index.json` |
+| `SegmentIndex` / `SegmentInfo` | 类型别名 → `tracekit` | `Segments` 映射与单分段元数据 |
+| `IndexCheck` / `IndexEntry` / `IndexEntryStatus` | 类型别名 → `tracekit` | `OK()`、`fresh`/`stale`/`missing`/`untracked` |
+| `ExportOptions` / `ExportStats` | 类型别名 → `tracekit` | 格式、gzip、列、覆盖与计数 |
+
+`QueryFilter.Index` 附加索引后，`Runtime.Query`、`Aggregate`、
+`AggregateGroups`、`Export` 都会跳过不可能命中的分段；索引缺失或过期时回退
+全量扫描，结果不变。示例与失效规则见
+[SDK 段级索引缓存与流式批量导出](../sdk-cache-export.md)。
+
 ## 4. 环境变量
 
 `InitFromEnv(prefix, service)` 读取 `<PREFIX>_TRACE*`；`prefix` 为空时使用

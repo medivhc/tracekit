@@ -31,7 +31,8 @@
 
 包级快捷方式使用进程默认 tracer：`Emit`、`EmitSpan`、`Snapshot`、`Flush`、
 `Close`、`Stats`/`DefaultStats`、`Query`、`StartSpanContext`、
-`EndSpanContext`。`Init` 之前调用 emit 是 no-op。
+`EndSpanContext`。`Init` 之前调用 emit 是 no-op；`DefaultStats` 返回零值
+统计，便于调用方在未初始化时也有稳定的结构可读。
 
 ## 2. `*Tracer` 方法
 
@@ -117,6 +118,61 @@
 | `DecodeLineAt` | `func DecodeLineAt([]byte, source string, lineNo int) (Event, error)` | 解码一行并把错误前缀为 `source:lineNo` |
 | `ParseID` | `func ParseID(string) (uint64, error)` | 十进制或 `0x` 十六进制 id |
 | `ParseTime` | `func ParseTime(string) (time.Time, error)` | RFC3339、日期、Unix 秒/纳秒 |
+
+`ScanWithStats` 与 `Query` 走同一条扫描路径，额外返回 `ScanStats`；`Export`
+内部也用它统计跳过的坏行。`ScanStats` 的字段是 `Files`、`IndexSkipped`、
+`Lines`、`BadLines`、`Skipped`、`Matched`。
+
+### 4.1 段级索引
+
+索引是**纯优化**：条目缺失、过期或格式损坏时回退全量扫描，查询结果不变。
+
+| 符号 | 签名/字段 | 说明 |
+| --- | --- | --- |
+| `SegmentIndexVersion` | `const = 1` | 索引 schema 版本；读取未知版本直接报错 |
+| `SegmentIndexFilename` | `const = ".tracekit-index.json"` | 默认缓存文件名；刻意不以 `.ndjson` 结尾 |
+| `SegmentIndex` | `Version`、`Generated`、`Segments` | 分段路径 → `SegmentInfo` |
+| `SegmentInfo` | `Path`、`Size`、`ModTimeNS`、`Bytes`、`Lines`、`BadLines`、`MinTS`、`MaxTS`、`Schema`、`Events`、`Levels` | 单分段元数据；`Size`/`ModTimeNS` 用于失效判断 |
+| `DefaultSegmentIndexPath` | `func DefaultSegmentIndexPath(dir string) string` | 返回 `<dir>/.tracekit-index.json` |
+| `BuildSegmentIndex` | `func BuildSegmentIndex(QueryFilter) (*SegmentIndex, error)` | 扫描选中分段并生成索引；坏行计入 `BadLines`，不中断 |
+| `LoadSegmentIndex` | `func LoadSegmentIndex(path string) (*SegmentIndex, error)` | 读取索引；坏 JSON/未知版本报错 |
+| `(*SegmentIndex).Save` | `func (idx *SegmentIndex) Save(path string) error` | 原子写出；拒绝 `.ndjson` 目标 |
+| `(*SegmentIndex).Allows` | `func (idx *SegmentIndex) Allows(QueryFilter, name string) bool` | 判断某分段是否可能命中；无法确认时返回 true（回退扫描） |
+| `IndexCheck` / `(*SegmentIndex).Check` | `Check(QueryFilter) (IndexCheck, error)`；`OK() bool` | 诊断缓存新鲜度，不修改索引或分段 |
+| `IndexEntry` / `IndexEntryStatus` | `Path`、`Status`、`Reason`；`IndexFresh`/`IndexStale`/`IndexMissing`/`IndexUntracked` | 单条健康检查结果 |
+
+`QueryFilter.Index` 可附加到 `Query`、`Scan`、`Aggregate`、`AggregateGroups`
+和 `Export`，它们在内部共享同一条扫描路径。索引的构建、失效规则与 CLI
+用法见 [SDK 段级索引缓存与流式批量导出](../sdk-cache-export.md)。
+
+### 4.2 流式批量导出
+
+| 符号 | 签名/字段 | 说明 |
+| --- | --- | --- |
+| `ExportJSONL` / `ExportJSONArray` / `ExportCSV` | `const "jsonl"` / `"json-array"` / `"csv"` | 导出格式；零值等价 `jsonl` |
+| `ExportOptions` | `Format`、`Gzip`、`Columns`、`Limit`、`Overwrite`、`Context`、`OnProgress` | `Limit` 覆盖过滤器上限；`Context` 在事件之间取消 |
+| `ExportStats` | `Matched`、`Written`、`Skipped`、`Bytes`、`Errors`、`Elapsed` | `Bytes` 为写出的（压缩后）字节数 |
+| `Export` | `func Export(io.Writer, QueryFilter, ExportOptions) (ExportStats, error)` | 流式写出，不先物化结果集 |
+| `ExportFile` | `func ExportFile(path string, QueryFilter, ExportOptions) (ExportStats, error)` | 同目录临时文件 + rename 原子写；默认拒绝覆盖 |
+| `NewEventEncoder` | `func NewEventEncoder(io.Writer, format string, columns []string) (*EventEncoder, error)` | 校验格式/列并立即写表头或开头定界符 |
+| `(*EventEncoder).Encode` | `func (e *EventEncoder) Encode(*Event) error` | 写单条事件 |
+| `(*EventEncoder).Close` | `func (e *EventEncoder) Close() error` | `json-array` 必须调用以写出结尾 `]` |
+| `EventCSVHeader` | `var = []string{"ts", ...}` | 稳定 CSV 默认列；`kv` 以紧凑 JSON 放在最后一列 |
+
+`Export` 与 `ExportFile` 的输出字节与 `tracekit query --format ...` 和
+Python `Reader.export` 一致；`Gzip` 不改变目标路径，需要 `.gz` 的调用方
+自行拼名。格式与列顺序的跨端契约见
+[查询输出稳定性](../query-output-stability.md)。
+
+### 4.3 编码与统计辅助
+
+| 符号 | 签名 | 说明 |
+| --- | --- | --- |
+| `EncodedKVBytes` | `func EncodedKVBytes([]Field) (int, bool)` | 返回紧凑 JSON kv 字节数；是否放得下当前 256B 上限 |
+| `Event.MarshalJSON` | `func (e Event) MarshalJSON() ([]byte, error)` | 单事件 wire 编码；字段顺序由契约测试固定 |
+
+`EncodedKVBytes` 与 `Export`/`EventEncoder` 共用同一套字段编码，用于在
+emit 之前做预算检查（见 Go SDK 的 `FieldBudget`）。
 
 ## 5. 存储后端
 

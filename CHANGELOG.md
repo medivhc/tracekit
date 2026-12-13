@@ -140,6 +140,34 @@ v0.5.0 发布候选（RC）与发布前终检的验收记录。
   [W-T 事件覆盖审计](docs/wt-coverage-audit.md) §7 记录五项目
   `wt-tracekit` 快照与 `main` 前沿的发布前一致性复核；`testdata/wt-coverage.json`
   的 `main_head` 同步到本轮五仓 `main`。
+- 采样与 tracing 开销基准（深化-11）：核心包新增
+  `BenchmarkEmitSampled`（1/1、1/2、1/4、1/16、1/64）、`BenchmarkSamplingGate`、
+  `BenchmarkEmitBelowMinLevel` 与 `BenchmarkEmitNilTracer`；`tracekitx` 新增
+  `BenchmarkSDKEmitSampled`、`BenchmarkSDKEmitDisabled`、
+  `BenchmarkSDKEmitClosed` 与 `BenchmarkFieldBudgetValidate`。Python SDK 新增
+  [`sdk/python/bench/bench_sampling.py`](sdk/python/bench/bench_sampling.py)，
+  覆盖同样的采样比例、disabled 与 min_level 过滤路径。数字与复现命令写入
+  [`docs/benchmarks.md`](docs/benchmarks.md) §29；结论是采样门约 2.2 ns/
+  逻辑操作，1/2–1/64 让逻辑侧成本近似按比例下降，单事件成本按加法增加
+  （1/64 为 278 ns/事件），全程 0 分配；disabled/级别过滤约 7.7 ns、
+  关闭后拒绝约 21 ns。
+- API 参考补全（深化-11）：核心包参考新增 §4.1 段级索引、§4.2 流式批量导出
+  与 §4.3 编码/统计辅助，覆盖 `BuildSegmentIndex`/`LoadSegmentIndex`/
+  `SegmentIndex`/`IndexCheck`、`Export`/`ExportFile`/`ExportOptions`/
+  `ExportStats`、`NewEventEncoder`/`EventCSVHeader`/`EncodedKVBytes` 与
+  `ScanWithStats`；Go SDK 参考新增 §3.5 `BuildIndex`/`LoadIndex`/
+  `CheckIndex`/`ExportFile` 与类型别名；Python 参考补齐
+  `SEGMENT_INDEX_VERSION`/`SEGMENT_INDEX_FILENAME`、`IndexCheck`/
+  `IndexEntry` 与 `Reader.build_index`/`load_index`/`check_index`。
+  `TestDocsAPIReferenceSurfaces` 增加对应符号与标题的回归断言。
+- 五项目接入回访与验收问题回收（深化-11）：新增
+  [`docs/adoption/deepen-11-sweep.md`](docs/adoption/deepen-11-sweep.md)，
+  按各仓 `origin/main` 的只读 `git archive` 复跑 tracing 合同，记录
+  platoon/tun-cake/agent-runtime/fwdstack 通过、certwarden 的
+  `internal/certutil` 下游合并事故（P0），并回收版本漂移、fwdstack CLI
+  未接线、agent-runtime `process.stop` 缺失等遗留项；
+  `testdata/wt-coverage.json` 的 `main_head` 刷新到本轮五仓 `main`，
+  [`docs/wt-coverage-audit.md`](docs/wt-coverage-audit.md) 新增 §12。
 
 ### Changed
 

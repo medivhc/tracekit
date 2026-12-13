@@ -183,6 +183,22 @@ fi
 grep -q 'unknown' "$TMP/err.log"
 echo "CLI error paths ok: stats/tail missing dir, unknown export format"
 
+printf '\n==> sampling bench smoke (--quick)\n'
+clean_env "$PYTHON" sdk/python/bench/bench_sampling.py --quick --json > "$TMP/bench.json"
+"$PYTHON" - "$TMP/bench.json" <<'PY'
+import json
+import sys
+
+snap = json.load(open(sys.argv[1], encoding="utf-8"))
+assert not snap["problems"], snap["problems"]
+cases = snap["cases"]
+assert cases["disabled"]["emitted"] == 0, cases["disabled"]
+assert cases["filtered-info"]["emitted"] == 0, cases["filtered-info"]
+assert cases["sample-1/1"]["emitted"] == snap["count"], cases["sample-1/1"]
+assert cases["sample-1/64"]["emitted"] > 0, cases["sample-1/64"]
+print("sampling bench ok:", len(cases), "cases,", snap["count"], "logical ops")
+PY
+
 printf '\n==> Python unittest suite (TRACEKIT_BIN set)\n'
 TRACEKIT_BIN="$BIN" PYTHONPATH="$SDK" \
   "$PYTHON" -m unittest discover -s sdk/python/tests -t sdk/python -q

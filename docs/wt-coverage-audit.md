@@ -692,3 +692,50 @@ python3 scripts/verify-wt-coverage.py --strict-head
 python3 scripts/verify-wt-regression.py --ref main --strict-main
 python3 scripts/verify-wt-regression.py --ref main --strict-drift --json
 ```
+
+## 12. 深化-11 巡检：当前 `main` 刷新与验收问题回收
+
+> 复核时间：2026-12-14（深化-11）
+> tracekit 基线：`origin/main@cda43dd`（T-43 合入后）
+> 下游：五仓只读；`main_head` 刷新到本轮 `origin/main`，事件口径与矩阵不变
+
+### 12.1 当前 `main` 前沿
+
+`verify-wt-regression.py --ref origin/main` 五项目全部 PASS，类别数与目录命中
+与 T-41 一致；`--strict-main` 在刷新 `main_head` 后重新 5/5 通过：
+
+| 项目 | `main` | 类别（A–E） | 类别数 | 目录命中 | 快照事件漂移 |
+| --- | --- | --- | ---: | ---: | --- |
+| platoon | `e59a77f` | A/B/E | 3 | 7/7 | 无 |
+| tun-cake | `cd1cf6e` | A/C/E | 3 | 7/7 | 无 |
+| agent-runtime | `2ab999f` | A/B/C/D/E | 5 | 6/6 | `process.stop`、`provider.first_delta`、`session.end` |
+| fwdstack | `9bdd43e` | A/B/D/E | 4 | 7/7 | 无 |
+| certwarden | `01381a9` | A/B/D/E | 4 | 7/7 | 无 |
+
+agent-runtime 的 3 个漂移名与 §11.2 相同，属于已知命名迁移，不是本轮新增；
+默认回归与 `--strict-main` 仍记录为 warning，`--strict-drift` 继续只作为
+下游完成迁移后的候选硬门禁。
+
+### 12.2 矩阵变更
+
+- `generated_at`：保持 `2026-12-14`。
+- `main_head`：platoon `c22f7d9` → `e59a77f`；tun-cake `6b02bff` →
+  `cd1cf6e`；agent-runtime `11f7c5c` → `2ab999f`；fwdstack `e3e4d79` →
+  `9bdd43e`；certwarden `5095c61` → `01381a9`。
+- `head`、`origin_head`、`catalog.missing` 与 `reachable_from_main` 未改。
+
+### 12.3 与验收问题的关系
+
+事件覆盖与 tracing 测试在本轮仍是 5/5 达标；`main_head` 刷新只改变“current
+main 前沿”的记录，不改变 `wt-tracekit` 分支快照。certwarden 当前
+`origin/main` 的 `internal/certutil` 构建失败属于下游合并事故（详见
+[深化-11 五项目回访](adoption/deepen-11-sweep.md)），不影响本轮事件矩阵的
+类别与目录命中判定，也不能由 tracekit 侧修复。
+
+### 12.4 复核命令
+
+```bash
+python3 scripts/verify-wt-coverage.py --strict-head
+python3 scripts/verify-wt-regression.py --ref origin/main --strict-main
+python3 scripts/verify-wt-regression.py --ref origin/main --json
+```

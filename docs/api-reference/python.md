@@ -182,11 +182,15 @@ KVFilter.parse("status>=500")
 
 | 符号 | 说明 |
 | --- | --- |
+| `SEGMENT_INDEX_VERSION` / `SEGMENT_INDEX_FILENAME` | 索引 schema 版本 `1` / 默认文件名 `.tracekit-index.json` |
 | `SegmentInfo` | 单分段元数据：`path`、`size`、`mtime_ns`、`bytes`、`lines`、`bad_lines`、`min_ts`、`max_ts`、`schema`、`events`、`levels` |
-| `SegmentIndex` | `version`、`generated`、`segments`；`load/save`、`allows(filter, path)`、`filter_files(filter, files)` |
+| `SegmentIndex` | `version`、`generated`、`segments`；`load/save`、`allows(filter, path)`、`filter_files(filter, files)`、`check(f)` |
+| `IndexCheck` / `IndexEntry` | `fresh`/`stale`/`missing`/`untracked` 与 `ok` 属性；`IndexEntry(path, status, reason)` |
 | `build_segment_index(f=None, **kw)` / `build_index` | 构建索引（不写文件） |
 | `load_segment_index(path)` / `load_index` | 加载索引；未知版本/坏 JSON 抛 `QueryError` |
 | `default_segment_index_path(dir)` | 返回 `<dir>/.tracekit-index.json` |
+| `Reader.build_index` / `Reader.load_index` | 绑定读端的构建/加载快捷方式 |
+| `Reader.check_index` | 诊断缓存新鲜度，返回 `IndexCheck` |
 | `ScanStats` | 单次扫描计数：`files`、`lines`、`bad_lines`、`skipped`、`matched` |
 | `EventEncoder(stream, format="jsonl", columns=None)` | 流式编码器；`encode(event)`、`close()` |
 | `ExportStats` | `matched`、`written`、`skipped`、`bytes`、`errors`、`elapsed`；`to_dict()` |
