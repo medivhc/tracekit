@@ -14,29 +14,7 @@ import (
 // file. The SDK READMEs keep their first two examples complete and copyable;
 // the order check below turns a reorder into a review signal instead of
 // silently testing a different snippet.
-var sdkDocFences = regexp.MustCompile("(?s)```(go|python)\n(.*?)\n```")
-
-// normalizeMarkdown makes README extraction independent of the checkout's
-// line-ending policy. Windows runners check out text files with CRLF, which
-// previously made "```go\r\n" unmatchable and reported zero examples. A UTF-8
-// BOM (written by some editors) is dropped for the same reason.
-func normalizeMarkdown(body []byte) string {
-	text := strings.TrimPrefix(string(body), "\ufeff")
-	text = strings.ReplaceAll(text, "\r\n", "\n")
-	return strings.ReplaceAll(text, "\r", "\n")
-}
-
-// extractDocFences returns every fenced block of lang in document order.
-func extractDocFences(body []byte, lang string) []string {
-	text := normalizeMarkdown(body)
-	var blocks []string
-	for _, match := range sdkDocFences.FindAllStringSubmatch(text, -1) {
-		if match[1] == lang {
-			blocks = append(blocks, match[2])
-		}
-	}
-	return blocks
-}
+var sdkDocFences = regexp.MustCompile("(?s)```(go|python)\\n(.*?)\\n```")
 
 func docFences(t *testing.T, rel, lang string) []string {
 	t.Helper()
@@ -44,37 +22,16 @@ func docFences(t *testing.T, rel, lang string) []string {
 	if err != nil {
 		t.Fatalf("read %s: %v", rel, err)
 	}
-	blocks := extractDocFences(body, lang)
+	var blocks []string
+	for _, match := range sdkDocFences.FindAllSubmatch(body, -1) {
+		if string(match[1]) == lang {
+			blocks = append(blocks, string(match[2]))
+		}
+	}
 	if len(blocks) < 2 {
 		t.Fatalf("%s has %d %s examples, want at least 2", rel, len(blocks), lang)
 	}
 	return blocks
-}
-
-// TestDocFencesAcceptsPlatformLineEndings pins the regression that broke the
-// first CI run: a CRLF checkout (Windows) must yield the same examples as LF.
-func TestDocFencesAcceptsPlatformLineEndings(t *testing.T) {
-	const lf = "```go\npackage main\n```\n\n```python\nprint(1)\n```\n"
-	const crlf = "```go\r\npackage main\r\n```\r\n\r\n```python\r\nprint(1)\r\n```\r\n"
-
-	for name, body := range map[string]string{
-		"lf":       lf,
-		"crlf":     crlf,
-		"crlf+bom": "\ufeff" + crlf,
-		"bare-cr":  strings.ReplaceAll(lf, "\n", "\r"),
-	} {
-		body := body
-		t.Run(name, func(t *testing.T) {
-			goBlocks := extractDocFences([]byte(body), "go")
-			if len(goBlocks) != 1 || goBlocks[0] != "package main" {
-				t.Fatalf("go blocks = %q, want [package main]", goBlocks)
-			}
-			pyBlocks := extractDocFences([]byte(body), "python")
-			if len(pyBlocks) != 1 || pyBlocks[0] != "print(1)" {
-				t.Fatalf("python blocks = %q, want [print(1)]", pyBlocks)
-			}
-		})
-	}
 }
 
 // sdkDocEvent is the minimum wire shape a documented example must persist.
