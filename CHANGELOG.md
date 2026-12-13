@@ -11,6 +11,14 @@ version and remains `1`.
 
 ### Added
 
+- W-T 覆盖率巡检加固（T-40）：`scripts/wt_coverage_lib.py` 新增
+  `validate_matrix()` 与事件名/级别/短哈希校验，两个巡检脚本在扫描前先校验
+  `testdata/wt-coverage.json` 与 `testdata/event-catalog.json` 的 schema；
+  `verify-wt-coverage.py` 增加 `--validate-only` 与 `--json`，
+  `verify-wt-regression.py` 增加 `--strict-main` 并在 JSON 中输出
+  `problems`。新增 `scripts/tests/test_wt_coverage_lib.py`（16 个离线单测）
+  与 `scripts/test-wt-audit.sh`，CI 新增 `wt-audit` job；加固说明写入
+  [`docs/wt-coverage-audit.md`](docs/wt-coverage-audit.md) §10。
 - 五项目真实链路抽样与双 SDK 基准（T-37）：新增
   [`scripts/wt-live-smoke.sh`](scripts/wt-live-smoke.sh)，对 platoon
   pytest 闭环、tun-cake `--run` daemon、agent-runtime `serve`/healthz、

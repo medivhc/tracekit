@@ -17,6 +17,7 @@ directories are reported as SKIP so a tracekit-only CI checkout can run it.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from pathlib import Path
@@ -24,11 +25,11 @@ from pathlib import Path
 from wt_coverage_lib import (
     CATEGORIES,
     collect_events,
-    git,
     is_ancestor,
     load_json,
     rev_exists,
     short,
+    validate_matrix,
 )
 
 
@@ -50,10 +51,40 @@ def main() -> int:
         action="store_true",
         help="fail when the branch tip moved past the recorded commit",
     )
+    parser.add_argument(
+        "--validate-only",
+        action="store_true",
+        help="validate the matrix/catalog schema offline and skip the git audit",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="write a machine-readable summary to stdout",
+    )
     args = parser.parse_args()
 
     matrix = load_json(Path(args.matrix))
-    catalog = load_json(root / matrix["catalog"])
+    catalog_path = matrix.get("catalog")
+    catalog = load_json(root / catalog_path) if isinstance(catalog_path, str) and catalog_path else {}
+    problems = validate_matrix(matrix, catalog)
+    if problems:
+        if args.json:
+            print(json.dumps({"valid": False, "problems": problems}, ensure_ascii=False, indent=2))
+        else:
+            print("FAIL matrix: schema validation")
+            for problem in problems:
+                print(f"  - {problem}")
+        return 1
+    if args.validate_only:
+        if args.json:
+            print(json.dumps({"valid": True, "projects": len(matrix["projects"])}, indent=2))
+        else:
+            print(
+                "verify-wt-coverage: matrix schema valid "
+                f"({len(matrix['projects'])} projects, catalog {matrix['catalog']})"
+            )
+        return 0
+
     catalog_events = {
         project["name"]: {event["name"] for event in project["events"]}
         for project in catalog["projects"]
@@ -63,17 +94,24 @@ def main() -> int:
     failures = 0
     checked = 0
     skipped = 0
+    results = []
 
     for project in matrix["projects"]:
         name = project["name"]
         repo = wt_root / name
         if not repo.is_dir():
-            print(f"SKIP {name}: {repo} does not exist")
+            if not args.json:
+                print(f"SKIP {name}: {repo} does not exist")
+            results.append({"name": name, "status": "SKIP", "reason": "missing checkout"})
             skipped += 1
             continue
 
         if not rev_exists(repo, project["branch"]):
-            print(f"FAIL {name}: branch {project['branch']} does not exist")
+            if not args.json:
+                print(f"FAIL {name}: branch {project['branch']} does not exist")
+            results.append(
+                {"name": name, "status": "FAIL", "reason": "branch missing"}
+            )
             failures += 1
             continue
 
@@ -82,15 +120,19 @@ def main() -> int:
             rev = target
         else:
             rev = project["branch"]
-            print(f"WARN {name}: recorded commit {target} is gone; auditing {project['branch']}")
+            if not args.json:
+                print(f"WARN {name}: recorded commit {target} is gone; auditing {project['branch']}")
         head = short(repo, rev)
         tip = short(repo, project["branch"])
-        if tip != project["head"]:
+        head_moved = tip != project["head"]
+        head_problem = None
+        if head_moved:
             message = f"{name}: branch tip {tip} != recorded {project['head']}"
             if args.strict_head:
-                print(f"FAIL {message}")
-                failures += 1
-            else:
+                head_problem = message
+                if not args.json:
+                    print(f"FAIL {message}")
+            elif not args.json:
                 print(f"WARN {message}")
 
         known = set(project.get("categories", {}))
@@ -111,6 +153,8 @@ def main() -> int:
         recorded_missing = sorted(project.get("catalog", {}).get("missing", []))
 
         problems = []
+        if head_problem:
+            problems.append(head_problem)
         if extra_categories:
             problems.append(f"unknown categories {extra_categories}")
         if len(covered) < 3:
@@ -129,20 +173,50 @@ def main() -> int:
 
         hits = len(catalog_want) - len(catalog_missing)
         status = "FAIL" if problems else "PASS"
-        print(
-            f"{status} {name}: categories={','.join(covered)} ({len(covered)}) "
-            f"head={head} catalog={hits}/{len(catalog_want)}"
+        if not args.json:
+            print(
+                f"{status} {name}: categories={','.join(covered)} ({len(covered)}) "
+                f"head={head} catalog={hits}/{len(catalog_want)}"
+            )
+            for problem in problems:
+                print(f"  - {problem}")
+        results.append(
+            {
+                "name": name,
+                "status": status,
+                "head": head,
+                "branch_tip": tip,
+                "head_moved": head_moved,
+                "categories": covered,
+                "categories_covered": len(covered),
+                "missing_events": missing,
+                "catalog_hits": hits,
+                "catalog_expected": len(catalog_want),
+                "catalog_missing": catalog_missing,
+                "reachable_from_main": reachable,
+                "problems": problems,
+            }
         )
-        for problem in problems:
-            print(f"  - {problem}")
         checked += 1
         if problems:
             failures += 1
 
-    print(
-        f"verify-wt-coverage: checked={checked} skipped={skipped} "
-        f"failed={failures} (matrix {matrix.get('generated_at', '?')})"
-    )
+    if args.json:
+        payload = {
+            "matrix": str(args.matrix),
+            "generated_at": matrix.get("generated_at", ""),
+            "strict_head": args.strict_head,
+            "checked": checked,
+            "skipped": skipped,
+            "failed": failures,
+            "projects": results,
+        }
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        print(
+            f"verify-wt-coverage: checked={checked} skipped={skipped} "
+            f"failed={failures} (matrix {matrix.get('generated_at', '?')})"
+        )
     return 1 if failures else 0
 
 
