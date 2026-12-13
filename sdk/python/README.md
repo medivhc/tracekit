@@ -7,7 +7,7 @@
 - 与 Go 服务共用 `./out` 分段目录；
 - 在 Python 服务（certwarden agent、脚本、批处理）里补 span/事件。
 
-当前版本 **v0.5.0**，与 Go `tracekitx` v0.3 的生命周期/关闭语义对齐；读侧是
+当前版本 **v0.5.0**，与 Go `tracekitx` v0.5 的生命周期/关闭语义对齐；读侧是
 v0.5.x 的加法 API，不改变 NDJSON schema。
 
 > 跨语言约束：`sdk/python/tests/test_go_alignment.py`、
@@ -87,8 +87,8 @@ from tracekit_embed import new, Int
 
 tracer = new("certwarden-agent", "./out")
 try:
-    tracer.info("cert.renew.start", Int("attempt", 1))
-    tracer.warn("cert.renew.retry", Int("attempt", 2))
+    tracer.info("acme.issue.start", Int("attempt", 1))
+    tracer.warn("acme.issue.retry", Int("attempt", 2))
 finally:
     tracer.close()          # drain ring, flush and close the segment
 ```
@@ -100,9 +100,9 @@ from tracekit_embed import Config, Dur, Level, Str, Tracer
 
 tracer = Tracer(Config(dir="./out", service="certwarden-agent"))
 try:
-    with tracer.span("cert.renew") as span:
-        tracer.emit(Level.INFO, "cert.renew.start", Str("domain", "edge.example"))
-        tracer.emit_span(span, Level.INFO, "cert.renew.done", Dur("dur", 0.012))
+    with tracer.span("acme.issue") as span:
+        tracer.emit(Level.INFO, "acme.issue.start", Str("domain", "edge.example"))
+        tracer.emit_span(span, Level.INFO, "acme.issue.done", Dur("dur", 0.012))
 finally:
     tracer.close()
 ```
@@ -110,8 +110,8 @@ finally:
 以上两段，以及「读取与查询」「生命周期」两节新增的写后读、批量导出与子
 span 示例，都由仓库根目录的
 [`sdk_doc_examples_test.go`](../../sdk_doc_examples_test.go) 直接提取并实跑
-（`go test . -run TestSDKDocPythonExamples`）：会检查 `cert.renew.start`、
-`cert.renew.done`、`job.start`、`job.done`、`job.dequeue` 与 span 事件确实
+（`go test . -run TestSDKDocPythonExamples`）：会检查 `acme.issue.start`、
+`acme.issue.done`、`job.start`、`job.done`、`job.dequeue` 与 span 事件确实
 写入 `./out`，并验证聚合样本与 trace/parent 关联。README 代码块顺序或导入名
 变化会让测试失败，避免示例漂移。
 
@@ -126,8 +126,8 @@ span 示例，都由仓库根目录的
 ```python
 from tracekit_embed import Str
 
-tracer.emit_error("cert.issue.error", exc)                 # 当前 context span
-tracer.emit_error_span(span, "cert.issue.error", exc)      # 指定 span
+tracer.emit_error("acme.issue.error", exc)                 # 当前 context span
+tracer.emit_error_span(span, "acme.issue.error", exc)      # 指定 span
 tracer.emit_error_root("process.error", exc)               # 进程根 span
 ```
 
@@ -138,7 +138,7 @@ tracer.emit_error_root("process.error", exc)               # 进程根 span
 事件示例（与 Go 写出格式相同）：
 
 ```json
-{"v":1,"ts":"2026-12-12T02:00:00.123456789Z","ts_ns":1797014520123456789,"level":"info","trace":"0x8f...","span":"0x1a...","parent":"0","event":"cert.renew.done","kv":{"dur":12000000}}
+{"v":1,"ts":"2026-12-12T02:00:00.123456789Z","ts_ns":1797014520123456789,"level":"info","trace":"0x8f...","span":"0x1a...","parent":"0","event":"acme.issue.done","kv":{"dur":12000000}}
 ```
 
 `Dur` 接收秒数或 `datetime.timedelta`，上线为整数纳秒；回归查询可直接用
@@ -155,7 +155,7 @@ tracer.emit_error_root("process.error", exc)               # 进程根 span
 | tun-cake | `queue.enqueue/dequeue`、`queue.drop`（warn） | `tracer.emit_span(span, Level.WARN, "queue.drop", Str("queue","outbound"), Str("reason","overflow"))` |
 | agent-runtime | `session.create`、`tool.call`、`provider.request` | `with tracer.span("tool.call") as span:` + `tracer.emit_span` |
 | fwdstack | `udp.deliver`、`route.lookup_miss`、`trace.degraded` | `tracer.emit_span(span, Level.INFO, "udp.deliver", Str("proto","udp"), Int("packets",3))` |
-| certwarden | `cert.renew`、`backup.create`、`http.request.*` | `tracer.emit_span(span, Level.INFO, "cert.renew", Str("domain","edge.example"), Dur("dur", 0.012))` |
+| certwarden | `acme.issue.*`、`cert.save.*`、`bundle.build.*`、`backup.create.*`、`http.request.*` | `tracer.emit_span(span, Level.INFO, "acme.issue.start", Str("domain","edge.example"))` |
 
 注意：`emit(**kv)` 便利写法会把普通值自动包成 `Str/Int/Float`，但**已经类型化**
 的 `Field`（例如 `Dur(...)`）必须直接透传，否则会落盘成 `Field(...)` 字符串，
@@ -359,7 +359,7 @@ for issue in issues:
 相同的紧凑 JSON kv 字节数。规则与 Go SDK 对齐，详见
 [事件目录](../../docs/event-catalog.md#4-sdk-字段预算校验工具t-24)。
 
-## 生命周期（与 Go v0.3 对齐）
+## 生命周期（与 Go v0.5 对齐）
 
 ```text
 Tracer():

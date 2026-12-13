@@ -96,6 +96,7 @@
 | `Limit` | `int` | 命中上限，跨文件累计；`0` 表示不限 |
 | `SkipBad` | `bool` | 跳过坏行而不是整次查询失败 |
 | `RequireDir` | `bool` | `Dir` 非空且不存在时报错；零值保持“缺失目录 = 空结果” |
+| `Index` | `*SegmentIndex` | 可选段级缓存；纯优化，缺失/过期/不匹配时回退全量扫描 |
 
 `KVFilter{Key, Value, Op}` 的 `Op` 支持：
 
@@ -112,6 +113,7 @@
 | --- | --- | --- |
 | `Query` | `func Query(QueryFilter) ([]Event, error)` | 返回全部匹配事件，文件顺序 |
 | `Scan` | `func Scan(QueryFilter, func(Event) error) error` | 流式读取；回调返回错误即停止 |
+| `ScanWithStats` | `func ScanWithStats(QueryFilter, func(Event) error) (ScanStats, error)` | 与 `Scan` 同路径，额外返回扫描计数 |
 | `Files` | `func Files(QueryFilter) ([]string, error)` | 选择、去重并排序分段 |
 | `MatchEvent` | `func MatchEvent(QueryFilter, Event) bool` | 单事件过滤，语义与 Query 一致 |
 | `DecodeLine` | `func DecodeLine([]byte) (Event, error)` | 解码一行 NDJSON |

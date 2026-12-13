@@ -172,7 +172,7 @@ for _, issue := range issues {
 kv 字节数。规则与 Python SDK 对齐，详见
 [事件目录](../../../docs/event-catalog.md#4-sdk-字段预算校验工具t-24)。
 
-## v0.3 语义
+## v0.5 语义
 
 - `Version` 与 `tracekit.Version` 一致（当前 `0.5.0`）；`New`/`Init`/
   `InitFromEnv` 是稳定入口。
@@ -195,7 +195,7 @@ kv 字节数。规则与 Python SDK 对齐，详见
 | tun-cake | `queue.enqueue/dequeue/drop`、`flow.new/close` | `rt.EmitContext(ctx, tracekitx.LevelWarn, "queue.drop", tracekitx.Str("queue","outbound"), tracekitx.Str("reason","overflow"))` |
 | agent-runtime | `session.create`、`tool.call`、`provider.request` | `ctx, span := rt.Start(ctx, "tool.call")` + `rt.EmitContext` |
 | fwdstack | `route.add`、`udp.deliver`、`udp.write`、`trace.degraded` | `rt.EmitSpan`/`rt.EmitRoot` + `tracekitx.Dur("dur", ...)` |
-| certwarden | `cert.renew`、`backup.create`、`http.request.*` | `rt.Middleware(mux)` + `rt.EmitContext` |
+| certwarden | `acme.issue.*`、`cert.save.*`、`bundle.build.*`、`backup.create.*`、`http.request.*` | `rt.Middleware(mux)` + `rt.EmitContext` |
 | platoon（Python 侧） | `pipeline.stage.start/end`、`acceptance.result` | Python `tracer.emit_span` + `Dur`，见 Python README |
 
 事件规则：事件名低基数、`queue.drop` 用 `warn`、`reason` 用固定枚举、错误正文
@@ -250,7 +250,7 @@ srv := &http.Server{
 ## 与 tracekit 的关系
 
 `tracekitx` 只做配置、根 span、上下文与中间件封装；事件编码、ring、落盘和查询
-全部复用 `medivhc/tracekit`。v0.2/v0.3 热路径 `EmitRoot` 约 110–123ns、
+全部复用 `medivhc/tracekit`。v0.5 热路径 `EmitRoot` 约 110–123ns、
 `EmitError` 约 147–159ns，均 0 alloc（见
 [`docs/benchmarks.md`](../../../docs/benchmarks.md)）。
 

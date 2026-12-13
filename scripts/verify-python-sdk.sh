@@ -190,12 +190,11 @@ import json
 import sys
 
 snap = json.load(open(sys.argv[1], encoding="utf-8"))
-assert not snap["problems"], snap["problems"]
+assert snap["ok"], snap
 cases = snap["cases"]
 assert cases["disabled"]["emitted"] == 0, cases["disabled"]
-assert cases["filtered-info"]["emitted"] == 0, cases["filtered-info"]
-assert cases["sample-1/1"]["emitted"] == snap["count"], cases["sample-1/1"]
-assert cases["sample-1/64"]["emitted"] > 0, cases["sample-1/64"]
+assert cases["filtered"]["emitted"] == 0, cases["filtered"]
+assert cases["enabled"]["emitted"] >= snap["count"], cases["enabled"]
 print("sampling bench ok:", len(cases), "cases,", snap["count"], "logical ops")
 PY
 

@@ -78,7 +78,7 @@ nil 或禁用 runtime 上都是 no-op。
 | `Aggregate` | `(tracekit.QueryFilter, mode, field string) (AggResult, error)` | 单组 `count`/`sum`/`avg`/`p95`；空过滤器默认 runtime 目录；流式扫描 |
 | `AggregateGroups` | `(tracekit.QueryFilter, mode, field, groupBy string, top int) ([]AggResult, error)` | 按 `level`/`event`/`trace`/`span`/`parent`/`kv:KEY` 分组；`top>0` 截断 |
 
-`Aggregate` 与 `AggregateGroups` 是 v0.4 的加法 API，输出字段与 CLI
+`Aggregate` 与 `AggregateGroups` 是 v0.4 引入、v0.5 保持的加法 API，输出字段与 CLI
 `tracekit query --agg --format json-array`、Python `AggResult` 一致；`count`
 模式忽略 `field` 并把每个命中事件计为 sample，缺失/非数值/非有限值计入
 `skipped`。`AggregateGroups` 的结果按 `value` 降序、`group` 升序排列，空的
@@ -91,7 +91,7 @@ nil 或禁用 runtime 上都是 no-op。
 | `Middleware` | `(next http.Handler) http.Handler` | 为请求创建 `http.request` span，写 start/end/panic 事件 |
 | `Middleware`（包级） | `func Middleware(next http.Handler) http.Handler` | 使用进程默认 tracer 的版本 |
 
-中间件记录 `method`、`path`、`peer`、`status`、`bytes`、`dur` 等字段，并对
+中间件记录 `method`、`path`、`remote`、`status`、`bytes`、`dur` 等字段，并对
 panic 记录 `http.request.panic` 后重新抛出。完整字段见
 [Go SDK 契约](../sdk-api-v0.5.md)。
 
@@ -146,7 +146,7 @@ panic 记录 `http.request.panic` 后重新抛出。完整字段见
 | `Str` / `Int` / `Uint` / `Bool` / `Float` / `Dur` | 零分配字段构造器 |
 | `Clip` | `func Clip(s string, n int) string`，按 UTF-8 边界截断 |
 | `FieldBudget` / `EventCatalog` / `BudgetIssue` | 字段预算模板、事件目录与校验结果；见 [事件目录](../event-catalog.md#4-sdk-字段预算校验工具t-24) |
-| `DefaultFieldBudget` / `LoadEventCatalog` / `ParseEventCatalog` | 默认 v0.4 预算、加载/解析目录 JSON |
+| `DefaultFieldBudget` / `LoadEventCatalog` / `ParseEventCatalog` | 默认字段预算模板（v0.4 引入）、加载/解析目录 JSON |
 | `EventCatalog.Validate` / `EventCatalog.ValidateProject` | 校验事件名/kv/级别/裁剪字段；基线外事件为 warning |
 | `FieldBudget.Validate` | 只按预算模板校验，不查事件基线 |
 

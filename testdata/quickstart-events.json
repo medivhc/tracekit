@@ -38,7 +38,7 @@
       "numeric": ["dur"]
     },
     {
-      "name": "cert.renew",
+      "name": "acme.issue",
       "level": "info",
       "fields": ["domain", "dur"],
       "numeric": ["dur"]

@@ -40,7 +40,7 @@ Python 读写分层与跨语言契约见 [`docs/t12-sdk.md`](../docs/t12-sdk.md)
 | SDK | 路径 | 适用 | 写入 | 读取/查询 | 热路径 |
 | --- | --- | --- | --- | --- | --- |
 | Go | [`sdk/go/tracekitx`](go/tracekitx) | Go 服务/数据面 | 是 | `tracekit.Query` / `tracekitx.Aggregate` / CLI | 是（0 alloc，约 110–123ns/事件） |
-| Python | [`sdk/python`](python) | 控制面、脚本、批处理 | 是 | `Reader` / `query` / `aggregate` / CLI | 否（约 8µs/事件；v0.3 生命周期对齐） |
+| Python | [`sdk/python`](python) | 控制面、脚本、批处理 | 是 | `Reader` / `query` / `aggregate` / CLI | 否（约 8µs/事件；v0.5 生命周期对齐） |
 
 默认写入 NDJSON 分段；Go 端可通过 `tracekit.Config.Backend` /
 `tracekitx.Config.Backend` 替换存储目标，接口契约见

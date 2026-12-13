@@ -75,8 +75,8 @@ class ReadmeSnippetTest(unittest.TestCase):
             reader = Reader(os.path.join(tmp, "out"))
             self.assertTrue(reader.files(), "minimal snippet wrote no segments")
             names = [event.name for event in reader.query()]
-            self.assertIn("cert.renew.start", names)
-            self.assertIn("cert.renew.retry", names)
+            self.assertIn("acme.issue.start", names)
+            self.assertIn("acme.issue.retry", names)
 
     def test_explicit_config_quickstart_runs_as_documented(self) -> None:
         block = self._single('Config(dir="./out", service="certwarden-agent")')
@@ -86,10 +86,10 @@ class ReadmeSnippetTest(unittest.TestCase):
             reader = Reader(os.path.join(tmp, "out"))
             self.assertTrue(reader.files(), "explicit snippet wrote no segments")
             names = [event.name for event in reader.query()]
-            self.assertIn("cert.renew.start", names)
-            self.assertIn("cert.renew.done", names)
+            self.assertIn("acme.issue.start", names)
+            self.assertIn("acme.issue.done", names)
             self.assertIn("span.end", names)
-            done = reader.query(event="cert.renew.done")[0]
+            done = reader.query(event="acme.issue.done")[0]
             self.assertIsInstance(done.kv.get("dur"), int)
 
     def test_documented_example_paths_exist(self) -> None:

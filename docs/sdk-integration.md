@@ -5,7 +5,7 @@
 > [API 契约](sdk-api-v0.5.md)、[SDK README](../sdk/go/tracekitx/README.md)、
 > [接入指南 v2](integration-guide-v2.md)
 
-本文给出可直接抄进服务的接入模板，并固定 v0.3 的错误语义。示例都可运行：
+本文给出可直接抄进服务的接入模板，并固定 v0.5 的错误语义（沿用 v0.3 起的统一契约）。示例都可运行：
 
 ```bash
 go run ./example/sdk-minimal -dir ./out
@@ -139,7 +139,7 @@ for job := range jobs {
 多 goroutine 可同时 emit，无全局锁。ring 满时丢最旧并累加 `Stats().Dropped`；
 `rt.Dropped()` / `rt.Rejected()` 可直接导出 metrics。
 
-## 5. 错误语义（v0.3 统一契约）
+## 5. 错误语义（v0.5 统一契约）
 
 SDK 不 panic、不阻塞业务；错误只从显式返回 error 的入口出来。
 

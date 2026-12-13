@@ -40,7 +40,7 @@ def traced_work(tracer: Tracer) -> None:
 
     # Background work hangs off the process root: same trace, new span.
     worker = tracer.child(tracer.root, "worker")
-    tracer.emit_span(worker, Level.INFO, "cert.renew",
+    tracer.emit_span(worker, Level.INFO, "acme.issue",
                      Str("domain", "edge.example"), Dur("dur", 0.012))
     tracer.emit_span(worker, Level.INFO, "udp.deliver",
                      Str("proto", "udp"), Int("packets", 3))

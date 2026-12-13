@@ -8,9 +8,9 @@ CLI.
 
     tracer = Tracer(Config(dir="./out", service="certwarden-agent"))
     try:
-        with tracer.span("cert.renew") as sp:
-            tracer.emit(Level.INFO, "cert.renew.start", Str("domain", "a.example"))
-            tracer.emit_span(sp, Level.INFO, "cert.renew.done", Dur("dur", 0.012))
+        with tracer.span("acme.issue") as sp:
+            tracer.emit(Level.INFO, "acme.issue.start", Str("domain", "a.example"))
+            tracer.emit_span(sp, Level.INFO, "acme.issue.done", Dur("dur", 0.012))
     finally:
         tracer.close()
 

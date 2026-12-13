@@ -7,6 +7,7 @@
 
 ```text
 tracekit query   [flags] [segment.ndjson ...]
+tracekit index   [flags]
 tracekit stats   [flags]
 tracekit tail    [flags]
 tracekit bridge  sync|query|stats|info [flags]
@@ -47,7 +48,8 @@ tracekit version
 | `--skip-bad` | 布尔 | 跳过坏行；正常归档数据不建议开 |
 
 位置参数等同于 `--file`。`--kv` 的 `=`/`==` 是字符串比较；大小/时长比较用
-`>=`/`<=`/`>`/`<`。缺失字段满足 `!=`、`!~`、`!exists`。
+`>=`/`<=`/`>`/`<`。缺失字段满足 `!=`、`!~`、`!exists`。`--index` 只由
+`query` 接受，见 §2.3；`stats`/`tail` 不读取索引缓存。
 
 ## 2. `query`
 
@@ -59,6 +61,7 @@ tracekit version
 | `--agg-field` | 字段名，默认 `dur` | `count` 忽略；`sum`/`avg`/`p95` 要求数值字段 |
 | `--group-by` | `level`、`event`、`trace`、`span`、`parent`、`kv:KEY` | 聚合分组；缺失 kv 归入 `(missing)` |
 | `--top N` | 整数 | 分组按 value 降序、组名升序后截断；`0` 表示全部 |
+| `--index PATH` | 文件或 `auto` | 使用 `tracekit index` 生成的段级缓存；`auto` 读 `<dir>/.tracekit-index.json` |
 | `--examples` | 布尔 | 打印可复制示例后退出 |
 
 `--agg-field`/`--group-by`/`--top` 需要 `--agg`；`--top` 还需要 `--group-by`，
@@ -86,6 +89,35 @@ tracekit version
 - `p95` 使用 nearest-rank：排序后取 `ceil(0.95*n)`；没有样本时 `value=0`。
 - 值的单位跟随字段；`Dur` 落盘为整数纳秒，所以 `33481966` 约为 33.5ms。
 - 分组排序为 value 降序、组名升序；`trace`/`span`/`parent` 输出 `0x` id。
+
+### 2.3 段级索引
+
+`tracekit index` 构建或检查可选的段级缓存；`query --index` 用它跳过不可能
+命中的分段：
+
+```bash
+# 构建 <dir>/.tracekit-index.json
+tracekit index --dir ./traces
+
+# 查询时自动读取默认缓存；缺失/过期/不匹配时回退全量扫描
+tracekit query --dir ./traces --index auto --event 'http.*' --format text
+
+# 只读检查缓存新鲜度；需要重建时退出非零
+tracekit index --dir ./traces --check --json
+```
+
+| 参数 | 取值 | 说明 |
+| --- | --- | --- |
+| `--dir DIR` / `--file FILE` | 同 §1 | 选择要索引的分段 |
+| `--out PATH` | 文件 | 索引输出路径；默认 `<dir>/.tracekit-index.json` |
+| `--index PATH` | 文件或 `auto` | `--check` 时指定要检查的缓存 |
+| `--check` | 布尔 | 只报告 fresh/stale/missing/untracked，不重写缓存 |
+| `--json` | 布尔 | 输出一个 JSON 对象 |
+| `--force` | 布尔 | 允许替换非 tracekit 索引的 `--out` 文件 |
+
+索引是纯优化：删除缓存或让条目过期都不会改变查询结果，只会让扫描回退到
+全量读取。缓存格式与 Go/Python SDK 共用，见
+[SDK 段级索引缓存与流式批量导出](../sdk-cache-export.md)。
 
 ## 3. `stats`
 

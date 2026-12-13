@@ -269,8 +269,8 @@ class ExamplesRunnableTest(unittest.TestCase):
             proc = _run("sdk/python/examples/certwarden_agent.py", "--dir", cert)
             self.assertIn("events=", proc.stdout)
             names = [event["event"] for event in load_events(str(cert))]
-            self.assertIn("cert.renew.start", names)
-            self.assertIn("cert.renew.done", names)
+            self.assertIn("acme.issue.start", names)
+            self.assertIn("acme.issue.done", names)
 
             worker = Path(tmp) / "worker"
             proc = _run("example/ecosystem/worker.py", "--dir", worker)

@@ -201,7 +201,7 @@ func TestRunPersistsQueryableEvents(t *testing.T) {
 		t.Fatalf("ext.call.error error field = %#v, want clipped timeout text", errEvent.KV["error"])
 	}
 
-	for _, name := range []string{"pipeline.stage.end", "http.request.end", "cert.renew"} {
+	for _, name := range []string{"pipeline.stage.end", "http.request.end", "acme.issue"} {
 		raw, ok := byName[name][0].KV["dur"]
 		if !ok {
 			t.Fatalf("%s has no dur field: %v", name, byName[name][0].KV)
@@ -230,7 +230,7 @@ func TestRunPersistsQueryableEvents(t *testing.T) {
 			}
 		}
 	}
-	for _, name := range []string{"cert.renew", "udp.deliver", "tool.call"} {
+	for _, name := range []string{"acme.issue", "udp.deliver", "tool.call"} {
 		for _, ev := range byName[name] {
 			if ev.TraceID != workerTrace {
 				t.Fatalf("%s trace=%#x, want worker trace %#x", name, ev.TraceID, workerTrace)
