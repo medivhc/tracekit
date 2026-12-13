@@ -34,6 +34,28 @@
 // and the event field-budget validator (FieldBudget, EventCatalog,
 // DefaultFieldBudget, LoadEventCatalog) without changing the v0.3 surface.
 //
+// # Errors
+//
+// Configuration failures from New, Init and InitFromEnv wrap ErrInvalidConfig,
+// name the field or environment variable, and state the accepted range, so one
+// errors.Is check covers every bad setting:
+//
+//	rt, err := tracekitx.InitFromEnv("MYAPP", "myapp")
+//	switch {
+//	case errors.Is(err, tracekitx.ErrInvalidConfig):
+//	    return fmt.Errorf("fix MYAPP_TRACE_*: %w", err)
+//	case err != nil:
+//	    return err
+//	}
+//	defer rt.Close()
+//
+// Read-side failures keep a stable prefix ("tracekitx: query:" or
+// "tracekitx: aggregate:") and wrap the underlying filesystem or scan error,
+// so errors.Is(err, fs.ErrNotExist) still works. A QueryFilter.Dir that points
+// at a single .ndjson file is rejected with a hint to use QueryFilter.Files.
+// Flush after Close returns tracekit.ErrClosed. Examples for the main entry
+// points live in example_test.go and run under "go test".
+//
 // See docs/sdk-api-v0.4.md for the full contract.
 package tracekitx
 
@@ -76,7 +98,9 @@ type (
 	NDJSONBackend = tracekit.NDJSONBackend
 )
 
-// Levels mirror tracekit.
+// Levels mirror tracekit so callers can choose a severity without importing
+// the core package. Their wire names are trace, debug, info, warn, error and
+// fatal.
 const (
 	LevelTrace = tracekit.LevelTrace
 	LevelDebug = tracekit.LevelDebug
@@ -86,14 +110,27 @@ const (
 	LevelFatal = tracekit.LevelFatal
 )
 
-// Field constructors mirror tracekit's allocation-free builders.
-func Str(key, value string) Field         { return tracekit.Str(key, value) }
-func Int(key string, value int64) Field   { return tracekit.Int(key, value) }
+// Field constructors mirror tracekit's allocation-free builders; they avoid
+// an import of the core package in service code.
+
+// Str builds a string field.
+func Str(key, value string) Field { return tracekit.Str(key, value) }
+
+// Int builds a signed integer field.
+func Int(key string, value int64) Field { return tracekit.Int(key, value) }
+
+// Uint builds an unsigned integer field.
 func Uint(key string, value uint64) Field { return tracekit.Uint(key, value) }
-func Bool(key string, value bool) Field   { return tracekit.Bool(key, value) }
+
+// Bool builds a boolean field.
+func Bool(key string, value bool) Field { return tracekit.Bool(key, value) }
+
+// Float builds a floating point field.
 func Float(key string, value float64) Field {
 	return tracekit.Float(key, value)
 }
+
+// Dur builds a duration field, encoded as integer nanoseconds.
 func Dur(key string, value time.Duration) Field { return tracekit.Dur(key, value) }
 
 // DefaultDir is the segment directory used when tracing is enabled without an
@@ -175,7 +212,7 @@ func Init(cfg Config) (*Runtime, error) {
 		MinLevel:      cfg.MinLevel,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("tracekitx: initialize: %w", err)
+		return nil, fmt.Errorf("tracekitx: init: %w", err)
 	}
 	persist := tr.Stats().Persist
 	rt := &Runtime{

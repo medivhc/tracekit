@@ -16,10 +16,14 @@ import (
 // Aggregate modes accepted by Aggregate and AggregateGroups. They match the
 // strings used by "tracekit query --agg" and the Python SDK.
 const (
+	// AggCount counts matching events; the field argument is ignored.
 	AggCount = "count"
-	AggSum   = "sum"
-	AggAvg   = "avg"
-	AggP95   = "p95"
+	// AggSum sums a numeric field over matching events.
+	AggSum = "sum"
+	// AggAvg averages a numeric field over non-skipped samples.
+	AggAvg = "avg"
+	// AggP95 returns the nearest-rank 95th percentile of a numeric field.
+	AggP95 = "p95"
 )
 
 // AggResult is one typed aggregate row. Its JSON shape is identical to
@@ -127,7 +131,7 @@ func (r *Runtime) AggregateGroups(
 		return nil, err
 	}
 	if top < 0 {
-		return nil, fmt.Errorf("tracekitx: aggregate groups: top must be >= 0 (0 means all groups)")
+		return nil, fmt.Errorf("tracekitx: aggregate groups: top must be >= 0, got %d (0 means all groups)", top)
 	}
 	if !r.ready() {
 		return []AggResult{}, nil

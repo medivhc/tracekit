@@ -223,5 +223,7 @@ tracekit query --dir ./out --event 'http.request.end' --agg p95 --agg-field dur
 - **把文件当目录**：`QueryFilter.Dir` 只接受分段目录；单文件用
   `QueryFilter.Files`，否则会得到
   `tracekitx: query: dir "..." is a file; use Files for a single segment`。
+- **初始化时 Dir 指向文件**：`tracekit: create segment dir "...": mkdir ...:
+  not a directory`。错误现在直接给出目录参数；把 `Dir` 改成父目录即可。
 - **事件被丢弃**：看 `rt.Dropped()` 与 ring `Capacity`；诊断期可临时调大容量。
 - **写盘失败**：看 `rt.LastError()` 与 `Stats().WriteErrors`；emit 本身不会返回错误。

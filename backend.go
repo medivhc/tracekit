@@ -77,7 +77,7 @@ func (NDJSONBackend) Open(cfg BackendConfig) (Sink, error) {
 		return nil, fmt.Errorf("tracekit: NDJSON backend requires a non-empty Config.Dir")
 	}
 	if err := ensureDir(cfg.Dir); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("tracekit: create segment dir %q: %w", cfg.Dir, err)
 	}
 	segmentBytes := cfg.SegmentBytes
 	if segmentBytes <= 0 {

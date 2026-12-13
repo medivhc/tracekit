@@ -80,15 +80,25 @@ var defaultTracer atomic.Pointer[Tracer]
 // Init creates a tracer, makes it the process default and returns it. Calling
 // Init again replaces the default pointer; the caller remains responsible for
 // closing the previous tracer. A non-empty Config.Dir enables persistence.
+//
+// Zero or negative sizes select defaults (65536 events, 8 MiB segments,
+// 100ms flush). Only negative sizes are rejected, naming the field and the
+// accepted range:
+//
+//	t, err := tracekit.Init(tracekit.Config{Dir: "./out"})
+//	if err != nil {
+//	    return fmt.Errorf("init tracing: %w", err)
+//	}
+//	defer t.Close()
 func Init(cfg Config) (*Tracer, error) {
 	if cfg.Capacity < 0 {
-		return nil, fmt.Errorf("tracekit: negative capacity %d", cfg.Capacity)
+		return nil, fmt.Errorf("tracekit: init: capacity must be >= 0, got %d (0 uses the %d-event default)", cfg.Capacity, defaultCapacity)
 	}
 	if cfg.SegmentBytes < 0 {
-		return nil, fmt.Errorf("tracekit: negative segment size %d", cfg.SegmentBytes)
+		return nil, fmt.Errorf("tracekit: init: segment bytes must be >= 0, got %d (0 uses the %d-byte default)", cfg.SegmentBytes, defaultSegmentSize)
 	}
 	if cfg.FlushInterval < 0 {
-		return nil, fmt.Errorf("tracekit: negative flush interval %s", cfg.FlushInterval)
+		return nil, fmt.Errorf("tracekit: init: flush interval must be >= 0, got %s (0 uses the %s default)", cfg.FlushInterval, defaultFlushPeriod)
 	}
 	capacity := cfg.Capacity
 	if capacity <= 0 {
@@ -134,7 +144,7 @@ func Init(cfg Config) (*Tracer, error) {
 			return nil, err
 		}
 		if sink == nil {
-			return nil, fmt.Errorf("tracekit: backend %T returned a nil sink", backend)
+			return nil, fmt.Errorf("tracekit: init: backend %T returned a nil sink; Backend.Open must return a Sink or an error", backend)
 		}
 		t.sink = sink
 		t.persist = true

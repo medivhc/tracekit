@@ -16,7 +16,10 @@
 
 完整版（含 Python 对照、五项目事件表和常见错误）：
 [`docs/sdk-quickstart.md`](../../../docs/sdk-quickstart.md)。可运行版本：
-[`example/sdk-quickstart`](../../../example/sdk-quickstart)。
+[`example/sdk-quickstart`](../../../example/sdk-quickstart)。包级 godoc 示例
+（`ExampleNew`、`ExampleRuntime_Aggregate`、`ExampleRuntime_Middleware`、
+`ExampleClip`）在 `sdk/go/tracekitx/example_test.go`，随
+`go test -run Example ./sdk/go/tracekitx` 校验输出。
 
 1. **加依赖**：同一 module 内直接 import；外部服务用
    `require medivhc/tracekit v0.4.0` + `replace medivhc/tracekit =>

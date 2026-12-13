@@ -90,6 +90,19 @@ version and remains `1`.
   `wt-tracekit` 快照与 `main` 前沿的发布前一致性复核；`testdata/wt-coverage.json`
   的 `main_head` 同步到本轮五仓 `main`。
 
+### Changed
+
+- Go 双 SDK DX 打磨（T-38）：核心 `tracekit` 与 `sdk/go/tracekitx` 的公开
+  注释补全 `# Errors` 契约、级别/字段类型常量、字段构造器与聚合模式说明；
+  `Init` 的容量/分段/刷盘错误改为 `tracekit: init:` 并同时给出实际值与默认值，
+  `Dir=<文件>` 现在得到 `tracekit: create segment dir "...": ...`（不再只有
+  `mkdir ...: not a directory`），`ParseID`/`ParseTime` 错误指出输入与期望格式；
+  `tracekitx.AggregateGroups` 的 `top` 错误补充实际值。
+- 两个 SDK 各新增可直接 `go test` 的 godoc 示例：核心包
+  `ExampleParseLevel`/`ExampleDecodeLine`/`ExampleQuery`，`tracekitx`
+  `ExampleClip`/`ExampleNew`/`ExampleRuntime_Aggregate`/
+  `ExampleRuntime_Middleware`，同时被 `go test -run Example` 校验输出。
+
 ### Fixed
 
 - 修复 t30 两条并行线合并后的 Python 导出回归（T-31）：`_read._write_export`

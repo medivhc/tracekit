@@ -179,7 +179,8 @@ func Snapshot() []Event {
 	return defaultTracer.Load().Snapshot()
 }
 
-// Stats returns the default tracer's counters.
+// DefaultStats returns the process default tracer's counters, or the zero
+// Stats before Init.
 func DefaultStats() Stats {
 	return defaultTracer.Load().Stats()
 }

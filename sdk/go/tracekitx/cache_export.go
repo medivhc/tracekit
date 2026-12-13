@@ -16,8 +16,11 @@ type SegmentIndex = tracekit.SegmentIndex
 // SegmentInfo is one cached segment entry.
 type SegmentInfo = tracekit.SegmentInfo
 
-// ExportOptions and ExportStats mirror the core batch-export API.
+// ExportOptions mirrors the core batch-export options.
 type ExportOptions = tracekit.ExportOptions
+
+// ExportStats reports one export pass (matched, written, skipped, bytes,
+// errors, elapsed) and is identical to the CLI's export counters.
 type ExportStats = tracekit.ExportStats
 
 const (
