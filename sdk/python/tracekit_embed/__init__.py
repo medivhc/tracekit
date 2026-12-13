@@ -18,6 +18,10 @@ See sdk/python/README.md for the environment-variable form and the
 compatibility matrix with sdk/go/tracekitx.
 """
 
+from __future__ import annotations
+
+from typing import Any
+
 from ._budget import (
     BudgetIssue,
     CatalogEvent,
@@ -69,7 +73,7 @@ from ._read import (
     aggregate,
     aggregate_groups,
     decode_line,
-    export,
+    export as _legacy_export,
     match_event,
     match_event_name,
     match_kv,
@@ -98,9 +102,8 @@ from ._export import (
     EXPORT_JSON_ARRAY,
     EXPORT_JSONL,
     EventEncoder,
-    ExportStats,
     event_csv_value,
-    export,
+    export as _export_events,
     export_file,
     normalize_csv_columns,
     normalize_export_format,
@@ -114,6 +117,28 @@ from ._tracer import (
     new,
     parse_duration,
 )
+
+
+def export(first: Any, second: Any = None, **kwargs: Any) -> ExportStats:
+    """Stream matching events to a destination.
+
+    Two call shapes are supported so the T-30 Python align and parity branches
+    remain source compatible:
+
+    * ``export(stream, filter_or_dir, ...)`` mirrors Go ``Export`` and accepts
+      any writable text/binary stream;
+    * ``export(filter_or_dir, dest, ...)`` is the older reader-era form and
+      also accepts a filesystem path for ``dest`` (atomic, ``overwrite=``).
+
+    Paths are only treated as destinations in the older form. Use
+    :func:`export_file` when the destination is a path and the source is given
+    first.
+    """
+    writable = first is None or hasattr(first, "write")
+    if writable:
+        return _export_events(first, second, **kwargs)
+    return _legacy_export(first, second, **kwargs)
+
 
 __all__ = [
     "AGG_CSV_HEADER",

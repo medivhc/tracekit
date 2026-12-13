@@ -26,12 +26,12 @@ import json
 import os
 import tempfile
 import time
-from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Sequence, Union
 
 from ._errors import ExportError
 from ._read import (
     Event,
+    ExportStats,
     QueryFilter,
     ScanStats,
     _coerce_filter,
@@ -61,34 +61,6 @@ _FORMAT_ALIASES = {
     "json-arr": EXPORT_JSON_ARRAY,
     "csv": EXPORT_CSV,
 }
-
-
-@dataclass
-class ExportStats:
-    """Counters for one export pass.
-
-    ``bytes`` counts bytes written to the destination (compressed bytes when
-    gzip is enabled). ``skipped`` counts corrupt lines ignored because
-    ``skip_bad`` was set. ``elapsed`` is wall-clock seconds, matching the
-    intent of Go ``ExportStats.Elapsed``.
-    """
-
-    matched: int = 0
-    written: int = 0
-    skipped: int = 0
-    bytes: int = 0
-    errors: int = 0
-    elapsed: float = 0.0
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {
-            "matched": self.matched,
-            "written": self.written,
-            "skipped": self.skipped,
-            "bytes": self.bytes,
-            "errors": self.errors,
-            "elapsed": self.elapsed,
-        }
 
 
 def normalize_export_format(format: str) -> str:
