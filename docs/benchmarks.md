@@ -22,6 +22,9 @@
 > §12 是 P30 在 `fix-hotpath-budget` 合入后的热路径复测（本机 Go 1.23.1）：
 > 固化 ring/SDK 基准数字，并用
 > `TestEmitHotPathAllocSamplingDeterministic` 固定 0-alloc 采样的确定性。
+>
+> §13 是 P42 的 Python SDK 轻量基准（本机 Python 3.8.10）：一个脚本覆盖
+> emit/query/stats 三条关键路径，并与 §1/§2/§12 的 Go 记录做数量级对照。
 
 ## 环境
 
@@ -719,3 +722,100 @@ go test . -run 'TestEmitHotPath(AllocSamplingDeterministic|Budget)' -count=5 -v
 go test ./... -count=1
 go test -race -count=1 ./...
 ```
+
+## 13. P42 Python SDK 轻量基准：emit / query / stats
+
+> 测量：2026-12-13（P42 轮次），分支 `p42-sdk-bench`，基线
+> `main@141fd3e`。本机 i7-12700（20 线程）、32 GB、Linux 5.15、NVMe；
+> Python 3.8.10。目的：用一个轻量脚本同时覆盖 Python SDK 的写入、读取和
+> 运行状态三条关键路径，给出可复现基线，并与 §1/§2/§12 的 Go 记录做数量级
+> 对照。绝对耗时是趋势数据，不是 CI 门槛；脚本自带计数不变量断言，可作基准
+> 冒烟。
+
+```bash
+for i in 1 2 3 4; do
+  PYTHONPATH=sdk/python python3 sdk/python/bench/bench_smoke.py --json
+done
+# CI/快速冒烟：小负载 + 1 次测量，仍然校验计数不变量
+PYTHONPATH=sdk/python python3 sdk/python/bench/bench_smoke.py --quick
+```
+
+### 13.1 口径
+
+- **emit**：每次测量新建 `Tracer`（内存模式容量 65536；落盘模式 64 MiB
+  段），先预热 1 次，再取 5 次批处理墙钟的中位数除以事件数。内存场景
+  100k 次 emit 会触发 ring 环绕；落盘场景 50k 次，`close()` 后统计
+  `written`。`Tracer.emit` 的成本包含 `json.dumps`、字段校验、锁和 ring
+  入队；`Stats.emitted` 另有 `trace.start`/`span.start` 与关闭时 1 条内部
+  事件，表中吞吐按调用方 emit 次数计算（落盘 `written=50,003` 即含 3 条
+  内部事件）。
+- **query**：`bench_smoke.py` 复用 `bench_read.py` 的确定性语料生成器，
+  20,000 条、4,208,116 字节、SHA-256
+  `d31c771a04fabf5fbc1bfcf5a4d9ff87cf1fe7a1310c6cb0a29ff0649a9d0ca3`，
+  与 §3.2/§9 完全同形。每个场景 1 次预热 + 5 次测量取中位；吞吐按**输入
+  事件**计算（过滤场景仍顺序解码全部 20k 条），与 §2/§9 一致。`scan` 流式
+  计数，`query` 保留切片，`limit=100` 提前停止，`agg p95` 只保留 `http.*`
+  的 `dur` 样本。
+- **stats**：内存模式、容量 4096；分别在 ring 为空和写满 4096 条后连续调用
+  `Tracer.stats()` 2000 次，取 5 轮中位。Python 的 `stats()` 在锁内复制
+  ring（`O(ring_len)`），因此空 ring 与满 ring 的成本差异本身就是结论的一
+  部分。Go 侧目前没有已记录的 `Stats()` 微基准，只有“计数器快照”的实现
+  事实，故本节只做定性说明，不做数字比值。
+
+### 13.2 emit
+
+| 模式 | 吞吐 | 单事件 | 计数 |
+| --- | --- | --- | --- |
+| 仅内存（100k 次，ring 65536） | **122k–126k events/s** | **7.97–8.19 µs** | dropped=34,467 |
+| NDJSON 落盘（50k 次，64 MiB 段） | **121k–124k events/s** | **8.08–8.24 µs** | written=50,003，write_errors=0 |
+
+四次独立运行的范围。与 §3.1 的 119k–121k events/s / 8.25–8.40 µs 相比，
+本轮处在同一档且略快，差异在共享机器噪声范围内；落盘不阻塞 emit（后台
+writer），所以两种模式吞吐接近。
+
+### 13.3 query
+
+| 场景 | 命中 | 中位耗时 | 输入吞吐 |
+| --- | ---: | ---: | ---: |
+| `scan-all` | 20,000 | **104.9–106.4 ms** | **188k–191k events/s** |
+| `query-filtered`（`level>=warn` + `http.*`） | 2,000 | **108.9–110.0 ms** | **182k–184k events/s** |
+| `query-limit100` | 100 | **0.57–0.61 ms** | **1,635–1,745 queries/s** |
+| `agg-p95-dur`（`http.*` 的 `dur`） | 12,000 samples | **131.5–134.7 ms** | **148k–152k events/s** |
+
+换算成单事件：`scan-all` 约 **5.24–5.32 µs**，`query-filtered` 约
+**5.44–5.50 µs**，`agg p95` 约 **6.58–6.73 µs**。与 §3.2 的 5.3–5.6 /
+6.1–6.4 / 6.7–6.9 µs 同档；`limit=100` 与旧基线 0.58–0.61 ms 一致。
+
+### 13.4 stats
+
+| 场景 | 单次 `stats()` | 调用吞吐 |
+| --- | ---: | ---: |
+| 空 ring（`ring_len=0`） | **0.86–0.87 µs** | **1.15M–1.16M calls/s** |
+| 满 ring（`ring_len=4096`） | **20.2–21.5 µs** | **46.5k–49.6k calls/s** |
+
+满 ring 比空 ring 慢约 **24 倍**，成本随 ring 驻留事件数线性增长（锁内
+`list(items)` 复制）。因此 `stats()` 适合低频状态页/健康检查，不应在每次
+emit 后调用；若调用方关心的是计数而不是快照内容，轮询间隔应远大于写入
+速率，或使用较小的 `capacity`。
+
+### 13.5 与 Go 侧已记录基准的数量级对照
+
+| 路径 | Python（本节） | Go（已记录） | 比值/结论 |
+| --- | --- | --- | --- |
+| emit | 7.97–8.19 µs/event，122k–126k events/s | `BenchmarkEmit` **113.6–116.2 ns**，0 alloc（§12） | Python 约慢 **70×**；Python 每次 `json.dumps`，Go 直接写预分配缓冲 |
+| 全量读取 | `scan` 5.24–5.32 µs/event，`query` 5.44–5.50 µs/event | `BenchmarkScan` 168k–236k events/s、`BenchmarkQuery` 4.1–4.9 µs/event（§2） | Python 只慢 **1.1–1.3×**；两端都受 JSON 解码主导 |
+| `limit=100` | 0.57–0.61 ms | `BenchmarkQueryLimit100` **0.46–0.81 ms**（§2） | 同量级（Python 在 Go 区间内） |
+| stats | 0.86–0.87 µs（空）/ 20.2–21.5 µs（满 4096） | 无已记录微基准；Go `Stats()` 只读计数器 | 不做数字比值；Python 为 `O(ring_len)` 快照，Go 为常数时间 |
+
+结论：
+
+- Python 写侧与 §3.1 基线一致，读侧与 §3.2 一致，没有数量级回归；脚本的
+  计数断言（emitted/written/dropped、ring_len、命中数）在四次运行中
+  全部通过。
+- 与 Go 的差距集中在写路径（约 70×），根因是纯 Python 序列化；读路径差距
+  只有 1.1–1.3×，因为解码成本在两端都占主导。热数据面仍应使用 Go SDK，
+  Python 适合控制面、批处理与脚本。
+- `stats()` 的 `O(ring_len)` 特性是 Python SDK 特有的使用约束：状态页按秒
+  级轮询没有压力，但不要在热循环里调用。
+- 复现时先预热页缓存；共享机器的 CPU 频率和后台负载会让毫秒级场景抖动，
+  表中给四次运行范围，`--quick` 用于 CI 冒烟而不是取数。

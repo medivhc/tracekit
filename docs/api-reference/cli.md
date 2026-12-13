@@ -1,6 +1,6 @@
 # tracekit CLI API 参考
 
-> 命令：`tracekit` · 适用：v0.3.x（`tracekit version` 输出 `tracekit 0.3.0`）
+> 命令：`tracekit` · 适用：v0.3.x（`tracekit version` 输出 `tracekit 0.3.1`）
 > 关联：[API 参考总览](../api-reference.md)、
 > [query CLI 实战指南](../query-cli-guide.md)、
 > [查询示例索引](../query-examples.md)、[SQLite 桥](../p5-bridge.md)

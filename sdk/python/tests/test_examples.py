@@ -229,6 +229,14 @@ class ExamplesRunnableTest(unittest.TestCase):
         self.assertIn("query-limit100", proc.stdout)
         self.assertIn("sha256=", proc.stdout)
 
+    def test_benchmark_smoke_key_paths(self) -> None:
+        proc = _run("sdk/python/bench/bench_smoke.py", "--quick")
+        self.assertIn("memory", proc.stdout)
+        self.assertIn("persist", proc.stdout)
+        self.assertIn("scan-all", proc.stdout)
+        self.assertIn("stats()", proc.stdout)
+        self.assertIn("bench_smoke: ok", proc.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

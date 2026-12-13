@@ -1,6 +1,6 @@
 # Go embed SDK `tracekitx` API 参考
 
-> 包：`medivhc/tracekit/sdk/go/tracekitx` · 适用：v0.3.x（`Version = "0.3.0"`）
+> 包：`medivhc/tracekit/sdk/go/tracekitx` · 适用：v0.3.x（`Version = "0.3.1"`）
 > 关联：[API 参考总览](../api-reference.md)、
 > [Go SDK 契约](../sdk-api-v0.3.md)、[接入示例](../sdk-integration.md)、
 > [SDK 快速开始](../sdk-quickstart.md)

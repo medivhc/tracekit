@@ -9,6 +9,25 @@ version and remains `1`.
 
 ## [Unreleased]
 
+### Added
+
+- Python SDK 轻量基准（p42-sdk-bench）：新增
+  [`sdk/python/bench/bench_smoke.py`](sdk/python/bench/bench_smoke.py)，用一份
+  轻量脚本覆盖 `emit`（内存 ring + NDJSON 落盘）、`query`
+  （scan/filter/limit/aggregate）和 `stats`（空/满 ring）三条关键路径，并校验
+  emitted/written/dropped、ring 占用与查询命中等计数不变量；`--quick` 供 CI
+  冒烟。数字与口径写入 [`docs/benchmarks.md`](docs/benchmarks.md) §13，并与
+  Go 侧已记录的 `BenchmarkEmit`、`Scan`/`Query`、`QueryLimit100` 做数量级
+  对照。Python 写路径约 122k–126k events/s（内存）/ 121k–124k（落盘），单事件
+  8.0–8.2 µs，比 Go 0-alloc `Emit` 慢约 70×；读路径 182k–191k events/s
+  （仅比 Go 慢 1.1–1.3×），`stats()` 满 ring 约 20–22 µs/次（`O(ring_len)`）。
+
+### Fixed
+
+- 文档版本同步：`docs/api-reference.md` 与 `docs/api-reference/*.md` 里的模块
+  版本从 `0.3.0` 更新为 `sdk/VERSION` 的 `0.3.1`，修复 `TestReleaseMetadata`
+  在 `main` 上已有的 api-reference 版本漂移失败（P42 轮次顺带修正）。
+
 ## [0.3.1] - 2026-12-13
 
 v0.3.0 之后的补丁发布：新增热路径基准与分配采样防回归、查询输出稳定性示例、
