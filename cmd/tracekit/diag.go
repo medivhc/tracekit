@@ -1,34 +1,19 @@
 package main
 
-import "strconv"
+import "medivhc/tracekit/internal/tktext"
 
-// maxDiagValueBytes matches the core and tracekitx error-value budget. CLI
-// flags that echo a caller-supplied value (event globs, levels, kv filters,
-// relative durations) are clipped so a shell typo cannot turn one diagnostic
-// into kilobytes of output. Paths are deliberately left whole: an error that
-// cannot name the file is harder to act on.
-const maxDiagValueBytes = 120
+// maxDiagValueBytes is the CLI diagnostic clipping budget. It aliases
+// tktext.MaxValueBytes so the CLI, the core library and tracekitx cannot drift
+// apart.
+const maxDiagValueBytes = tktext.MaxValueBytes
 
-// clipDiag shortens s to at most n bytes without splitting a UTF-8 rune.
-func clipDiag(s string, n int) string {
-	if n <= 0 {
-		return ""
-	}
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && n < len(s) && s[n]&0xC0 == 0x80 {
-		n--
-	}
-	return s[:n]
-}
+// clipDiag shortens s to at most n bytes without splitting a UTF-8 rune. The
+// rule is shared with the core library and tracekitx through internal/tktext.
+func clipDiag(s string, n int) string { return tktext.Clip(s, n) }
 
-// quoteDiag renders s as a quoted string of at most maxDiagValueBytes bytes,
-// marking a cut with "...". Short values match %q exactly.
-func quoteDiag(s string) string {
-	if len(s) <= maxDiagValueBytes {
-		return strconv.Quote(s)
-	}
-	const marker = "..."
-	return strconv.Quote(clipDiag(s, maxDiagValueBytes-len(marker)) + marker)
-}
+// quoteDiag renders s as a quoted string of at most tktext.MaxValueBytes bytes,
+// marking a cut with "...". Short values match %q exactly. CLI flags that echo
+// a caller-supplied value (event globs, levels, kv filters, relative durations)
+// use it so a shell typo cannot turn one diagnostic into kilobytes of output;
+// paths are deliberately left whole.
+func quoteDiag(s string) string { return tktext.Quote(s) }

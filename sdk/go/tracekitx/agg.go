@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"medivhc/tracekit"
+	"medivhc/tracekit/internal/tktext"
 	"medivhc/tracekit/internal/tkwire"
 )
 
@@ -42,6 +43,61 @@ type AggResult struct {
 	Value   float64 `json:"value"`
 }
 
+// aggBucket accumulates one Aggregate/AggregateGroups row: the row counters
+// plus the numeric state behind sum/avg/p95. Both entry points fold events in
+// through add and render the value through finish, so a scalar run and a
+// grouped run can never disagree about which events count as samples or how
+// the reduced value is computed.
+type aggBucket struct {
+	row    AggResult
+	sum    float64
+	values []float64
+}
+
+// add folds one event into the bucket. Events counts every selected event;
+// count mode treats each one as a sample, while the numeric modes count a
+// sample only when field is present and numeric and count the rest as skipped.
+func (b *aggBucket) add(mode, field string, ev tracekit.Event) {
+	b.row.Events++
+	if mode == AggCount {
+		b.row.Samples++
+		return
+	}
+	raw, ok := ev.KV[field]
+	if !ok {
+		b.row.Skipped++
+		return
+	}
+	value, ok := aggregateNumber(raw)
+	if !ok {
+		b.row.Skipped++
+		return
+	}
+	b.row.Samples++
+	b.sum += value
+	if mode == AggP95 {
+		b.values = append(b.values, value)
+	}
+}
+
+// finish stores the reduced value for mode. It must be called once after the
+// final add; an empty bucket keeps Value at zero like the original scalar and
+// grouped code paths did.
+func (b *aggBucket) finish(mode string) {
+	switch mode {
+	case AggCount:
+		b.row.Value = float64(b.row.Events)
+	case AggSum:
+		b.row.Value = b.sum
+	case AggAvg:
+		if b.row.Samples > 0 {
+			b.row.Value = b.sum / float64(b.row.Samples)
+		}
+	case AggP95:
+		b.row.Value = nearestRank(b.values, 0.95)
+	}
+}
+
 // Aggregate reduces one numeric kv field with sum, avg or p95, or counts
 // matching events with count. An empty Dir/Files filter uses the runtime's
 // segment directory, matching Query. It remains available after Close.
@@ -50,63 +106,30 @@ type AggResult struct {
 // segments do not need a full []Event. QueryFilter.Limit and SkipBad are
 // honored.
 func (r *Runtime) Aggregate(f tracekit.QueryFilter, mode, field string) (AggResult, error) {
-	result := AggResult{Agg: mode, Field: field}
+	bucket := aggBucket{row: AggResult{Agg: mode, Field: field}}
 	if err := validateAggMode(mode); err != nil {
 		return AggResult{}, err
 	}
 	if mode == AggCount {
 		// Count is field-independent; keep the output shape stable.
-		result.Field = ""
+		bucket.row.Field = ""
 	} else if field == "" {
 		return AggResult{}, aggFieldError()
 	}
 	if !r.ready() {
-		return result, nil
+		return bucket.row, nil
 	}
-	f = r.aggregateFilter(f)
+	f = r.defaultFilter(f)
 
-	var sum float64
-	var values []float64
 	err := tracekit.Scan(f, func(ev tracekit.Event) error {
-		result.Events++
-		if mode == AggCount {
-			result.Samples++
-			return nil
-		}
-		raw, ok := ev.KV[field]
-		if !ok {
-			result.Skipped++
-			return nil
-		}
-		value, ok := aggregateNumber(raw)
-		if !ok {
-			result.Skipped++
-			return nil
-		}
-		result.Samples++
-		sum += value
-		if mode == AggP95 {
-			values = append(values, value)
-		}
+		bucket.add(mode, field, ev)
 		return nil
 	})
 	if err != nil {
 		return AggResult{}, fmt.Errorf("tracekitx: aggregate: %w", err)
 	}
-
-	switch mode {
-	case AggCount:
-		result.Value = float64(result.Events)
-	case AggSum:
-		result.Value = sum
-	case AggAvg:
-		if result.Samples > 0 {
-			result.Value = sum / float64(result.Samples)
-		}
-	case AggP95:
-		result.Value = nearestRank(values, 0.95)
-	}
-	return result, nil
+	bucket.finish(mode)
+	return bucket.row, nil
 }
 
 // AggregateGroups aggregates per group and returns rows sorted by value
@@ -136,86 +159,47 @@ func (r *Runtime) AggregateGroups(
 	if !r.ready() {
 		return []AggResult{}, nil
 	}
-	f = r.aggregateFilter(f)
+	f = r.defaultFilter(f)
 
-	type accumulator struct {
-		result AggResult
-		sum    float64
-		values []float64
-	}
-	groups := make(map[string]*accumulator)
+	groups := make(map[string]*aggBucket)
 	err = tracekit.Scan(f, func(ev tracekit.Event) error {
 		key := aggregateGroupKey(ev, groupBy)
-		acc := groups[key]
-		if acc == nil {
-			acc = &accumulator{result: AggResult{
+		bucket := groups[key]
+		if bucket == nil {
+			bucket = &aggBucket{row: AggResult{
 				Agg:     mode,
 				Field:   field,
 				GroupBy: groupBy,
 				Group:   key,
 			}}
-			groups[key] = acc
+			groups[key] = bucket
 		}
-		acc.result.Events++
-		if mode == AggCount {
-			acc.result.Samples++
-			return nil
-		}
-		raw, ok := ev.KV[field]
-		if !ok {
-			acc.result.Skipped++
-			return nil
-		}
-		value, ok := aggregateNumber(raw)
-		if !ok {
-			acc.result.Skipped++
-			return nil
-		}
-		acc.result.Samples++
-		acc.sum += value
-		if mode == AggP95 {
-			acc.values = append(acc.values, value)
-		}
+		bucket.add(mode, field, ev)
 		return nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("tracekitx: aggregate groups: %w", err)
 	}
 
-	results := make([]AggResult, 0, len(groups))
-	for _, acc := range groups {
-		switch mode {
-		case AggCount:
-			acc.result.Value = float64(acc.result.Events)
-		case AggSum:
-			acc.result.Value = acc.sum
-		case AggAvg:
-			if acc.result.Samples > 0 {
-				acc.result.Value = acc.sum / float64(acc.result.Samples)
-			}
-		case AggP95:
-			acc.result.Value = nearestRank(acc.values, 0.95)
-		}
-		results = append(results, acc.result)
+	buckets := make([]*aggBucket, 0, len(groups))
+	for _, bucket := range groups {
+		bucket.finish(mode)
+		buckets = append(buckets, bucket)
 	}
-	sort.Slice(results, func(i, j int) bool {
-		if results[i].Value != results[j].Value {
-			return results[i].Value > results[j].Value
+	sort.Slice(buckets, func(i, j int) bool {
+		if buckets[i].row.Value != buckets[j].row.Value {
+			return buckets[i].row.Value > buckets[j].row.Value
 		}
-		return results[i].Group < results[j].Group
+		return buckets[i].row.Group < buckets[j].row.Group
 	})
-	if top > 0 && len(results) > top {
-		results = results[:top]
+	if top > 0 && len(buckets) > top {
+		buckets = buckets[:top]
+	}
+	results := make([]AggResult, len(buckets))
+	for i, bucket := range buckets {
+		results[i] = bucket.row
 	}
 	return results, nil
-}
-
-// aggregateFilter mirrors Runtime.Query's default-directory behavior.
-func (r *Runtime) aggregateFilter(f tracekit.QueryFilter) tracekit.QueryFilter {
-	if f.Dir == "" && len(f.Files) == 0 {
-		f.Dir = r.Dir()
-	}
-	return f
 }
 
 func validateAggMode(mode string) error {
@@ -376,9 +360,7 @@ func formatAggValue(v any) string {
 	}
 }
 
-func quoteAggValue(s string) string {
-	if s == "" || strings.ContainsAny(s, " \t\r\n\"'=\\") {
-		return strconv.Quote(s)
-	}
-	return s
-}
+// quoteAggValue renders a string group key, keeping simple values bare and
+// quoting anything that would need escaping in a key=value token. The rule is
+// shared with the CLI's text/logfmt formatter through internal/tktext.
+func quoteAggValue(s string) string { return tktext.QuoteIfAmbiguous(s) }

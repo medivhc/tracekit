@@ -1,19 +1,15 @@
 package tracekitx
 
-import "strconv"
+import "medivhc/tracekit/internal/tktext"
 
-// maxErrorValueBytes matches the core package's error-value budget. Paths and
-// other operands stay whole; only string inputs that are echoed because they
-// were invalid are clipped.
-const maxErrorValueBytes = 120
+// maxErrorValueBytes is the diagnostics budget for values echoed back to the
+// caller. It aliases tktext.MaxValueBytes so this package, the core library and
+// the CLI share one clipping rule.
+const maxErrorValueBytes = tktext.MaxValueBytes
 
 // errValue quotes a user-supplied value for an error message, clipping it to
-// maxErrorValueBytes and marking the cut with "...". It keeps a malformed
-// multi-megabyte environment variable from flooding logs.
-func errValue(s string) string {
-	if len(s) <= maxErrorValueBytes {
-		return strconv.Quote(s)
-	}
-	const marker = "..."
-	return strconv.Quote(Clip(s, maxErrorValueBytes-len(marker)) + marker)
-}
+// tktext.MaxValueBytes and marking the cut with "...". It keeps a malformed
+// multi-megabyte environment variable from flooding logs. The clipping and
+// quoting rules are shared with the core library and the CLI through
+// internal/tktext so all three render the same operand the same way.
+func errValue(s string) string { return tktext.Quote(s) }

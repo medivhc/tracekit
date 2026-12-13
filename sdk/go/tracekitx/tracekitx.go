@@ -72,6 +72,7 @@ import (
 	"time"
 
 	"medivhc/tracekit"
+	"medivhc/tracekit/internal/tktext"
 )
 
 // Span, Level, Field, Stats and Event alias tracekit's value types so callers
@@ -633,13 +634,9 @@ func (r *Runtime) Query(f tracekit.QueryFilter) ([]Event, error) {
 	if !r.ready() {
 		return nil, nil
 	}
-	// QueryFilter.Dir means a segment directory. Passing a single *.ndjson
-	// file used to glob "<file>/*.ndjson" and return zero events with no
-	// explanation; point the caller at Files instead.
-	if f.Dir != "" {
-		if info, err := os.Stat(f.Dir); err == nil && !info.IsDir() {
-			return nil, fmt.Errorf("tracekitx: query: dir %q is a file; use Files for a single segment", f.Dir)
-		}
+	var err error
+	if f, err = r.resolveFilter(f, "query"); err != nil {
+		return nil, err
 	}
 	events, err := r.tracer.Query(f)
 	if err != nil {
@@ -704,16 +701,7 @@ func (r *Runtime) Close() error {
 
 // Clip shortens s to at most n bytes without splitting a UTF-8 rune when the
 // cut lands inside one. The result is not marked; callers use it for
-// diagnostic fields such as paths and error text.
-func Clip(s string, n int) string {
-	if n <= 0 {
-		return ""
-	}
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && n < len(s) && s[n]&0xC0 == 0x80 {
-		n--
-	}
-	return s[:n]
-}
+// diagnostic fields such as paths and error text. It delegates to
+// internal/tktext, which holds the single clipping rule shared with the core
+// library and the CLI.
+func Clip(s string, n int) string { return tktext.Clip(s, n) }
