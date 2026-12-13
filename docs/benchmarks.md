@@ -1,6 +1,6 @@
 # tracekit 性能基准
 
-> 测量日期：2026-12-12（历史基线）/ 2026-12-13（P24、P44、P44-B）　代码：`main`
+> 测量日期：2026-12-12（历史基线）/ 2026-12-13（P24、P44、P44-B、P44-C）　代码：`main`
 > （含 T-08/T-09）+ T-14
 > 版本：v0.4.0（数值基线见各节日期）　目的：给出可复现的 ring 写入、并发、查询 QPS、SDK 与
 > CLI 端到端基线；绝对耗时是趋势数据，不是 CI 门槛。
@@ -35,6 +35,10 @@
 > `p44-bench-iter` rebase 到 `main@3d31110` 后按新门禁（3 次尝试 × 3 轮、
 > `TestBenchBaselineContract`）重跑；热路径、查询、固定负载、CLI 与 Python
 > SDK 均与 §15 同档，基线未刷新。
+>
+> §18 是 P44-C 在 t20/t21 合入后的复测（本机 Go 1.23.1 / Python 3.8.10）：
+> `p44-bench-iter` rebase 到 `main@d1b8f77`，确认 t20 的聚合加固测试、t21
+> 文档站页与 v0.4 发布测试没有改变基准路径；门禁仍全绿，基线不变。
 
 ## 环境
 
@@ -1340,3 +1344,187 @@ done
 - 本轮**不修改运行时实现，也不刷新 `bench/baseline.json`**；§14 的 10% 门禁
   与 §12/§13 基线继续有效。复测同时补回了 §15（t18 合并时被整段覆盖，但开头
   的导语仍引用它），使 §15→§16→§17 的历史连续可查。
+
+## 18. P44-C 复测：t20/t21 合入后
+
+> 测量：2026-12-13（P44-C 轮次），分支 `p44-bench-iter`，rebase 到
+> `main@d1b8f77`（含 t20 聚合加固、t21 文档站页、v0.4 发布测试与 §17）。本机
+> Go 1.23.1、Python 3.8.10、i7-12700（20 线程）、32 GB、Linux 5.15、NVMe。
+>
+> **代码范围**：`3d31110..d1b8f77` 只改文档、测试与 v0.4 发布检查，没有改
+> `Emit`/`Query`/`SDK`/CLI 运行时；t20 新增的
+> `sdk/python/tests/test_bench_json_contract.py` 固定了 `bench_smoke.py
+> --quick --json` 的单文档输出与键结构，本轮一并执行（5 项通过）。
+>
+> **环境提示**：根分区 98% 占用（5.0 GB 空闲），load average 2.5–3.3；同一
+> 参数连续两次 `count=5` 落到了两个频率档（`Emit` 中位 122.7 / 115.8 ns），
+> 因此热路径给“两轮中位 + 总范围”，并附门禁的最优值。磁盘类场景继续受
+> SQLite WAL checkpoint 影响。
+
+### 18.1 复现命令
+
+```bash
+# Go 热路径 + SDK（跑两轮，观察频率档）
+go test -run '^$' -bench 'Benchmark(Emit|EmitSpan|EmitParallel|EmitAfterClose)$' \
+  -benchmem -benchtime=1s -count=5 .
+go test -run '^$' -bench 'BenchmarkSDK' -benchmem -benchtime=1s -count=5 ./sdk/go/tracekitx
+# Go 查询
+go test -run '^$' -bench 'Benchmark(Scan|ScanFiltered|Query|QueryLimit100)$' \
+  -benchmem -benchtime=1s -count=10 .
+# 固定负载集 + bridge
+go run ./bench/iter -count 5
+go test -run '^$' -bench 'Benchmark(IngestFixedWorkloadFlush|ScanFixedWorkload|QueryFixedWorkload|QueryFilteredFixedWorkload|QueryLimit100FixedWorkload)$' \
+  -benchmem -benchtime=3x -count=5 ./bench/workload
+go test -run '^$' -bench 'Benchmark(IngestFixedWorkload|BridgeQueryFixedWorkload|BridgeQueryFilteredFixedWorkload|BridgeQueryLimit100FixedWorkload)$' \
+  -benchmem -benchtime=3x -count=5 ./bridge
+# CLI（2 轮）
+go run ./bench/cli -dir /tmp/tracekit-bench-p44c-N -count 5 -keep
+# Python SDK（3 轮 × 5 次）
+for i in 1 2 3; do
+  PYTHONPATH=sdk/python python3 sdk/python/bench/bench_smoke.py --json --runs 5
+done
+# 新 bench JSON 契约 + 门禁
+cd sdk/python && PYTHONPATH=. python3 -m unittest tests.test_bench_json_contract -v
+cd ../.. && ./scripts/bench-gate.sh
+```
+
+### 18.2 Go 热路径（两轮 `count=5`）
+
+| 基准 | 两轮中位 | 总范围 | §17 | 门禁最优 |
+| --- | ---: | ---: | ---: | ---: |
+| `BenchmarkEmit` | 122.7 / **115.8** ns | 115.6–124.0 | 112.0 | **114.0** |
+| `BenchmarkEmitSpan` | 124.9 / **119.5** ns | 118.1–125.5 | 111.0 | **117.0** |
+| `BenchmarkEmitParallel` | 88.3 / **84.2** ns | 72.9–91.9 | 80.6 | — |
+| `BenchmarkEmitAfterClose` | 12.90 / **12.51** ns | 12.40–14.89 | 12.66 | — |
+| `BenchmarkSDKEmit` | 124.9 / **111.7** ns | 111.0–125.1\* | 111.0 | **116.0** |
+| `BenchmarkSDKEmitError` | 149.8 / **160.4** ns | 148.9–200.2 | 149.2 | — |
+
+\* 两轮各出现一次 237.4 / 206.2 ns 的单采样离群值，表内范围排除离群值；
+所有基准 `B/op` 与 `allocs/op` 仍为 0。
+
+- 第二轮复现了 §17 的数值（Emit 115.8、EmitSpan 119.5、SDKEmit 111.7），
+  第一轮的 +6–12% 来自 CPU 频率档，不是代码变化（`3d31110..d1b8f77` 没有
+  热路径 diff）。
+- 门禁取“最多 3 次尝试 × 3 轮”的最优值，分别得到 114.0 / 117.0 / 116.0 ns，
+  第一轮尝试即通过。
+
+### 18.3 Go 查询（§2 旧语料，`count=10`）
+
+| 基准 | P44-C 中位（范围） | 吞吐 / QPS | §17 | §15 |
+| --- | ---: | ---: | ---: | ---: |
+| `BenchmarkScan` | 81.8 ms（64.3–130.9） | 153k–311k events/s | 65.6 ms | 94.3 ms |
+| `BenchmarkScanFiltered` | 86.4 ms（79.4–98.8） | 202k–252k events/s | 65.5 ms | 61.7–100.5 ms |
+| `BenchmarkQuery` | 85.8 ms（78.3–95.5） | **11.7 QPS**（210k–256k events/s） | 78.1 ms | 90.2 ms |
+| `BenchmarkQueryLimit100` | 0.525 ms（0.394–0.698） | **1.9k QPS** | 0.411 ms | 0.686 ms |
+
+- 本轮落在 §15 与 §17 之间：`Query` 比 §15 快 5%，`Scan` 比 §15 快 13%，
+  `Limit100` 比 §15 低 23%；与 §17 的差异是共享机器的页缓存/频率抖动
+  （`Scan` 单次从 64 ms 到 131 ms）。
+- `B/op`、`allocs/op` 与 §15/§17 逐项一致（`Query` 640,032–034），没有新增
+  分配。
+
+### 18.4 固定负载集与 bridge
+
+`go run ./bench/iter -count 5` 两次：
+
+| 路径 | 场景 | P44-C 两次 | §17 | §9 |
+| --- | --- | ---: | ---: | ---: |
+| tracer | emit+flush | 12.9 / 17.1 ms（644 / 856 ns/event） | 10.9–12.0 ms | 11.2 ms |
+| bridge | sqlite-sync | 1,366 / 1,250 ms | 762–764 ms | 768 ms |
+| ndjson | scan-all | 82.7 / 78.7 ms | 81.3–81.6 ms | 78.9 ms |
+| ndjson | query-all | 95.4 / 82.6 ms | 84.1–84.6 ms | 85.0 ms |
+| ndjson | query-filtered | 94.6 / 81.1 ms | 79.5–82.2 ms | 78.4 ms |
+| ndjson | query-limit100 | 0.41 / 0.39 ms | 0.41–0.42 ms | 0.40 ms |
+| sqlite | query-all | 118.6 / 106.8 ms | 104.3–107.5 ms | 106.0 ms |
+| sqlite | query-filtered | 17.9 / 15.6 ms | 14.9–15.5 ms | 15.5 ms |
+| sqlite | query-limit100 | 0.53 / 0.51 ms | 0.49–0.51 ms | 0.54 ms |
+
+- 进程内 `BenchmarkIngestFixedWorkloadFlush` 中位 **11.19 ms / 603 ns/event**
+  （11.10–34.62 ms，1.20 MB/op，52,924 allocs），与 §17 的 11.37 ms 持平；
+  `ScanFixedWorkload` 84.1 ms、`QueryFixedWorkload` 90.1 ms、
+  `QueryFilteredFixedWorkload` 81.9 ms、`QueryLimit100FixedWorkload` 0.404 ms。
+- `bridge`：ingest 中位 963 ms（861–1,527 ms），query-all 中位 124.6 ms
+  （111.5–182.8），filtered 中位 16.5 ms（16.3–28.8），limit100 中位
+  0.538 ms（0.528–3.327）；分配数与 §17 完全一致。98% 磁盘占用下 WAL
+  checkpoint 仍会造成 1.2–1.5 s 的 ingest 离群，而 NDJSON 查询与
+  `bench/workload` ingest 均正常，`bridge internal` 也没有代码差异。
+- `iter` 的 tracer 12.9–17.1 ms 是进程首场景 + 近满磁盘的落盘抖动；同语料
+  进程内 ingest 仅 11.19 ms，说明写入热路径没有退化。
+
+### 18.5 CLI 端到端（§5 数据集，2 轮 × 5 次）
+
+| 数据集 | 场景 | 事件数 | P44-C 中位（2 轮） | 峰值 RSS | §17 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 10 MB | `all` | 38,778 | 274 / 329 ms | 12 MB | 286–306 ms |
+| 10 MB | `--agg p95` | 38,778 | 171 / 180 ms | 12 MB | 171–237 ms |
+| 100 MB | `all` | 387,552 | 2,866 / 3,106 ms | 12 MB | 2,774–3,560 ms |
+| 100 MB | `--event 'http.*'` | 387,552 | 2,807 / 2,884 ms | 12–13 MB | 2,389–3,160 ms |
+| 100 MB | `--level warn` | 387,552 | 2,394 / 2,283 ms | 12–18 MB | 1,768–2,325 ms |
+| 100 MB | `--kv 'status>=500'` | 387,552 | 1,797 / 2,228 ms | 12 MB | 1,695–2,292 ms |
+| 100 MB | `--since`（约 95% 命中） | 387,552 | 3,108 / 3,379 ms | 12 MB | 2,763–3,460 ms |
+| 100 MB | `--limit 100` | 387,552 | 4 / 7 ms | 8 MB | 5–9 ms |
+| 100 MB | `--format text --limit 1000` | 387,552 | 11 / 16 ms | 11–12 MB | 12–27 ms |
+| 100 MB | `--agg p95 --agg-field dur` | 387,552 | 2,457 / 2,335 ms | 16 MB | 1,739–2,767 ms |
+| 100 MB | `--agg count` | 387,552 | 2,201 / 2,179 ms | 12 MB | 1,596–2,316 ms |
+| 100 MB | `--agg count --group-by`（top10） | 387,552 | 2,241 / 2,196 ms | 12–14 MB | 1,608–2,142 ms |
+| 100 MB | `--agg sum`（by event） | 387,552 | 2,315 / 2,171 ms | 12 MB | 1,691–2,037 ms |
+| 100 MB | `--agg p95`（by status） | 387,552 | 1,762 / 2,649 ms | 17 MB | 1,761–2,070 ms |
+| 100 MB | `--format csv` | 387,552 | 2,494 / 3,157 ms | 12 MB | 2,569–2,948 ms |
+| 100 MB | `--format json-array` | 387,552 | 3,154 / 3,155 ms | 12 MB | 2,790–3,086 ms |
+| 100 MB | stdin `-` + `http.*` | 387,552 | 2,386 / 2,317 ms | 12 MB | 2,410–2,611 ms |
+
+- 100 MB 全量、聚合、导出与 stdin 都在 §17 的范围内；RSS 仍以 12 MB 为常态，
+  `--agg p95`/`p95-by-status` 16–17 MB。`--level warn` 出现一次 18 MB 峰值，
+  是 Go GC 的瞬时值，不改变常驻内存结论。
+- `limit 100` 的 4–7 ms 与 `text --limit 1000` 的 11–16 ms 仍是进程启动主导，
+  与 §5/§17 重叠。
+
+### 18.6 Python SDK（`bench_smoke.py --json --runs 5` × 3 轮）
+
+| 路径 | P44-C 范围（中位） | §17 | 变化 |
+| --- | ---: | ---: | ---: |
+| emit 内存 | **108.9k–121.3k events/s**（8.24–9.18 µs） | 119.3k–122.0k | 单轮最低 -10.4%\* |
+| emit 落盘 | **112.5k–119.6k events/s**（8.36–8.89 µs） | 117.8k–120.2k | -0–5% |
+| `scan-all` | **175.5k–182.4k events/s**（109.7–114.0 ms） | 184.9k–188.7k | -3–5% |
+| `query-filtered` | **169.0k–178.5k events/s**（112.1–118.3 ms） | 177.5k–180.9k | -1–5% |
+| `query-limit100` | **0.586–0.605 ms**（1,655–1,706 QPS） | 0.586–0.595 ms | 持平 |
+| `agg-p95-dur` | **146.3k–149.2k events/s**（134.1–136.7 ms） | 143.0k–148.9k | +0–2% |
+| `stats()` 空（`ring_len=2`） | **0.853–0.858 µs**（1.16M–1.17M calls/s） | 0.871–0.914 µs | -2–6% |
+| `stats()` 满（`ring_len=4096`） | **21.20–23.28 µs**（43.0k–47.2k calls/s） | 18.76–19.81 µs | +7–23% |
+
+\* 第二轮 emit 内存为 108,939 events/s，比门禁下限 109,350 低 0.4%；门禁自身的
+复跑为 122,414 events/s 并通过。单轮低于下限是共享机器抖动，`--runs 5` 的
+中位仍在 §13/§15 的历史区间内。满 ring 的 `stats()` 回到 §15 的 21–23 µs，
+`O(ring_len)` 结论不变。
+
+`test_bench_json_contract.py` 5 项全部通过：`bench_smoke.py --quick --json`
+的 stdout 是单一 JSON 文档，进度只走 stderr，summary/emit/query/stats 键齐全
+且数值可序列化。
+
+### 18.7 门禁与结论
+
+`./scripts/bench-gate.sh` 第一轮尝试全绿：
+
+| 指标 | 实测 | 基线 | 下限/上限 | 结果 |
+| --- | ---: | ---: | ---: | --- |
+| Go `BenchmarkEmit` | 114.0 ns | 116.2 ns | ≤ 127.82 ns | 通过 |
+| Go `BenchmarkEmitSpan` | 117.0 ns | 119.3 ns | ≤ 131.23 ns | 通过 |
+| Go `tracekitx.EmitRoot` | 116.0 ns | 111.1 ns | ≤ 122.21 ns | 通过 |
+| Python emit 内存 | 122,414 events/s | 121,500 | ≥ 109,350 | 通过 |
+| Python emit 落盘 | 119,099 events/s | 118,000 | ≥ 106,200 | 通过 |
+| Python `scan-all` | 187,496 events/s | 180,000 | ≥ 162,000 | 通过 |
+| Python `query-filtered` | 185,362 events/s | 175,000 | ≥ 157,500 | 通过 |
+| Python `limit=100` | 1,602 queries/s | 1,600 | ≥ 1,440 | 通过 |
+| Python `agg p95` | 148,287 events/s | 145,000 | ≥ 130,500 | 通过 |
+
+结论：
+
+- `3d31110..d1b8f77` 没有运行时改动，本轮数字与 §17/§15 的差异都能由 CPU
+  频率档、页缓存和 98% 磁盘占用解释；门禁第一轮通过，**没有稳定超过 10% 的
+  退化**。
+- Go 热路径两轮中位相差 6%，第二轮与 §17 重合；`bench-gate` 的最优值
+  114/117/116 ns 与 §16/§17 同档，全部 0 alloc。
+- Python 单轮 emit 内存短暂低于门禁下限 0.4%，门禁复跑通过；其余读路径与
+  `agg p95` 正常，满 ring `stats()` 回到 §15 区间。
+- 本轮**不改运行时，也不刷新 `bench/baseline.json`**；§14 的 10% 门禁与
+  §12/§13 基线继续有效。复测分支只新增本节，不改 §15–§17 的历史记录。
