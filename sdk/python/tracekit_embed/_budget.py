@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple, Union
 
+from ._errors import error_value
 from ._schema import Field, Level, _jsonable, try_parse_level
 
 _DEFAULT_LEVELS: Tuple[str, ...] = ("trace", "debug", "info", "warn", "error", "fatal")
@@ -70,7 +71,8 @@ class FieldBudget:
                 BudgetIssue(
                     "level",
                     wire,
-                    "level %r is not in %s" % (wire, "/".join(self.levels)),
+                    "level %s is not in %s"
+                    % (error_value(wire), "/".join(self.levels)),
                 )
             )
         if self.kv_bytes > 0:
@@ -94,8 +96,8 @@ class FieldBudget:
                     BudgetIssue(
                         "clip_bytes",
                         item.key,
-                        "%r is %d bytes, clip budget is %d"
-                        % (item.key, size, limit),
+                        "%s is %d bytes, clip budget is %d"
+                        % (error_value(item.key), size, limit),
                     )
                 )
         return issues
@@ -117,7 +119,8 @@ class BudgetIssue:
     def __str__(self) -> str:
         severity = "warning" if self.warning else "error"
         if self.field:
-            return "%s: %s %r: %s" % (severity, self.rule, self.field, self.detail)
+            return "%s: %s %s: %s" % (
+                severity, self.rule, error_value(self.field), self.detail)
         return "%s: %s: %s" % (severity, self.rule, self.detail)
 
 

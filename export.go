@@ -156,7 +156,7 @@ func (e *EventEncoder) Encode(ev *Event) error {
 		e.csv.Flush()
 		return e.csv.Error()
 	default:
-		return fmt.Errorf("tracekit: export: unsupported format %q", e.format)
+		return fmt.Errorf("tracekit: export: unsupported format %s", quoteDiagnostic(e.format))
 	}
 }
 
@@ -315,7 +315,7 @@ func normalizeExportFormat(format string) (string, error) {
 	case "csv":
 		return ExportCSV, nil
 	default:
-		return "", fmt.Errorf(`tracekit: export: unknown format %q (want "jsonl", "json-array", or "csv")`, format)
+		return "", fmt.Errorf(`tracekit: export: unknown format %s (want "jsonl", "json-array", or "csv")`, quoteDiagnostic(format))
 	}
 }
 
@@ -328,10 +328,10 @@ func normalizeCSVColumns(columns []string) ([]string, error) {
 		switch col {
 		case "ts", "ts_ns", "level", "event", "trace", "span", "parent", "kv":
 		default:
-			return nil, fmt.Errorf("tracekit: export: unknown CSV column %q", col)
+			return nil, fmt.Errorf("tracekit: export: unknown CSV column %s", quoteDiagnostic(col))
 		}
 		if seen[col] {
-			return nil, fmt.Errorf("tracekit: export: duplicate CSV column %q", col)
+			return nil, fmt.Errorf("tracekit: export: duplicate CSV column %s", quoteDiagnostic(col))
 		}
 		seen[col] = true
 	}

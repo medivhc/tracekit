@@ -48,7 +48,7 @@ from typing import (
     Union,
 )
 
-from ._errors import ExportError, QueryError
+from ._errors import ExportError, QueryError, error_value
 from ._schema import Level, rfc3339_ns, try_parse_level
 
 # AggMode names the aggregate reducers understood by the CLI, Go SDK and this
@@ -297,11 +297,13 @@ def parse_id(value: Any) -> int:
         return 0
     if isinstance(value, bool):
         raise ValueError(
-            "invalid id %r (want a decimal or 0x-prefixed 64-bit id)" % (value,))
+            "invalid id %s (want a decimal or 0x-prefixed 64-bit id)"
+            % error_value(value))
     if isinstance(value, int):
         if value < 0 or value > 0xFFFFFFFFFFFFFFFF:
             raise ValueError(
-                "id out of range: %d (want 0 <= id <= 2^64-1)" % value)
+                "id out of range: %s (want 0 <= id <= 2^64-1)"
+                % error_value(value))
         return value
     text = str(value).strip()
     if not text:
@@ -314,11 +316,12 @@ def parse_id(value: Any) -> int:
         result = int(digits, base)
     except ValueError as exc:
         raise ValueError(
-            "invalid id %r (want a decimal or 0x-prefixed 64-bit id)"
-            % (value,)) from exc
+            "invalid id %s (want a decimal or 0x-prefixed 64-bit id)"
+            % error_value(value)) from exc
     if result < 0 or result > 0xFFFFFFFFFFFFFFFF:
         raise ValueError(
-            "id out of range: %s (want 0 <= id <= 2^64-1)" % value)
+            "id out of range: %s (want 0 <= id <= 2^64-1)"
+            % error_value(value))
     return result
 
 
@@ -367,8 +370,8 @@ def parse_go_duration(value: Any) -> float:
             index += 1
         if index == start:
             raise ValueError(
-                "invalid duration %r (want a Go duration such as 100ms, "
-                "1.5s, or 1h30m)" % (value,))
+                "invalid duration %s (want a Go duration such as 100ms, "
+                "1.5s, or 1h30m)" % error_value(value))
         number = float(text[start:index])
         unit = ""
         for candidate in ("ns", "us", "µs", "μs", "ms", "m", "s", "h"):
@@ -378,14 +381,14 @@ def parse_go_duration(value: Any) -> float:
                 break
         if not unit:
             raise ValueError(
-                "invalid duration %r (want a Go duration such as 100ms, "
-                "1.5s, or 1h30m)" % (value,))
+                "invalid duration %s (want a Go duration such as 100ms, "
+                "1.5s, or 1h30m)" % error_value(value))
         total += number * _DURATION_UNITS[unit]
         saw = True
     if not saw:
         raise ValueError(
-            "invalid duration %r (want a Go duration such as 100ms, 1.5s, "
-            "or 1h30m)" % (value,))
+            "invalid duration %s (want a Go duration such as 100ms, 1.5s, "
+            "or 1h30m)" % error_value(value))
     return sign * total
 
 
@@ -408,8 +411,8 @@ def parse_time(value: Any, now: Optional[float] = None) -> Optional[int]:
         return int(round(value.timestamp() * 1_000_000_000))
     if isinstance(value, bool):
         raise ValueError(
-            "invalid time %r (want RFC3339, a date, Unix seconds/nanoseconds, "
-            "or a relative duration such as 10m)" % (value,))
+            "invalid time %s (want RFC3339, a date, Unix seconds/nanoseconds, "
+            "or a relative duration such as 10m)" % error_value(value))
     if isinstance(value, (int, float)):
         if isinstance(value, int) and value > 1e15:
             return value
@@ -444,8 +447,8 @@ def parse_time(value: Any, now: Optional[float] = None) -> Optional[int]:
         number = int(text)
     except ValueError:
         raise ValueError(
-            "invalid time %r (want RFC3339, a date, Unix seconds/nanoseconds, "
-            "or a relative duration such as 10m)" % (value,))
+            "invalid time %s (want RFC3339, a date, Unix seconds/nanoseconds, "
+            "or a relative duration such as 10m)" % error_value(value))
     if number > 1e15:
         return number
     return number * 1_000_000_000
@@ -588,8 +591,9 @@ def _coerce_levels(value: Any) -> Tuple[Level, ...]:
             level = try_parse_level(part)
             if level is None:
                 raise QueryError(
-                    "levels: %r is not a valid level "
-                    "(want trace|debug|info|warn|error|fatal)" % (part,))
+                    "levels: %s is not a valid level "
+                    "(want trace|debug|info|warn|error|fatal)"
+                    % error_value(part))
             if level not in seen:
                 seen.add(level)
                 out.append(level)
@@ -661,9 +665,9 @@ class QueryFilter:
             level = try_parse_level(self.min_level)
             if level is None:
                 raise QueryError(
-                    "min_level %r is not a valid level "
+                    "min_level %s is not a valid level "
                     "(want trace|debug|info|warn|error|fatal)"
-                    % (self.min_level,)
+                    % error_value(self.min_level)
                 )
             self.min_level_value = level
         self.levels_value = _coerce_levels(self.levels)
@@ -1090,8 +1094,8 @@ def _normalize_export_format(format: str) -> str:
     if format == "csv":
         return "csv"
     raise QueryError(
-        'unknown export format %r (want "jsonl", "json-array", or "csv")'
-        % (format,))
+        'unknown export format %s (want "jsonl", "json-array", or "csv")'
+        % error_value(format))
 
 
 def _normalize_csv_columns(columns: Optional[Sequence[str]]) -> Tuple[str, ...]:
@@ -1102,10 +1106,10 @@ def _normalize_csv_columns(columns: Optional[Sequence[str]]) -> Tuple[str, ...]:
     for column in columns:
         if column not in _EXPORT_CSV_COLUMNS:
             raise QueryError(
-                "unknown CSV column %r (want %s)"
-                % (column, ", ".join(EVENT_CSV_HEADER)))
+                "unknown CSV column %s (want %s)"
+                % (error_value(column), ", ".join(EVENT_CSV_HEADER)))
         if column in seen:
-            raise QueryError("duplicate CSV column %r" % (column,))
+            raise QueryError("duplicate CSV column %s" % error_value(column))
         seen.add(column)
         out.append(column)
     return tuple(out)
@@ -1616,7 +1620,8 @@ _AGG_MODES = ("count", "sum", "avg", "p95")
 def _validate_aggregate(mode: str, field: str) -> str:
     if mode not in _AGG_MODES:
         raise QueryError(
-            'unknown agg %r (want "count", "sum", "avg", or "p95")' % (mode,))
+            'unknown agg %s (want "count", "sum", "avg", or "p95")'
+        % error_value(mode))
     if mode == "count":
         return ""
     if not field:
@@ -1737,11 +1742,13 @@ def _normalize_group_by(group_by: str) -> str:
         key = group_by[3:].strip()
         if not key:
             raise QueryError(
-                "group_by %r: missing kv field name (want kv:KEY)" % (group_by,))
+                "group_by %s: missing kv field name (want kv:KEY)"
+                % error_value(group_by))
         return "kv:" + key
     raise QueryError(
-        "group_by: unknown %r "
-        "(want level|event|trace|span|parent|kv:KEY)" % (group_by,))
+        "group_by: unknown %s "
+        "(want level|event|trace|span|parent|kv:KEY)"
+        % error_value(group_by))
 
 
 def _group_key(event: Event, group_by: str) -> str:

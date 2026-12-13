@@ -69,7 +69,7 @@ func (o *filterOptions) filter() (tracekit.QueryFilter, error) {
 	}
 	if o.event != "" && strings.ContainsAny(o.event, "*?[") {
 		if _, err := path.Match(o.event, ""); err != nil {
-			return f, fmt.Errorf("--event %q: invalid glob: %w", o.event, err)
+			return f, fmt.Errorf("--event %s: invalid glob: %w", quoteDiag(o.event), err)
 		}
 	}
 	if f.Since, err = parseCLITime(o.since); err != nil {
@@ -97,7 +97,7 @@ func (o *filterOptions) filter() (tracekit.QueryFilter, error) {
 	if o.level != "" {
 		lvl, ok := tracekit.ParseLevel(strings.ToLower(o.level))
 		if !ok {
-			return f, fmt.Errorf("unknown level %q (want trace|debug|info|warn|error|fatal)", o.level)
+			return f, fmt.Errorf("unknown level %s (want trace|debug|info|warn|error|fatal)", quoteDiag(o.level))
 		}
 		f.MinLevel = &lvl
 	}
@@ -106,7 +106,7 @@ func (o *filterOptions) filter() (tracekit.QueryFilter, error) {
 		for _, raw := range o.levels {
 			lvl, ok := tracekit.ParseLevel(strings.ToLower(raw))
 			if !ok {
-				return f, fmt.Errorf("--levels: unknown level %q (want trace|debug|info|warn|error|fatal)", raw)
+				return f, fmt.Errorf("--levels: unknown level %s (want trace|debug|info|warn|error|fatal)", quoteDiag(raw))
 			}
 			if !seen[lvl] {
 				seen[lvl] = true
@@ -117,7 +117,7 @@ func (o *filterOptions) filter() (tracekit.QueryFilter, error) {
 	for _, kv := range o.kvs {
 		kf, err := parseKVFilter(kv)
 		if err != nil {
-			return f, fmt.Errorf("--kv %q: %w", kv, err)
+			return f, fmt.Errorf("--kv %s: %w", quoteDiag(kv), err)
 		}
 		f.KV = append(f.KV, kf)
 	}
@@ -208,7 +208,7 @@ func parseCLITime(s string) (time.Time, error) {
 	}
 	if d, err := time.ParseDuration(s); err == nil {
 		if d < 0 {
-			return time.Time{}, fmt.Errorf("relative time %q must be positive (use %s)", s, -d)
+			return time.Time{}, fmt.Errorf("relative time %s must be positive (use %s)", quoteDiag(s), -d)
 		}
 		return now.Add(-d), nil
 	}
@@ -229,7 +229,7 @@ func parseAgo(s string) (time.Duration, error) {
 		}
 		return time.Duration(v * float64(time.Second)), nil
 	}
-	return 0, fmt.Errorf("invalid duration %q", s)
+	return 0, fmt.Errorf("invalid duration %s", quoteDiag(s))
 }
 
 // parseKVFilter parses the --kv grammar:

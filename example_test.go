@@ -23,6 +23,19 @@ func ExampleParseLevel() {
 	// loud -> trace (false)
 }
 
+// ExampleParseID parses the two id forms accepted by the CLI. Invalid input is
+// quoted in the error and clipped to 120 bytes, so a very long argument stays
+// readable in logs.
+func ExampleParseID() {
+	id, _ := tracekit.ParseID("0x2a")
+	fmt.Println(id)
+	_, err := tracekit.ParseID("zz")
+	fmt.Println(err)
+	// Output:
+	// 42
+	// tracekit: parse id "zz": want decimal or 0x-prefixed hex: invalid syntax
+}
+
 // ExampleDecodeLine round-trips one event through the public encoder and the
 // line decoder. It is the building block for stream processing a segment
 // without loading the whole file.

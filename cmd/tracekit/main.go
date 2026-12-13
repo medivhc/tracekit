@@ -59,7 +59,7 @@ func main() {
 	case "-h", "--help":
 		usage(os.Stdout)
 	default:
-		fmt.Fprintf(os.Stderr, "tracekit: unknown command %q\n", os.Args[1])
+		fmt.Fprintf(os.Stderr, "tracekit: unknown command %s\n", quoteDiag(os.Args[1]))
 		usage(os.Stderr)
 		os.Exit(2)
 	}
@@ -132,7 +132,7 @@ Tail flags:
 
 func runVersion(args []string, stdout, stderr io.Writer) error {
 	if len(args) != 0 {
-		return fmt.Errorf("unexpected arguments %q", strings.Join(args, " "))
+		return fmt.Errorf("unexpected arguments %s", quoteDiag(strings.Join(args, " ")))
 	}
 	_, err := fmt.Fprintf(stdout, "tracekit %s\n", tracekit.Version)
 	return err
@@ -205,7 +205,7 @@ func runQuery(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	case "csv":
 	case "text", "table", "logfmt":
 	default:
-		return fmt.Errorf(`--format: unknown %q (want "jsonl", "json-array", "csv", "text", "table", or "logfmt")`, *format)
+		return fmt.Errorf(`--format: unknown %s (want "jsonl", "json-array", "csv", "text", "table", or "logfmt")`, quoteDiag(*format))
 	}
 
 	useStdin, err := o.claimStdin()

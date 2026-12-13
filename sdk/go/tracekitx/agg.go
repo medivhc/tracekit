@@ -223,7 +223,7 @@ func validateAggMode(mode string) error {
 	case AggCount, AggSum, AggAvg, AggP95:
 		return nil
 	default:
-		return fmt.Errorf(`tracekitx: aggregate: unknown agg %q (want "count", "sum", "avg", or "p95")`, mode)
+		return fmt.Errorf(`tracekitx: aggregate: unknown agg %s (want "count", "sum", "avg", or "p95")`, errValue(mode))
 	}
 }
 
@@ -253,11 +253,11 @@ func normalizeGroupBy(groupBy string) (string, error) {
 	if strings.HasPrefix(groupBy, "kv:") {
 		key := strings.TrimSpace(strings.TrimPrefix(groupBy, "kv:"))
 		if key == "" {
-			return "", fmt.Errorf("tracekitx: aggregate groups: group_by %q: missing kv field name (want kv:KEY)", groupBy)
+			return "", fmt.Errorf("tracekitx: aggregate groups: group_by %s: missing kv field name (want kv:KEY)", errValue(groupBy))
 		}
 		return "kv:" + key, nil
 	}
-	return "", fmt.Errorf("tracekitx: aggregate groups: unknown group_by %q (want level|event|trace|span|parent|kv:KEY)", groupBy)
+	return "", fmt.Errorf("tracekitx: aggregate groups: unknown group_by %s (want level|event|trace|span|parent|kv:KEY)", errValue(groupBy))
 }
 
 func aggregateGroupKey(ev tracekit.Event, groupBy string) string {

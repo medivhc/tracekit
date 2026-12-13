@@ -11,10 +11,10 @@ import doctest
 import unittest
 
 import tracekit_embed
-from tracekit_embed import _read, _tracer
+from tracekit_embed import _errors, _read, _tracer
 
 # Modules that intentionally carry executable examples.
-DOCUMENTED = (_read, _tracer)
+DOCUMENTED = (_errors, _read, _tracer)
 
 
 class DoctestTest(unittest.TestCase):

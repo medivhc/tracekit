@@ -58,7 +58,7 @@ segments are tracked separately; a shrunk file is re-ingested from zero.
 `)
 		return err
 	default:
-		return fmt.Errorf("bridge: unknown subcommand %q", sub)
+		return fmt.Errorf("bridge: unknown subcommand %s", quoteDiag(sub))
 	}
 }
 
@@ -102,7 +102,7 @@ func runBridgeSync(ctx context.Context, args []string, stdout, stderr io.Writer)
 		return errors.New("bridge sync: --dir or --file is required")
 	}
 	if o.from != "start" && o.from != "end" {
-		return fmt.Errorf("bridge sync: --from must be start or end, got %q", o.from)
+		return fmt.Errorf("bridge sync: --from must be start or end, got %s", quoteDiag(o.from))
 	}
 	if o.interval <= 0 {
 		return errors.New("bridge sync: --interval must be positive")
@@ -285,7 +285,7 @@ func runBridgeStats(args []string, stdout, stderr io.Writer) error {
 	switch *by {
 	case "level", "event", "none":
 	default:
-		return fmt.Errorf("bridge stats: unknown --by %q (level|event|none)", *by)
+		return fmt.Errorf("bridge stats: unknown --by %s (level|event|none)", quoteDiag(*by))
 	}
 
 	store, err := bridge.Open(*db)

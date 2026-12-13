@@ -16,15 +16,16 @@ v0.5.0 发布候选（RC）的验收记录。
 
 ### Added
 
-- v0.5.0 发布候选与 W-T 巡检复跑（T-41）：`sdk/VERSION`、Go/Python 版本源、
-  README、API 参考、CHANGELOG 与文档站统一到 `0.5.0`，新增
-  [`docs/releases/v0.5.0.md`](docs/releases/v0.5.0.md) 与
-  [`docs/sdk-api-v0.5.md`](docs/sdk-api-v0.5.md)；`scripts/verify-release.sh`
-  在六平台上产出 `SHA256SUMS` 与 host 版本校验。五项目只读巡检复跑
-  `verify-wt-coverage.py --strict-head` 5/5 PASS，刷新矩阵 `main_head` 后
-  `verify-wt-regression.py --ref main --strict-main` 也 5/5 PASS；
-  agent-runtime 的 3 个历史快照事件继续作为 drift 警告。报告见
-  [`docs/t41-v05-rc.md`](docs/t41-v05-rc.md)。
+- 双 SDK 稳定性 sweep 与错误信息打磨（T-41）：Go/Python 各 10 轮独立进程
+  重复测试 + `-race` 巡检 30/30 通过（281 个 Python 用例，22 skipped），
+  数字与复现命令入档
+  [`docs/t41-sdk-sweep.md`](docs/t41-sdk-sweep.md)。错误信息中回显的非法
+  用户输入统一裁剪到 120 UTF-8 字节并追加 `...`：Go 核心
+  `quoteDiagnostic`、Go SDK `errValue`、CLI `quoteDiag`、Python
+  `_errors.error_value`；覆盖 id/time/duration、级别、导出格式与 CSV 列、
+  `agg`/`group_by`、`<PREFIX>_TRACE*` 环境变量、`--event`/`--kv` 等。
+  路径和分段内容保持完整。新增 Go `ExampleParseID`、Python
+  `error_value` doctest 与 `test_error_truncation.py`（13 例）。
 - W-T 覆盖率巡检加固（T-40）：`scripts/wt_coverage_lib.py` 新增
   `validate_matrix()` 与事件名/级别/短哈希校验，两个巡检脚本在扫描前先校验
   `testdata/wt-coverage.json` 与 `testdata/event-catalog.json` 的 schema；
