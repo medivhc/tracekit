@@ -57,6 +57,7 @@
 - [W-T 接入稳定性复跑（T-34）](wt-stability-p34.md)：五项目多轮 acceptance 的通过率、flake 观察与覆盖矩阵复核。
 - [T-36 五项目 W-T 回归与 SDK 稳定性](t36-wt-regression.md)：当前 `main` 的 ≥3 类/关键事件校验、30/30 acceptance、Go/Python SDK 10 轮巡检与 T-34 基准复核。
 - [T-37 五项目真实链路抽样与双 SDK 基准](t37-wt-live.md)：五项目真实 CLI/daemon/mux 抽样、关键事件 NDJSON 校验，以及 Go/Python SDK 的 T-37 基准。
+- [T-38 五项目 wt-tracekit 接入健康巡检](t38-par-adopt.md)：五个接入分支的本地/远端同步、主线合入、tracekit 依赖新鲜度与 ≥3 类关键事件复核。
 - [P18 接入方坑清单与 SDK 错误改进](p18-adoption-iter.md)：五项目走查、28 条 checklist、错误文案改动。
 - [可运行示例](../example/adoption/README.md)
 
