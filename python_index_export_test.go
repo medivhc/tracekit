@@ -146,10 +146,12 @@ idx = load_segment_index(sys.argv[1])
 reader = Reader(sys.argv[2])
 events = reader.query(event="queue.*", index=idx)
 exported = Reader(files=[sys.argv[3]]).query()
+check = reader.check_index(idx)
 print(json.dumps({
     "indexed": len(idx.segments),
     "events": [e.name for e in events],
     "exported": [e.name for e in exported],
+    "check": check.to_dict(),
 }, separators=(",", ":")))
 `)
 	out := runPython(readPython, goIndexPath, dir, goExportPath)
@@ -157,6 +159,13 @@ print(json.dumps({
 		Indexed  int      `json:"indexed"`
 		Events   []string `json:"events"`
 		Exported []string `json:"exported"`
+		Check    struct {
+			OK        bool `json:"ok"`
+			Fresh     int  `json:"fresh"`
+			Stale     int  `json:"stale"`
+			Missing   int  `json:"missing"`
+			Untracked int  `json:"untracked"`
+		} `json:"check"`
 	}
 	if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &got); err != nil {
 		t.Fatalf("decode Python result %q: %v", out, err)
@@ -166,5 +175,54 @@ print(json.dumps({
 	}
 	if strings.Join(got.Exported, ",") != "queue.enqueue,queue.drop" {
 		t.Fatalf("Python read of Go export = %+v", got)
+	}
+	if !got.Check.OK || got.Check.Fresh != 1 || got.Check.Stale != 0 {
+		t.Fatalf("Python check of Go index = %+v", got.Check)
+	}
+
+	// Growing the segment invalidates the Go-written cache; the Python check
+	// must agree with the Go check on the exact status.
+	segments, err := Files(QueryFilter{Dir: dir})
+	if err != nil || len(segments) != 1 {
+		t.Fatalf("Files(%s) = %v, %v", dir, segments, err)
+	}
+	fh, err := os.OpenFile(segments[0], os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fh.WriteString(`{"v":1,"ts_ns":5000,"level":"info","event":"queue.enqueue","kv":{}}` + "\n"); err != nil {
+		fh.Close()
+		t.Fatal(err)
+	}
+	if err := fh.Close(); err != nil {
+		t.Fatal(err)
+	}
+	goCheck, err := goIndex.Check(QueryFilter{Dir: dir})
+	if err != nil {
+		t.Fatalf("Go check after append: %v", err)
+	}
+	if goCheck.OK() || goCheck.Stale != 1 {
+		t.Fatalf("Go check after append = %+v", goCheck)
+	}
+
+	checkPython := writePython("check_index.py", `
+import json
+import sys
+from tracekit_embed import Reader, load_segment_index
+
+check = Reader(sys.argv[2]).check_index(load_segment_index(sys.argv[1]))
+print(json.dumps({"ok": check.ok, "fresh": check.fresh, "stale": check.stale}, separators=(",", ":")))
+`)
+	out = runPython(checkPython, goIndexPath, dir)
+	var stale struct {
+		OK    bool `json:"ok"`
+		Fresh int  `json:"fresh"`
+		Stale int  `json:"stale"`
+	}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &stale); err != nil {
+		t.Fatalf("decode Python stale check %q: %v", out, err)
+	}
+	if stale.OK || stale.Stale != 1 || stale.Fresh != 0 {
+		t.Fatalf("Python stale check = %+v, want stale=1", stale)
 	}
 }

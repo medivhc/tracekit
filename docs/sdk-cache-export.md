@@ -126,6 +126,54 @@ func main() {
 - `SegmentIndex.Save` 使用同目录临时文件 + `rename`，读者不会看到半写索引。
 - 读取端只信索引做“跳过”，从不把索引当成事件来源，所以缓存永远不是事实来源。
 
+### 1.5 索引健康检查
+
+缓存过期不会改变查询结果（会自动回退全量扫描），但会悄悄失去加速效果。
+`SegmentIndex.Check` 只读地比较缓存与磁盘上的分段，返回四类条目：
+
+| 状态 | 含义 |
+| --- | --- |
+| `fresh` | `size` 与 `mtime_ns` 都与缓存一致 |
+| `stale` | 分段在索引构建后被追加、截断或改写 |
+| `missing` | 缓存里有、磁盘上已不存在（轮转/删除） |
+| `untracked` | 磁盘上有、缓存里还没有（新建分段） |
+
+```bash
+# 只检查，不重建；任一条目非 fresh 时退出码非 0，可直接当 CI/巡检门禁
+tracekit index --dir ./out --check
+tracekit index --dir ./out --check --json
+
+# 指定缓存位置（默认 <dir>/.tracekit-index.json）
+tracekit index --dir ./out --check --index /var/cache/tracekit/out.index.json
+```
+
+```go
+idx, err := rt.LoadIndex(tracekitx.DefaultSegmentIndexPath(rt.Dir()))
+if err != nil {
+    return err
+}
+check, err := rt.CheckIndex(idx, tracekit.QueryFilter{})
+if err != nil {
+    return err
+}
+if !check.OK() {
+    log.Printf("index needs rebuild: %d stale, %d missing, %d untracked",
+        check.Stale, check.Missing, check.Untracked)
+}
+```
+
+```python
+from tracekit_embed import Reader, load_segment_index
+
+reader = Reader("./out")
+check = reader.check_index(load_segment_index("./out/.tracekit-index.json"))
+print(check.ok, check.fresh, check.stale, check.missing, check.untracked)
+```
+
+`check` 只检查所选目录内的分段，不会把覆盖其他目录的缓存误报为 `missing`；
+`ScanWithStats` 的 `IndexSkipped`（Python 为 `index_skipped`）同时给出本次
+查询实际被索引跳过的分段数，`Files + IndexSkipped` 等于发现的全部分段。
+
 ## 2. 流式批量导出
 
 ### 2.1 格式与语义
@@ -267,6 +315,7 @@ stats = export("./out", buffer, format="json-array", event="http.*", gzip=True)
 | `--index` 报 `no such file` | 还没构建索引或路径写错 | 先 `tracekit index --dir DIR`，或用 `--index auto` |
 | `has version N, want 1` | 索引由更新/更旧版本写出 | 删除并重建索引 |
 | 索引存在但查询仍慢 | 过滤器无法从元数据排除（如 `--kv`） | 正常回退；索引只加速时间/事件/级别 |
+| 不确定索引是否还有效 | 分段已追加/轮转/删除 | `tracekit index --dir DIR --check`；非 fresh 时重建 |
 | `exists (set Overwrite to replace it)` | 目标文件已存在 | 传 `Overwrite`，或换目标路径 |
 | 导出中途取消留下临时文件 | 进程被强杀，来不及清理 | 临时文件以 `.目标名.tmp-*` 命名，可安全删除 |
 | CLI 与 SDK 字节不同 | 过滤条件或格式不同 | 固定 `--format` 与同一过滤器后 `cmp` |

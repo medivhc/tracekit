@@ -36,15 +36,18 @@ func MatchEvent(f QueryFilter, ev Event) bool {
 }
 
 // ScanStats reports what one scan pass examined. Files is counted after the
-// optional SegmentIndex has removed skippable files. Lines counts complete,
-// non-empty physical lines; BadLines counts malformed or oversized lines;
-// Skipped counts bad lines that SkipBad silently ignored.
+// optional SegmentIndex has removed skippable files; IndexSkipped counts the
+// files the index removed, so Files+IndexSkipped is the number of discovered
+// segments. Lines counts complete, non-empty physical lines; BadLines counts
+// malformed or oversized lines; Skipped counts bad lines that SkipBad silently
+// ignored.
 type ScanStats struct {
-	Files    int
-	Lines    int64
-	BadLines int64
-	Skipped  int64
-	Matched  int64
+	Files        int
+	IndexSkipped int
+	Lines        int64
+	BadLines     int64
+	Skipped      int64
+	Matched      int64
 }
 
 // Scan streams every event selected by f to fn in file order. Scanning stops
@@ -66,10 +69,12 @@ func ScanWithStats(f QueryFilter, fn func(Event) error) (ScanStats, error) {
 	if err != nil {
 		return stats, err
 	}
+	discovered := len(files)
 	if f.Index != nil {
 		files = f.Index.filterFiles(f, files)
 	}
 	stats.Files = len(files)
+	stats.IndexSkipped = discovered - len(files)
 	for _, name := range files {
 		if err := scanFile(name, &f, fn, &stats); err != nil {
 			return stats, err

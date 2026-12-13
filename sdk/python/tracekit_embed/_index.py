@@ -107,6 +107,51 @@ class SegmentInfo:
         return out
 
 
+@dataclass(frozen=True)
+class IndexEntry:
+    """One cache entry classification from :meth:`SegmentIndex.check`."""
+
+    path: str
+    status: str
+    reason: str = ""
+
+    def to_dict(self) -> Dict[str, Any]:
+        out: Dict[str, Any] = {"path": self.path, "status": self.status}
+        if self.reason:
+            out["reason"] = self.reason
+        return out
+
+
+@dataclass
+class IndexCheck:
+    """Summary of whether a cache still matches the selected segments.
+
+    Mirrors Go ``tracekit.IndexCheck``. ``ok`` is True when no entry is stale,
+    missing or untracked, so a query would not need the fallback scan for a
+    cache-related reason.
+    """
+
+    fresh: int = 0
+    stale: int = 0
+    missing: int = 0
+    untracked: int = 0
+    entries: List[IndexEntry] = _dc_field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return not (self.stale or self.missing or self.untracked)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "fresh": self.fresh,
+            "stale": self.stale,
+            "missing": self.missing,
+            "untracked": self.untracked,
+            "ok": self.ok,
+            "entries": [entry.to_dict() for entry in self.entries],
+        }
+
+
 @dataclass
 class SegmentIndex:
     """Read-only cache of segment metadata, shared with Go/CLI.
@@ -237,6 +282,70 @@ class SegmentIndex:
         if not self.segments:
             return list(files)
         return [name for name in files if self.allows(f, name)]
+
+    def check(
+        self,
+        f: "Union[QueryFilter, str, os.PathLike[str], Sequence[Any], None]" = None,
+        **kwargs: Any,
+    ) -> "IndexCheck":
+        """Compare the cache with the selected segments without modifying either.
+
+        Mirrors Go ``SegmentIndex.Check``: one entry per discovered file plus
+        one ``missing`` entry per cached segment that disappeared. Files outside
+        the selected directories are ignored, so one cache may cover several
+        directories safely.
+        """
+        query_filter = _coerce_filter(f, kwargs)
+        if not query_filter.dir and not query_filter.files:
+            raise QueryError("index check: provide dir or files")
+        result = IndexCheck()
+        files = select_files(query_filter)
+
+        scope = set()
+        if query_filter.dir:
+            scope.add(os.path.abspath(os.fspath(query_filter.dir)))
+        for item in query_filter.files:
+            path = os.fspath(item)
+            scope.add(os.path.abspath(
+                path if os.path.isdir(path) else (os.path.dirname(path) or ".")))
+
+        seen = set()
+        for name in files:
+            key = os.path.abspath(name)
+            seen.add(key)
+            info = self.segments.get(key)
+            if info is None:
+                result.untracked += 1
+                result.entries.append(IndexEntry(key, "untracked", "no cache entry"))
+                continue
+            try:
+                st = os.stat(key)
+            except OSError as exc:
+                result.stale += 1
+                result.entries.append(IndexEntry(key, "stale", str(exc)))
+                continue
+            reason = ""
+            if st.st_size != info.size:
+                reason = "size %d != cached %d" % (st.st_size, info.size)
+            elif st.st_mtime_ns != info.mtime_ns:
+                reason = "mtime_ns %d != cached %d" % (st.st_mtime_ns, info.mtime_ns)
+            if reason:
+                result.stale += 1
+                result.entries.append(IndexEntry(key, "stale", reason))
+            else:
+                result.fresh += 1
+                result.entries.append(IndexEntry(key, "fresh"))
+
+        for key in self.segments:
+            if key in seen:
+                continue
+            if os.path.dirname(key) not in scope:
+                continue
+            result.missing += 1
+            result.entries.append(
+                IndexEntry(key, "missing", "cached segment no longer exists"))
+        result.entries.sort(key=lambda entry: entry.path)
+        return result
 
 
 def build_segment_index(

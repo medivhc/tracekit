@@ -16,6 +16,27 @@ type SegmentIndex = tracekit.SegmentIndex
 // SegmentInfo is one cached segment entry.
 type SegmentInfo = tracekit.SegmentInfo
 
+// IndexCheck summarizes whether a cache still matches the runtime's segments.
+// See SegmentIndex.Check.
+type IndexCheck = tracekit.IndexCheck
+
+// IndexEntry is one result of SegmentIndex.Check.
+type IndexEntry = tracekit.IndexEntry
+
+// IndexEntryStatus classifies one cache entry during a health check.
+type IndexEntryStatus = tracekit.IndexEntryStatus
+
+const (
+	// IndexFresh means the cached size and mtime still match the segment.
+	IndexFresh = tracekit.IndexFresh
+	// IndexStale means the segment changed since the cache was written.
+	IndexStale = tracekit.IndexStale
+	// IndexMissing means a cached segment no longer exists on disk.
+	IndexMissing = tracekit.IndexMissing
+	// IndexUntracked means a discovered segment has no cache entry yet.
+	IndexUntracked = tracekit.IndexUntracked
+)
+
 // ExportOptions mirrors the core batch-export options.
 type ExportOptions = tracekit.ExportOptions
 
@@ -66,6 +87,26 @@ func (r *Runtime) BuildIndex(f tracekit.QueryFilter) (*SegmentIndex, error) {
 // QueryFilter.Index for Query, Scan and Aggregate.
 func (r *Runtime) LoadIndex(path string) (*SegmentIndex, error) {
 	return LoadSegmentIndex(path)
+}
+
+// CheckIndex compares idx against the runtime's current segments and reports
+// fresh, stale, missing and untracked entries. It never modifies the cache or
+// the segments; a non-nil error means the filter or filesystem could not be
+// read, not that the cache needs a rebuild. Use IndexCheck.OK for that.
+func (r *Runtime) CheckIndex(idx *SegmentIndex, f tracekit.QueryFilter) (IndexCheck, error) {
+	if f.Dir != "" {
+		if info, err := os.Stat(f.Dir); err == nil && !info.IsDir() {
+			return IndexCheck{}, fmt.Errorf("tracekitx: check index: dir %q is a file; use Files for a single segment", f.Dir)
+		}
+	}
+	if f.Dir == "" && len(f.Files) == 0 {
+		f.Dir = r.Dir()
+	}
+	check, err := idx.Check(f)
+	if err != nil {
+		return IndexCheck{}, fmt.Errorf("tracekitx: check index: %w", err)
+	}
+	return check, nil
 }
 
 // Export streams matching events to w in opts.Format (jsonl by default). An

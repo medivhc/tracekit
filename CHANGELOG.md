@@ -11,6 +11,14 @@ version and remains `1`.
 
 ### Added
 
+- 段级索引健康检查（T-40）：`SegmentIndex.Check`（Go）与
+  `SegmentIndex.check`（Python）只读比较缓存与磁盘分段，返回
+  `fresh`/`stale`/`missing`/`untracked` 四类条目，便于确认缓存是否仍在
+  生效。`tracekit index --check [--index PATH] [--json]` 在需要重建时以非 0
+  退出，可直接用于巡检/CI；Go SDK 新增 `Runtime.CheckIndex`，Python 新增
+  `Reader.check_index`。`ScanStats` 增加 `IndexSkipped`（Python
+  `index_skipped`），报告本次扫描被索引跳过的分段数。详见
+  [`docs/sdk-cache-export.md`](docs/sdk-cache-export.md) §1.5。
 - 五项目真实链路抽样与双 SDK 基准（T-37）：新增
   [`scripts/wt-live-smoke.sh`](scripts/wt-live-smoke.sh)，对 platoon
   pytest 闭环、tun-cake `--run` daemon、agent-runtime `serve`/healthz、

@@ -88,6 +88,8 @@ from ._read import (
 from ._index import (
     SEGMENT_INDEX_FILENAME,
     SEGMENT_INDEX_VERSION,
+    IndexCheck,
+    IndexEntry,
     SegmentIndex,
     SegmentInfo,
     build_index,
@@ -159,6 +161,8 @@ __all__ = [
     "Field",
     "FieldBudget",
     "Float",
+    "IndexCheck",
+    "IndexEntry",
     "Int",
     "KVFilter",
     "Level",
