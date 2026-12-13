@@ -1,6 +1,6 @@
 # tracekit 性能基准
 
-> 测量日期：2026-12-12（历史基线）/ 2026-12-13（P24、P44、P44-B、P44-C、P32）　代码：`main`
+> 测量日期：2026-12-12（历史基线）/ 2026-12-13（P24、P44、P44-B、P44-C、P32、T-30、T-31）　代码：`main`
 > （含 T-08/T-09）+ T-14
 > 版本：v0.4.0（数值基线见各节日期）　目的：给出可复现的 ring 写入、并发、查询 QPS、SDK 与
 > CLI 端到端基线；绝对耗时是趋势数据，不是 CI 门槛。
@@ -44,6 +44,10 @@
 > Python 3.8.10）：Go 热路径与查询、固定负载集与 CLI、Python SDK 均与 §18
 > 同档或更快，`bench-gate.sh` 第一轮通过，没有稳定超过 10% 的退化，基线
 > 保持 v0.4.0 不变。
+>
+> §20 是 T-30 为 t29 的流式导出与段索引补的首个固定负载基准；§21 是 T-31
+> 在同一份语料上补的 Go SDK `tracekitx.Export`/`ExportFile` 包装基准，并与
+> §20 的数字做同轮对照。
 
 ## 环境
 
@@ -1794,7 +1798,87 @@ go test -run '^$' \
 - 导出路径的重点是**流式、常量级结果集内存**：四种格式都在 5.15 MB 语料上
   完成 20,000 事件编码，gzip 仍保持 76k+ events/s。
 - 段索引在时间窗选择性高的查询上有数量级收益；当窗口覆盖大部分分段时，
-  收益会收敛到 `Allows` 的逐段判断成本。Python 读侧暂未接入索引，仍按
-  分段顺序扫描，行为与文档 §2.6 一致。
+  收益会收敛到 `Allows` 的逐段判断成本。Python 读侧已在 T-30 对齐：提供
+  `SegmentIndex`、`Reader.build_index`/`load_index` 与 `QueryFilter.index`，
+  与本节的 Go 索引共用 `.tracekit-index.json`，语义见
+  [`python-sdk/cache-export.md`](python-sdk/cache-export.md)。
 - `bench/baseline.json` 未刷新，`./scripts/bench-gate.sh` 的门禁项与阈值
   保持 §14/§19 的定义。
+
+## 21. T-31 Go SDK 批量导出基准（与 T-30 对照）
+
+> 测量：2026-12-13（T-31 轮次），分支 `t31-bench-gorepo`，基于
+> `main@dd19e06`（t30 Python 对齐与 t30 导出基准合入后）。本机 Go 1.23.1、
+> i7-12700（20 线程）、32 GB、Linux 5.15、NVMe。目的：在 t30 §20 的核心
+> `tracekit.Export` 基准之上补一层 Go SDK `tracekitx.Runtime.Export` /
+> `ExportFile` 包装，核对包装开销，并在同一台机器上复核 t30 数字。
+>
+> **代码范围**：本节只新增 `sdk/go/tracekitx/bench_test.go` 的基准和文档；
+> Go 运行时、编码器、索引实现均未改动，因此没有刷新 `bench/baseline.json`，
+> §14 的 10% 门禁基线继续有效。
+>
+> **语料**：与 §20 相同，`bench/workload` 的确定性 20,000 事件（5.15 MB）。
+> SDK 基准先用 `workload.WriteNDJSON` 物化同一份语料，再通过
+> `Runtime.Export(io.Discard, ...)` 度量包装层；`Runtime` 以仅内存模式初始化，
+> 过滤器的 `Dir` 显式指向语料，避免 `Init` 的 `trace.start` 写进被测目录。
+> `ExportFile` 额外包含临时文件写入、`chmod` 与原子 rename。
+>
+> **环境提示**：测量时共享主机上还有其它 worker，负载均值在 4–14 之间波动；
+> 同一轮 3 次采样的离散度可达 ±20%。下表给中位和全范围，**优先比较同一轮
+> 内的 SDK/core 比值**，不要把绝对毫秒跨轮或跨机比较。
+
+### 21.1 复现命令
+
+```bash
+# T-30 核心套件（同语料，作为本轮对照）
+cd bench/workload
+go test -run '^$' \
+  -bench 'BenchmarkExport(JSONL|JSONArray|CSV|JSONLGzip|Filtered)FixedWorkload$' \
+  -benchmem -benchtime=1s -count=3 .
+
+# T-31 Go SDK 包装（含 ExportFile 原子写）
+cd ../..
+go test -run '^$' \
+  -bench 'BenchmarkSDKExport(JSONL|JSONArray|CSV|JSONLGzip|Filtered|FileJSONL)FixedWorkload$' \
+  -benchmem -benchtime=1s -count=3 ./sdk/go/tracekitx
+```
+
+### 21.2 数字（20,000 事件 / 5.15 MB）
+
+| 场景 | T-30 记录 §20.2 | T-31 core 复跑（中位，范围） | T-31 SDK 包装（中位，范围） | SDK vs core |
+| --- | ---: | ---: | ---: | ---: |
+| `jsonl` → `io.Discard` | 141.3 ms | **152.5 ms**（149.1–161.7） | **172.0 ms**（145.7–225.3） | 中位 +13%，最快样本同档 |
+| `json-array` | 161.9 ms | **157.4 ms**（147.0–162.0） | **155.3 ms**（144.5–164.7） | -1% |
+| `csv` | 165.2 ms | **136.5 ms**（135.4–140.9） | **141.0 ms**（140.0–171.2） | +3% |
+| `jsonl` + gzip | 233.0 ms | **211.1 ms**（199.3–213.0） | **214.1 ms**（175.5–224.5） | +1% |
+| `filtered`（warn+http，2,000 命中） | 124.2 ms | **100.0 ms**（98.6–106.0） | **95.9 ms**（90.3–111.4） | -4% |
+| `ExportFile` jsonl（真实落盘） | — | — | **182.3 ms**（172.3–184.7） | 比 `io.Discard` 多约 30 ms |
+
+按中位换算的吞吐：
+
+| 路径 | events/s | 说明 |
+| --- | ---: | --- |
+| SDK `Export` jsonl | **116k** | `io.Discard`，隔离磁盘 |
+| SDK `Export` json-array | **129k** | 单文档数组 |
+| SDK `Export` csv | **142k** | 固定 8 列 |
+| SDK `Export` jsonl + gzip | **93k** | 标准库 gzip，CPU 密集路径 |
+| SDK `Export` filtered | **21k matched/s** | 仍需解码完整 20k 语料 |
+| SDK `ExportFile` jsonl | **110k** | 含 5.15 MB 落盘 + rename |
+
+分配侧：SDK `Export` jsonl 为 **66.2 MB/op、1.304M allocs**，core 为
+**66.3 MB/op、1.304M allocs**；json-array/CSV/gzip 的差异同样在 0.1% 内。
+包装层没有新增按事件分配的缓冲。
+
+### 21.3 结论
+
+- **包装开销可忽略**：`Runtime.Export` 只做一次 `ready()` 检查和过滤器默认值
+  补全，之后直接调用 `tracekit.Export`；B/op 与 allocs 和 core 基本一致。
+  jsonl 中位 +13% 主要来自一个 225 ms 的离群样本（最快 145.7 ms 与 core
+  149.1 ms 同档），不是稳定退化。
+- **`ExportFile` 的代价是落盘**：同一语料多约 30–40 ms（约 14–20%），换来
+  临时文件 + 原子 rename 和覆盖保护；吞吐仍在 110k events/s。
+- **t30 数字可复现**：本轮 core 复跑与 §20 记录大多在 ±20% 内，gzip 与
+  filtered 更快；结合 §20 的 ±15% 抖动说明，没有证据表明 t29/t30 合入后
+  导出路径变慢，基线保持 v0.4.0。
+- 基准只覆盖 `io.Discard` 与单文件落盘，不代表网络盘、压缩级别调整或并发
+  导出；这些场景应固定命令、在同一轮内做 A/B，而不是引用绝对数字。

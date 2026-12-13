@@ -2,8 +2,10 @@
 
 > 适用版本：v0.5.0 起（索引格式 `version: 1`，NDJSON 线格式仍为 `v:1`）
 > 对应迭代：[T-27 路线图](ROADMAP.md) 的 WS1/WS2/WS3
-> 范围：Go SDK、Python SDK 与 CLI 的导出入口均已落地；索引首轮只在 Go/CLI
-> 提供，Python 读侧暂时直接扫描 NDJSON
+> 范围：Go SDK、Python SDK 与 CLI 均已落地。Go/CLI 入口见本页；Python 的
+> `Reader.build_index`/`load_index`、`SegmentIndex.save` 与
+> `Reader.export`/`export_file` 见
+> [Python SDK：段级索引缓存与流式批量导出](python-sdk/cache-export.md)
 
 本页说明两件读侧能力：
 

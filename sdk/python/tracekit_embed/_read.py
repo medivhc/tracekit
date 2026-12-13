@@ -1217,6 +1217,7 @@ def _write_export(
     fmt = _normalize_export_format(format)
     cols = _normalize_csv_columns(columns) if fmt == "csv" else ()
     stats = ExportStats()
+    scan_stats = ScanStats()
     sink = _ExportSink(stream)
     writer: Any = sink
     gz: Optional[gzip.GzipFile] = None
@@ -1233,7 +1234,7 @@ def _write_export(
         elif fmt == "csv":
             emit(_csv_row(cols))
         first = True
-        for event in _scan(f, stats):
+        for event in _scan(f, scan_stats):
             stats.matched += 1
             if fmt == "jsonl":
                 emit(_compact_json(_event_wire(event)) + "\n")
@@ -1254,11 +1255,13 @@ def _write_export(
             gz.close()
         sink.flush()
         stats.bytes = sink.bytes
+        stats.skipped = scan_stats.skipped
         stats.elapsed = time.monotonic() - started
         return stats
     except BaseException:
         stats.errors += 1
         stats.bytes = sink.bytes
+        stats.skipped = scan_stats.skipped
         stats.elapsed = time.monotonic() - started
         if gz is not None:
             try:
