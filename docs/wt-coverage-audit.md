@@ -455,3 +455,81 @@ PY
 
 该脚本按源码字面量统计，不应用矩阵的 `audit_only` 排除；正式快照仍以
 `verify-wt-coverage.py` 和 `TestWTCoverageMatrix` 为准。
+
+## 7. T-35 发布前复核：五项目接入一致性
+
+> 复核时间：2026-12-13（T-35）
+> tracekit 基线：`origin/main@169bea8`（T-33/T-34 均已合入）
+> 下游快照：五个 `wt-tracekit` 分支 HEAD 与 T-31/T-33 一致（见 §7.1）
+> 方法：`scripts/verify-wt-coverage.py --strict-head` 只读复核分支快照；
+> 用同一事件正则读取五仓 `main`，对照 `testdata/event-catalog.json`；
+> 未修改、未提交、未推送五项目代码
+> 发布回归证据：[T-35 Go/Python SDK 发布前回归](t35-release-regression.md)
+
+### 7.1 快照与 main 前沿
+
+| 项目 | `wt-tracekit` | 快照目录 | `main` | main 目录 | 目录缺口 | 类别（A–E） |
+| --- | --- | ---: | --- | ---: | --- | --- |
+| platoon | `e5ca859` | 7/7 | `101775e` | 7/7 | 无 | A/B/E（3） |
+| tun-cake | `9d36a3b` | 5/7 | `7368519` | 7/7 | `flow.new`、`runtime.export` | A/C/E（3） |
+| agent-runtime | `cfcde1a` | 5/6* | `52aa5b3` | 6/6 | `api.request`（分支仅 audit Action） | A/B/C/D/E（5） |
+| fwdstack | `de62409` | 5/7 | `6d856f8` | 7/7 | `tcp.conn.recover`、`trace.degraded` | A/B/D/E（4） |
+| certwarden | `7e1e28a` | 4/7 | `a11a397` | 7/7 | `alert.certificate.expiring`、`drill.result`、`renewal.failed` | A/B/D/E（4） |
+
+\* agent-runtime 的目录基线与其它项目不同，`testdata/event-catalog.json` 对
+它只要求 6 个事件；分支里的 `api.request` 仍是 audit `Action`，不计入 trace
+事件，因此分支是 5/6。`main` 已在 `internal/api/api.go` 用真实
+`tracing.Event(..., "api.request", ...)` 发出该事件，所以 main 是 6/6。矩阵的
+`catalog.missing`/`audit_only` 与脚本实算一致。
+
+本轮 `--strict-head` 通过：五个 `wt-tracekit` tip 与矩阵记录完全一致，说明
+T-31 的分支快照结论仍可复现。五仓 `main` 已继续前进，但目录覆盖都达到
+基线（agent-runtime 按 6/6 计）。
+
+### 7.2 发布前结论
+
+- **≥3 类：5/5 通过。** platoon、tun-cake 恰好 3 类；agent-runtime 5 类；
+  fwdstack、certwarden 各 4 类。
+- **目录缺口全部来自分支滞后。** tun-cake、fwdstack、certwarden 的
+  `wt-tracekit` 只缺 `main` 已实现的事件；agent-runtime 分支缺的
+  `api.request` 也只以 audit `Action` 存在，`main` 已是真实 trace 事件；
+  platoon 无目录缺口。
+- **生产接线仍是 fwdstack 的硬缺口。** `cmd/fwdstack/main.go` 的 `run()` 仍
+  直接返回 `errs.ErrNotImplemented`，包级埋点无法在真实进程落盘。
+- **certwarden 的续期与业务子命令仍是 stub**，入口只能产生 `process.*`；
+  这与分支目录缺口是两件事，不能因为 main 7/7 就认为生产路径已完整。
+- **agent-runtime 是分支卫生问题**：本地分支比 `origin/wt-tracekit` 新且未
+  推送，`go.mod` 仍 `replace ../tracekit`，干净 clone 无法独立构建。
+- **platoon 只有 A/B/E 三类**，没有 C 队列/背压与 D 外部调用，HTTP 请求级
+  `http.request.*` 仍缺失。
+
+### 7.3 缺口清单（T-35 复核后）
+
+| 优先级 | 项目 | 缺口 | T-35 状态 |
+| --- | --- | --- | --- |
+| P0 | fwdstack | CLI 未初始化 tracer，包级事件不会落盘 | 未变；`cmd/fwdstack/main.go` 仍返回 `ErrNotImplemented` |
+| P1 | tun-cake | `wt-tracekit` 落后 main，缺 `flow.new`、`runtime.export` | 分支 head 未变；main 已 7/7 |
+| P1 | fwdstack | `wt-tracekit` 落后 main，缺 `trace.degraded`、`tcp.conn.recover` | 分支 head 未变；main 已 7/7 |
+| P1 | certwarden | `wt-tracekit` 落后 main，缺 alert/drill/renewal 三个事件 | 分支 head 未变；main 已 7/7 |
+| P1 | certwarden | 续期调度与 CLI 业务入口仍为 `ErrNotImplemented` | 未变；入口只发 `process.*` |
+| P1 | agent-runtime | 本地 `wt-tracekit` 未推送，`replace ../tracekit` 破坏干净 clone；分支 `api.request` 仍仅 audit Action（5/6） | 未变；main 已是真实 trace 事件（6/6） |
+| P2 | platoon | 只有 A/B/E，缺 C/D；HTTP API 无 `http.request.*` | 未变 |
+| P2 | platoon | `lifecycle.start/stop` 未被 e2e 显式断言 | 未变 |
+| P2 | tracekit 目录 | certwarden 实际 trace 名为 `alert.renewal.failed`，目录写 `renewal.failed` | 未变；需要命名决策 |
+| P2 | 依赖同步 | tun-cake vendored `440a926`；fwdstack/certwarden pin `v0.1.0`；platoon vendored 0.2.0 | 均未变 |
+
+矩阵同步：`testdata/wt-coverage.json` 的 `main_head` 已刷新到本轮五仓
+`main`，`catalog.missing` 保持与实算一致；`TestWTCoverageMatrix` 与
+`verify-wt-coverage.py --strict-head` 均已在本分支通过。
+
+### 7.4 复核命令
+
+```bash
+cd /home/appen/repos/tracekit-t35-release-regression
+python3 scripts/verify-wt-coverage.py --strict-head
+go test -run TestWTCoverageMatrix -count=1 .
+```
+
+五仓 `main` 前沿的临时对照命令见 §6.4；正式快照仍以矩阵和
+`verify-wt-coverage.py` 为准。`main` 继续前进后，只需刷新矩阵的
+`main_head`，分支快照的 `head`/`catalog.missing` 不应随手改动。
