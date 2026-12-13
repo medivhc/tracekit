@@ -12,14 +12,14 @@ import (
 	"os/signal"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
 
 	"medivhc/tracekit/bridge"
+	"medivhc/tracekit/internal/platform"
 )
 
 func runBridge(args []string, stdout, stderr io.Writer) error {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(context.Background(), platform.Signals()...)
 	defer stop()
 	return runBridgeContext(ctx, args, stdout, stderr)
 }
