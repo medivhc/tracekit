@@ -11,18 +11,6 @@ version and remains `1`.
 
 ### Added
 
-- SDK 段级索引缓存与流式批量导出（T-29，按 T-27 路线图落地 Go-first）：
-  核心包新增 `SegmentIndex`/`SegmentInfo`、`BuildSegmentIndex`/`LoadSegmentIndex`
-  与 `SegmentIndex.Save`（临时文件 + 原子 rename），`QueryFilter.Index` 让
-  `Scan`/`Query`/`Aggregate` 在时间窗、事件名或级别明显不匹配时跳过分段，
-  缺失/过期条目自动回退全量扫描；新增 `tracekit index` 子命令与
-  `tracekit query --index PATH|auto`。新增流式 `Export`/`ExportFile` 与
-  `EventEncoder`，支持 `jsonl`/`json-array`/`csv`、可选 gzip、列选择、取消、
-  覆盖保护与 `ExportStats`；CLI `query` 的三种导出格式改用同一编码器，保证
-  与 Go SDK 逐字节一致。Go `tracekitx` 增加 `BuildIndex`/`LoadIndex`/
-  `Export`/`ExportFile` 包装。新增
-  [`docs/sdk-cache-export.md`](docs/sdk-cache-export.md) 并从首页与
-  mkdocs 导航可达；`bench --json` 契约测试补充顶层与 `emit` 精确键集合断言。
 - 发布后回归与 T-27 规划（T-27）：新增
   [`docs/t27-post-release.md`](docs/t27-post-release.md)，记录 v0.4.0 的
   `bench --json` 契约、mkdocs `--strict` 实际构建、跨端测试与打包核验；
