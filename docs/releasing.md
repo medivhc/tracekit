@@ -47,6 +47,9 @@ replace medivhc/tracekit => github.com/medivhc/tracekit vX.Y.Z
    go build -o /tmp/tracekit ./cmd/tracekit
    PYTHONPATH=sdk/python TRACEKIT_BIN=/tmp/tracekit \
      python3 -m unittest discover -s sdk/python/tests -t sdk/python -v
+
+   # 或一条命令完成 Python import/核心调用/CLI 冒烟 + 上述套件
+   ./scripts/verify-python-sdk.sh
    ```
 
    设置 `TRACEKIT_BIN` 后，Python 套件会额外运行 Go/Python/CLI 契约用例；

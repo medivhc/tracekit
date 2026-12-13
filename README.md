@@ -2,12 +2,12 @@
 
 **舰队统一高性能 trace/日志库（Go）。** 所有项目（platoon/tun-cake/agent-runtime/fwdstack/certwarden）共用的问题定位设施。
 
-> 当前版本：**v0.3.0**（`tracekit version`）。生态接入见
+> 当前版本：**v0.3.1**（`tracekit version`）。生态接入见
 > [`docs/integration-guide-v2.md`](docs/integration-guide-v2.md)；
 > 5 个舰队项目的 10 分钟接入指南见
 > [`docs/adoption/`](docs/adoption/README.md)，变更见
 > [`CHANGELOG.md`](CHANGELOG.md)，发布说明见
-> [`docs/releases/v0.3.0.md`](docs/releases/v0.3.0.md)。
+> [`docs/releases/v0.3.1.md`](docs/releases/v0.3.1.md)。
 >
 > 全部文档入口见 [`docs/index.md`](docs/index.md)；按公开面拆分的
 > [`docs/api-reference.md`](docs/api-reference.md) 列出核心 Go 包、Go/Python SDK
@@ -18,7 +18,7 @@
 
 ### CLI
 
-从 [v0.3.0 Release](https://github.com/medivhc/tracekit/releases/tag/v0.3.0)
+从 [v0.3.1 Release](https://github.com/medivhc/tracekit/releases/tag/v0.3.1)
 下载对应平台的 `tracekit` 二进制和 `SHA256SUMS`，或从源码构建：
 
 ```bash
@@ -26,7 +26,7 @@ go build -o ./bin/tracekit ./cmd/tracekit
 ./bin/tracekit version
 ```
 
-当前不能用 `go install github.com/medivhc/tracekit/cmd/tracekit@v0.3.0`：
+当前不能用 `go install github.com/medivhc/tracekit/cmd/tracekit@v0.3.1`：
 模块声明路径是 `medivhc/tracekit`，与仓库 URL 不同。发布流水线会为
 Linux/macOS/Windows（amd64/arm64）构建二进制，避免用户受本地工具链影响。
 
@@ -34,17 +34,17 @@ Linux/macOS/Windows（amd64/arm64）构建二进制，避免用户受本地工�
 
 ```go
 // go.mod
-require medivhc/tracekit v0.3.0
-replace medivhc/tracekit => github.com/medivhc/tracekit v0.3.0
+require medivhc/tracekit v0.3.1
+replace medivhc/tracekit => github.com/medivhc/tracekit v0.3.1
 ```
 
-`replace` 是模块声明路径与仓库 URL 不一致时的标准用法；v0.3.0 的 Go SDK
+`replace` 是模块声明路径与仓库 URL 不一致时的标准用法；v0.3.1 的 Go SDK
 （`medivhc/tracekit/sdk/go/tracekitx`）随同一 module 发布。
 
 ### Python SDK
 
 ```bash
-pip install "git+https://github.com/medivhc/tracekit@v0.3.0#subdirectory=sdk/python"
+pip install "git+https://github.com/medivhc/tracekit@v0.3.1#subdirectory=sdk/python"
 
 # 或直接从仓库使用，无需安装
 PYTHONPATH=/path/to/tracekit/sdk/python python3 your_service.py
@@ -476,9 +476,10 @@ P18 接入方常见坑与 SDK 错误文案改进见
 P7 SDK 生态迭代见 [docs/p7-ecosystem.md](docs/p7-ecosystem.md)，T-07 审计整改
 回访见 [docs/integration-audit-followup.md](docs/integration-audit-followup.md)，
 五项目最新覆盖巡检见 [docs/integration-audit.md](docs/integration-audit.md)；
-v0.3.0 发布回归与 CLI/query 冒烟证据见
-[docs/release/v03-regression.md](docs/release/v03-regression.md)；v0.2.0 发布
-回归、bridge 长跑与 SDK/CLI 契约见
+v0.3.1 发布回归与 CLI/query 冒烟证据见
+[docs/release/v031-regression.md](docs/release/v031-regression.md)；v0.3.0
+发布回归见 [docs/release/v03-regression.md](docs/release/v03-regression.md)；
+v0.2.0 发布回归、bridge 长跑与 SDK/CLI 契约见
 [docs/t11-release-regression.md](docs/t11-release-regression.md)；
 emit/查询/Python SDK/SQLite 桥的实测数据见 [docs/benchmarks.md](docs/benchmarks.md)；
 P17 固定负载集可一条命令复跑 ingest/query：`go run ./bench/iter -count 5`。
@@ -507,8 +508,8 @@ if err := rt.Close(); err != nil { slog.Error("tracekit close", "err", err) }
 
 ## 接入约定（舰队统一）
 
-- 每个项目 `internal/` 用 `require medivhc/tracekit v0.3.0` +
-  `replace medivhc/tracekit => github.com/medivhc/tracekit v0.3.0` 引入（模块
+- 每个项目 `internal/` 用 `require medivhc/tracekit v0.3.1` +
+  `replace medivhc/tracekit => github.com/medivhc/tracekit v0.3.1` 引入（模块
   路径与仓库 URL 不同，不能直接 `go get` 该模块路径）
 - 关键事件点：模块边界（入队/出队/丢弃/重试）、错误路径、状态迁移、外部调用耗时
 - 项目 CI 必须 `go vet` + tracekit 事件覆盖 smoke test

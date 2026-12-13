@@ -1,7 +1,7 @@
 # tracekitx API 契约（v0.3）
 
 > 模块：`medivhc/tracekit` · 包：`medivhc/tracekit/sdk/go/tracekitx`
-> 适用：v0.3.x（当前 `Version = "0.3.0"`）
+> 适用：v0.3.x（当前 `Version = "0.3.1"`）
 > 关联：[Go SDK README](../sdk/go/tracekitx/README.md)、[接入指南 v2](integration-guide-v2.md)、
 > [v0.2 契约（历史）](sdk-api-v0.2.md)
 

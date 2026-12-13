@@ -9,6 +9,13 @@ version and remains `1`.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-13
+
+v0.3.0 之后的补丁发布：新增热路径基准与分配采样防回归、查询输出稳定性示例、
+查询命令文档页和 Python SDK 发布回归；修复共享机器上的热路径预算抖动。NDJSON
+线格式仍为 `v:1`，Go/Python/CLI 现有调用方式不变。发布说明见
+[`docs/releases/v0.3.1.md`](docs/releases/v0.3.1.md)。
+
 ### Added
 
 - Python SDK 读侧契约（p31-sdk-py-contract）：新增
@@ -19,6 +26,11 @@ version and remains `1`.
   分组排序/`top`/缺键 `(missing)`/CSV 字节，以及 `ErrInvalidConfig`/
   `ErrClosed`/`QueryError`/非法过滤的异常层次。CLI 用例需设置
   `TRACEKIT_BIN`；Python SDK README 与 API 参考页已加入契约入口。
+- 热路径基准固化（p30-bench-docs-sync）：在 `fix-hotpath-budget` 合入后复跑
+  `BenchmarkEmit`/`EmitSpan`/`EmitParallel`/`EmitAfterClose` 与 `BenchmarkSDK*`，
+  [`docs/benchmarks.md`](docs/benchmarks.md) §12 记录修复后区间并在 §8 历史对比
+  增加 P30 行；新增 `TestEmitHotPathAllocSamplingDeterministic`，连续 10 轮要求
+  `0 allocs/op`，并用一次强制堆分配做阳性对照，防止采样断言失效。
 - 文档站查询命令页（p31-docsite-iter）：新增
   [`docs/query-stats-tail-agg.md`](docs/query-stats-tail-agg.md)，按
   `stats`/`tail`/`agg` 三类各给出至少 2 条可直接复制的命令，覆盖有界快照
@@ -43,6 +55,11 @@ version and remains `1`.
   `ErrInvalidConfig`/`ErrClosed`/非法 emit 级别/`QueryError` 异常路径；Python SDK
   README 补充版本与兼容性表、固定 tag 安装、`stats()` 字段表和 `tail --follow=false`
   示例。
+- 发布准备（p32-release-prep）：版本同步到 `0.3.1`，新增
+  [`docs/releases/v0.3.1.md`](docs/releases/v0.3.1.md) 与
+  [`docs/release/v031-regression.md`](docs/release/v031-regression.md)，并新增
+  `scripts/verify-python-sdk.sh` 覆盖 Python SDK 干净 import、核心 emit/stats
+  调用和 CLI `stats`/`tail` 冒烟。
 
 ### Fixed
 
@@ -356,7 +373,8 @@ Fixed，发布说明见 [`docs/releases/v0.3.0.md`](docs/releases/v0.3.0.md)。
 首个可用版本：ring buffer、span、NDJSON 分段落盘、`query`/`stats` CLI、
 Go/Python SDK、关闭与并发语义加固、基准与 CI。
 
-[Unreleased]: https://github.com/medivhc/tracekit/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/medivhc/tracekit/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/medivhc/tracekit/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/medivhc/tracekit/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/medivhc/tracekit/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/medivhc/tracekit/releases/tag/v0.1.0

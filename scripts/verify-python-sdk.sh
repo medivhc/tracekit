@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# Pre-release check for the Python embed SDK.
+#
+# Fails fast on the things a release actually depends on:
+#   1. a clean-process import (no site-packages, no TRACEKIT_* leakage);
+#   2. the core Tracer calls (emit/span/stats/close) writing a readable segment;
+#   3. the Go CLI reading that segment via `stats --json` and `tail --follow=false`;
+#   4. the full stdlib unittest suite, with TRACEKIT_BIN set so the Go/Python
+#      contract cases run instead of being skipped.
+#
+# Usage:
+#   ./scripts/verify-python-sdk.sh
+#   GO=go PYTHON=python3 ./scripts/verify-python-sdk.sh
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+GO="${GO:-go}"
+PYTHON="${PYTHON:-python3}"
+SDK="$ROOT/sdk/python"
+
+if ! command -v "$GO" >/dev/null 2>&1; then
+  echo "verify-python-sdk: $GO not found" >&2
+  exit 1
+fi
+if ! command -v "$PYTHON" >/dev/null 2>&1; then
+  echo "verify-python-sdk: $PYTHON not found" >&2
+  exit 1
+fi
+
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/tracekit-pysdk.XXXXXX")"
+trap 'rm -rf "$TMP"' EXIT
+BIN="$TMP/tracekit"
+OUT="$TMP/out"
+
+# Keep TRACEKIT_* out of the child so Config.from_env cannot pick up a stray
+# developer shell, while still importing only this checkout on PYTHONPATH.
+clean_env() {
+  env -u TRACEKIT_DIR -u TRACEKIT_SERVICE -u TRACEKIT_CAPACITY \
+    -u TRACEKIT_MIN_LEVEL -u TRACEKIT_PERSIST PYTHONPATH="$SDK" "$@"
+}
+
+cd "$ROOT"
+
+printf '\n==> build CLI\n'
+CGO_ENABLED=0 "$GO" build -o "$BIN" ./cmd/tracekit
+"$BIN" version
+
+printf '\n==> clean-process import\n'
+clean_env "$PYTHON" -S -c '
+import tracekit_embed
+from tracekit_embed import Config, Reader, Tracer, VERSION, __version__
+assert VERSION == __version__, (VERSION, __version__)
+assert VERSION.count(".") == 2, VERSION
+assert callable(Tracer) and callable(Reader) and callable(Config)
+print("import ok:", VERSION)
+'
+
+printf '\n==> core Tracer calls\n'
+clean_env "$PYTHON" - "$OUT" <<'PY'
+import json
+import sys
+
+from tracekit_embed import Config, Int, Str, Tracer
+
+out = sys.argv[1]
+tracer = Tracer(Config(dir=out, service="verify-python-sdk", capacity=64))
+try:
+    tracer.info("release.import", Str("phase", "import"))
+    with tracer.span("release.work") as span:
+        tracer.emit_span(span, "info", "release.emit", Int("attempt", 2))
+    tracer.warn("release.tail")
+finally:
+    tracer.close()
+
+stats = tracer.stats()
+assert stats.closed and stats.persist, stats
+assert stats.write_errors == 0 and stats.last_error is None, stats
+assert stats.ring_len == 0 and stats.dropped == 0, stats
+assert stats.written == stats.emitted and stats.emitted > 0, stats
+print(json.dumps({"emitted": stats.emitted, "written": stats.written,
+                  "segments": stats.segments, "closed": stats.closed}))
+PY
+
+printf '\n==> CLI stats/tail against Python segments\n'
+"$BIN" stats --dir "$OUT" --json | "$PYTHON" -c '
+import json, sys
+stats = json.load(sys.stdin)
+assert stats["events"] > 0, stats
+assert stats["levels"].get("warn") == 1, stats
+assert stats["events_by_name"].get("release.tail") == 1, stats
+print("stats ok:", stats["events"], "events,", stats["segments"], "segment(s)")
+'
+"$BIN" tail --dir "$OUT" --follow=false --event 'release.*' -n 20 > "$TMP/tail.jsonl"
+"$PYTHON" - "$TMP/tail.jsonl" <<'PY'
+import json
+import sys
+
+events = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8") if line.strip()]
+names = [event["event"] for event in events]
+assert "release.import" in names and "release.tail" in names, names
+assert all(event["v"] == 1 for event in events), events
+print("tail ok:", ", ".join(names))
+PY
+
+printf '\n==> Python unittest suite (TRACEKIT_BIN set)\n'
+TRACEKIT_BIN="$BIN" PYTHONPATH="$SDK" \
+  "$PYTHON" -m unittest discover -s sdk/python/tests -t sdk/python -q
+
+printf '\npython SDK verified: import, core calls, CLI stats/tail and unittest suite are green\n'

@@ -22,8 +22,8 @@ agent-runtime 的接入点是**一个 nil-safe facade + 三层 span**：
 
 ```go
 // go.mod
-require medivhc/tracekit v0.3.0
-replace medivhc/tracekit => github.com/medivhc/tracekit v0.3.0
+require medivhc/tracekit v0.3.1
+replace medivhc/tracekit => github.com/medivhc/tracekit v0.3.1
 ```
 
 合并 `wt-tracekit` 后请把 `replace ../tracekit` 改为上面的版本化依赖，否则
@@ -224,6 +224,6 @@ tracekit tail  --dir ./out -f --level error
 ## 10. 状态与后续
 
 - `wt-tracekit` 尚未合入 main：合并前本文查询命令对 main 版本不成立。
-- 合并后把 `replace ../tracekit` 改为 `require ... v0.3.0`，并补一个从真实
+- 合并后把 `replace ../tracekit` 改为 `require ... v0.3.1`，并补一个从真实
   `cmd/agent-runtime` 入口出发的进程级 smoke test。
 - 新增事件时同步更新项目内 `docs/tracing.md` 与本文事件表。
