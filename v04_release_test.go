@@ -136,6 +136,24 @@ func TestV04ReleaseArtifacts(t *testing.T) {
 				MatchString(readRepoFile(t, "CHANGELOG.md")) {
 				t.Fatal("CHANGELOG.md has no dated v0.4.0 section")
 			}
+			// The note must keep pointing at the v0.4 additions that landed
+			// after the initial T-22 draft: catalog, budget validator, query
+			// recipes and the packaging check.
+			for _, want := range []string{
+				"event-catalog", "FieldBudget", "query-examples", "verify-release.sh",
+			} {
+				if !strings.Contains(note, want) {
+					t.Errorf("docs/releases/v0.4.0.md does not mention %q", want)
+				}
+			}
+			for _, name := range []string{
+				"testdata/event-catalog.json",
+				"docs/event-catalog.md",
+				"docs/query-examples.md",
+				"scripts/verify-release.sh",
+			} {
+				readRepoFile(t, name)
+			}
 		}
 	})
 }
