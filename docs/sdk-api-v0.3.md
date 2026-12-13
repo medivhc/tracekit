@@ -5,6 +5,10 @@
 > 关联：[Go SDK README](../sdk/go/tracekitx/README.md)、[接入指南 v2](integration-guide-v2.md)、
 > [v0.2 契约（历史）](sdk-api-v0.2.md)
 
+> **v0.4 加法**：`Aggregate`、`AggregateGroups` 与 `AggResult` 在 v0.4 线新增，
+> 不删改 v0.3 符号；pin 在 v0.3.x 的调用方不应使用。语义见
+> [Go SDK API 参考](api-reference/go-sdk.md#3-runtime-方法)。
+
 本文固定 Go embed SDK 的公开面与行为语义。v0.3.x 内的变更只做加法；破坏性
 变更必须进入下一个 minor，并至少保留一个 minor 的弃用期。v0.3 相对 v0.2 没有
 删除或改签名，新增的精确级别过滤通过核心 `QueryFilter.Levels` 透传。
@@ -52,6 +56,8 @@
 | `Flush()` | 无落盘时 no-op；关闭后返回 `ErrClosed` |
 | `Snapshot()` | 返回 ring 当前内容；关闭后仍可读 |
 | `Query(filter)` | 未给 Dir/Files 时默认本 runtime 的目录；关闭后仍可读 |
+| `Aggregate(filter, mode, field)` | v0.4 加法；单组 `count`/`sum`/`avg`/`p95`，返回 `AggResult`；关闭后仍可读 |
+| `AggregateGroups(filter, mode, field, groupBy, top)` | v0.4 加法；分组聚合，空的 `groupBy` 返回参数错误；关闭后仍可读 |
 | `Stats()` | 含 `Dropped/Rejected/WriteErrors/Closed`；关闭后仍可读 |
 | `LastError()` / `Dropped()` / `Rejected()` | 诊断与 metrics 快捷方式 |
 | `Close()` | 幂等；先写 `trace.stop`，再关闭核心 tracer |

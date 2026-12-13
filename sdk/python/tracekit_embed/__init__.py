@@ -39,6 +39,7 @@ from ._schema import (
 from ._read import (
     MAX_LINE_BYTES,
     AGG_CSV_HEADER,
+    AggMode,
     AggResult,
     Event,
     KVFilter,
@@ -71,6 +72,7 @@ from ._tracer import (
 
 __all__ = [
     "AGG_CSV_HEADER",
+    "AggMode",
     "AggResult",
     "Bool",
     "Config",
