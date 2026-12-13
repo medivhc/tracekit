@@ -55,6 +55,7 @@
 - [W-T 事件覆盖抽查（T-31/T-35）](wt-coverage-audit.md)：五个 `wt-tracekit` 分支快照的类别覆盖、事件目录差异与缺口清单。
 - [W-T 使用一致性抽查（T-34）](wt-consistency-p34.md)：事件命名语法/词表、错误后缀、HTTP 边界与 ≥3 类覆盖复核。
 - [W-T 接入稳定性复跑（T-34）](wt-stability-p34.md)：五项目多轮 acceptance 的通过率、flake 观察与覆盖矩阵复核。
+- [T-36 五项目 W-T 回归与 SDK 稳定性](t36-wt-regression.md)：当前 `main` 的 ≥3 类/关键事件校验、30/30 acceptance、Go/Python SDK 10 轮巡检与 T-34 基准复核。
 - [P18 接入方坑清单与 SDK 错误改进](p18-adoption-iter.md)：五项目走查、28 条 checklist、错误文案改动。
 - [可运行示例](../example/adoption/README.md)
 
