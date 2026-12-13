@@ -51,6 +51,19 @@ func docFences(t *testing.T, rel, lang string) []string {
 	return blocks
 }
 
+// findDocBlock selects a README example by a distinctive source fragment.
+// Adding examples then does not renumber the quickstart that runs first.
+func findDocBlock(t *testing.T, blocks []string, needle string) string {
+	t.Helper()
+	for _, block := range blocks {
+		if strings.Contains(block, needle) {
+			return block
+		}
+	}
+	t.Fatalf("no documented example contains %q", needle)
+	return ""
+}
+
 // TestDocFencesAcceptsPlatformLineEndings pins the regression that broke the
 // first CI run: a CRLF checkout (Windows) must yield the same examples as LF.
 func TestDocFencesAcceptsPlatformLineEndings(t *testing.T) {
@@ -156,7 +169,7 @@ func goDocPrograms(t *testing.T, blocks []string) []string {
 	return []string{first, second}
 }
 
-func runGoDocExample(t *testing.T, src string, fromEnv bool) string {
+func runGoDocExample(t *testing.T, src string, fromEnv bool) (string, string) {
 	t.Helper()
 	work, err := os.MkdirTemp(repoRoot(t), ".sdk-doc-go-")
 	if err != nil {
@@ -174,38 +187,71 @@ func runGoDocExample(t *testing.T, src string, fromEnv bool) string {
 	}
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
-	if out, err := cmd.Output(); err != nil {
-		t.Fatalf("go run documented example: %v\nstdout:\n%s\nstderr:\n%s", err, out, stderr.String())
+	stdout, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("go run documented example: %v\nstdout:\n%s\nstderr:\n%s", err, stdout, stderr.String())
 	}
-	return outDir
+	return outDir, string(stdout)
 }
 
-// TestSDKDocGoExamples runs both Go SDK README examples end to end and checks
+// goDocStepPrograms wraps the two later README examples (write-then-query and
+// close semantics) into complete programs. The snippets stay bare statement
+// sequences in the README so they read like the existing InitFromEnv example.
+func goDocStepPrograms(t *testing.T, blocks []string) (querySrc, closeSrc string) {
+	t.Helper()
+	query := findDocBlock(t, blocks, "rt.Query(tracekit.QueryFilter{")
+	closeBlock := findDocBlock(t, blocks, "errors.Is(err, tracekitx.ErrClosed)")
+	prelude := func(imports string) string {
+		return "package main\n\nimport (\n" + imports + "\n)\n\nfunc main() {\n"
+	}
+	querySrc = prelude("\t\"log\"\n\t\"time\"\n\n\t\"medivhc/tracekit\"\n\t\"medivhc/tracekit/sdk/go/tracekitx\"") +
+		query + "\n}\n"
+	closeSrc = prelude("\t\"errors\"\n\t\"log\"\n\n\t\"medivhc/tracekit/sdk/go/tracekitx\"") +
+		closeBlock + "\n}\n"
+	return querySrc, closeSrc
+}
+
+// TestSDKDocGoExamples runs the Go SDK README examples end to end and checks
 // the events they promise. The quickstart already covers the 5-step Go
 // program; this fills the gap for the smaller README snippets users copy
-// directly.
+// directly, including the write-then-query and close-semantics examples.
 func TestSDKDocGoExamples(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping go run of documented SDK examples in -short mode")
 	}
 	blocks := docFences(t, "sdk/go/tracekitx/README.md", "go")
 	programs := goDocPrograms(t, blocks)
+	querySrc, closeSrc := goDocStepPrograms(t, blocks)
 
 	t.Run("minimal New", func(t *testing.T) {
-		names := readDocEvents(t, runGoDocExample(t, programs[0], false))
+		out, _ := runGoDocExample(t, programs[0], false)
+		names := readDocEvents(t, out)
 		requireEvents(t, names, "queue.enqueue", "queue.retry")
 	})
 
 	t.Run("InitFromEnv span", func(t *testing.T) {
-		names := readDocEvents(t, runGoDocExample(t, programs[1], true))
+		out, _ := runGoDocExample(t, programs[1], true)
+		names := readDocEvents(t, out)
 		requireEvents(t, names, "queue.enqueue", "span.start", "span.end")
+	})
+
+	t.Run("query and aggregate", func(t *testing.T) {
+		out, _ := runGoDocExample(t, querySrc, false)
+		names := readDocEvents(t, out)
+		requireEvents(t, names, "http.request.end")
+	})
+
+	t.Run("close semantics", func(t *testing.T) {
+		out, _ := runGoDocExample(t, closeSrc, false)
+		names := readDocEvents(t, out)
+		requireEvents(t, names, "shutdown.begin", "shutdown.drain")
 	})
 }
 
-// TestSDKDocPythonExamples runs the first two Python README examples: the
-// two-argument new() shortcut and the explicit Config/span lifecycle. Both are
-// copied from the README into a temp directory, so relative ./out writes stay
-// isolated.
+// TestSDKDocPythonExamples runs the Python README examples: the two-argument
+// new() shortcut, the explicit Config/span lifecycle, write-then-read
+// aggregation, and child-span association. Each block is copied into a temp
+// directory, so relative ./out writes stay isolated.
 func TestSDKDocPythonExamples(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping python execution of documented SDK examples in -short mode")
@@ -222,7 +268,7 @@ func TestSDKDocPythonExamples(t *testing.T) {
 		t.Fatalf("second Python example no longer uses Config(...):\n%s", blocks[1])
 	}
 
-	run := func(t *testing.T, src string, want ...string) {
+	run := func(t *testing.T, src string, want ...string) string {
 		t.Helper()
 		work := t.TempDir()
 		script := filepath.Join(work, "example.py")
@@ -235,16 +281,30 @@ func TestSDKDocPythonExamples(t *testing.T) {
 			"PYTHONPATH="+filepath.Join(repoRoot(t), "sdk", "python"))
 		var stderr strings.Builder
 		cmd.Stderr = &stderr
-		if out, err := cmd.Output(); err != nil {
-			t.Fatalf("python documented example: %v\nstdout:\n%s\nstderr:\n%s", err, out, stderr.String())
+		stdout, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("python documented example: %v\nstdout:\n%s\nstderr:\n%s", err, stdout, stderr.String())
 		}
 		requireEvents(t, readDocEvents(t, filepath.Join(work, "out")), want...)
+		return string(stdout)
 	}
+
+	querySrc := findDocBlock(t, blocks, `service="query-demo"`)
+	spanSrc := findDocBlock(t, blocks, `service="span-demo"`)
 
 	t.Run("new shortcut", func(t *testing.T) {
 		run(t, blocks[0], "cert.renew.start", "cert.renew.retry")
 	})
 	t.Run("Config span", func(t *testing.T) {
 		run(t, blocks[1], "cert.renew.start", "cert.renew.done", "span.start", "span.end")
+	})
+	t.Run("read after write", func(t *testing.T) {
+		stdout := run(t, querySrc, "job.start", "job.done")
+		if !strings.Contains(stdout, "job.done p95:") {
+			t.Fatalf("read-after-write example stdout = %q, want p95 result", stdout)
+		}
+	})
+	t.Run("child span", func(t *testing.T) {
+		run(t, spanSrc, "job.dequeue", "span.start", "span.end")
 	})
 }

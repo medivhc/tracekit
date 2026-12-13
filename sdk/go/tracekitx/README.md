@@ -93,6 +93,54 @@ for _, row := range rows {
 聚合流式扫描分段，不会先把全部事件读进内存，且 `QueryFilter.Limit` /
 `SkipBad` 与 `Query` 语义一致。
 
+## 写后查询与关闭语义
+
+下面两段与最小接入一样可直接运行；仓库根目录的
+[`sdk_doc_examples_test.go`](../../../sdk_doc_examples_test.go) 会提取 README
+中的 Go 代码块并真实执行，断言事件落盘、查询命中与关闭计数。
+
+先写入两条 `http.request.end`，按级别筛选后再对 `dur` 做 p95：
+
+```go
+rt, err := tracekitx.New("myapp", "./out")
+if err != nil { log.Fatal(err) }
+defer rt.Close()
+
+rt.Info("http.request.end", tracekitx.Str("route", "/health"), tracekitx.Dur("dur", 3*time.Millisecond))
+rt.Warn("http.request.end", tracekitx.Str("route", "/slow"), tracekitx.Dur("dur", 40*time.Millisecond))
+if err := rt.Flush(); err != nil { log.Fatal(err) }
+
+warns, err := rt.Query(tracekit.QueryFilter{
+    Event:  "http.*",
+    Levels: []tracekit.Level{tracekit.LevelWarn},
+})
+if err != nil { log.Fatal(err) }
+if len(warns) != 1 { log.Fatalf("warn events = %d, want 1", len(warns)) }
+
+p95, err := rt.Aggregate(tracekit.QueryFilter{Event: "http.*"}, tracekitx.AggP95, "dur")
+if err != nil { log.Fatal(err) }
+if p95.Samples != 2 { log.Fatalf("p95 samples = %d, want 2", p95.Samples) }
+```
+
+关闭后写入只累计 `Rejected`，`Flush` 返回 `ErrClosed`，`Stats` 仍可读：
+
+```go
+rt, err := tracekitx.New("myapp", "./out")
+if err != nil { log.Fatal(err) }
+rt.Info("shutdown.begin")
+rt.Info("shutdown.drain")
+if err := rt.Close(); err != nil { log.Fatal(err) }
+
+rt.Info("shutdown.late") // 只增加 Rejected，不落盘
+if err := rt.Flush(); !errors.Is(err, tracekitx.ErrClosed) {
+    log.Fatalf("flush after close = %v, want ErrClosed", err)
+}
+st := rt.Stats()
+if st.Rejected < 1 || !st.Closed {
+    log.Fatalf("stats = rejected:%d closed:%v", st.Rejected, st.Closed)
+}
+```
+
 ## 字段预算校验
 
 `testdata/event-catalog.json` 的 `limits` 是字段预算模板。Emit 之前可以加载
