@@ -22,8 +22,8 @@ agent-runtime 的接入点是**一个 nil-safe facade + 三层 span**：
 
 ```go
 // go.mod
-require medivhc/tracekit v0.3.2
-replace medivhc/tracekit => github.com/medivhc/tracekit v0.3.2
+require medivhc/tracekit v0.5.0
+replace medivhc/tracekit => github.com/medivhc/tracekit v0.5.0
 ```
 
 合并 `wt-tracekit` 后请把 `replace ../tracekit` 改为上面的版本化依赖，否则
@@ -94,8 +94,10 @@ func run(cfg config) error {
 	callTool(rt, ctx, cfg.session, cfg.fail)
 	callProvider(rt, ctx, cfg.session, cfg.fail)
 
-	rt.EmitSpan(session, tracekitx.LevelInfo, "session.complete",
+	rt.EmitSpan(session, tracekitx.LevelInfo, "session.status",
 		tracekitx.Str("session", cfg.session),
+		tracekitx.Str("from", "active"),
+		tracekitx.Str("to", "complete"),
 		tracekitx.Bool("ok", !cfg.fail))
 	rt.End(session)
 	fmt.Printf("agent-runtime: session=%s trace=%s dir=%s\n",
@@ -195,6 +197,7 @@ go run ./example/adoption/agent-runtime -dir ./out -fail
 # 真实进程
 AGENT_TRACE_DIR=/var/log/tracekit/agent-runtime ./agent-runtime serve
 
+# 下面查询 §3 的 ./out 烟测输出；真实进程把路径换成 /var/log/tracekit/agent-runtime
 tracekit query --dir ./out --event 'tool.*' --format text
 tracekit query --dir ./out --event 'provider.response' --agg p95 --agg-field dur
 tracekit stats --dir ./out --by event --top 20
@@ -223,7 +226,8 @@ tracekit tail  --dir ./out -f --level error
 
 ## 10. 状态与后续
 
-- `wt-tracekit` 尚未合入 main：合并前本文查询命令对 main 版本不成立。
-- 合并后把 `replace ../tracekit` 改为 `require ... v0.3.2`，并补一个从真实
-  `cmd/agent-runtime` 入口出发的进程级 smoke test。
+- `wt-tracekit` 已合入 main；本文的查询命令对当前 main 生效。
+- 依赖仍是 `replace ../tracekit`，独立 clone 会失败；建议改为
+  `require ... v0.5.0`，并补一个从真实 `cmd/agent-runtime` 入口出发的进程级
+  smoke test。
 - 新增事件时同步更新项目内 `docs/tracing.md` 与本文事件表。

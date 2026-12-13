@@ -4,7 +4,7 @@
 > 目标：一次签发一条 trace；每个 HTTP 请求自动带 `X-Trace-ID`；4xx/5xx 和
 > panic 自动分级。
 > 状态：`wt-tracekit`（`7e1e28a`）已合入 main；依赖 pin 在 **v0.1.0**，
-> 建议升 v0.3.2。
+> 建议升 v0.5.0。
 
 ## 1. 先看结论
 
@@ -21,11 +21,11 @@ certwarden 的接入点是**一个 Runtime + 一个 HTTP middleware**：
 
 ```go
 // go.mod（当前是 v0.1.0，建议升级）
-require medivhc/tracekit v0.3.2
-replace medivhc/tracekit => github.com/medivhc/tracekit v0.3.2
+require medivhc/tracekit v0.5.0
+replace medivhc/tracekit => github.com/medivhc/tracekit v0.5.0
 ```
 
-v0.3.2 的 `tracekitx` 与项目内 `internal/tracing` 语义一致，可以逐包替换。
+v0.5.0 的 `tracekitx` 与项目内 `internal/tracing` 语义一致，可以逐包替换。
 
 ## 3. 快速接入片段（可复制可跑）
 
@@ -111,9 +111,7 @@ func run(fail bool) error {
 }
 
 func issue(rt *tracekitx.Runtime, domain string, fail bool) {
-	ctx, span := rt.Start(context.Background(), "cert.renew")
-	rt.EmitContext(ctx, tracekitx.LevelInfo, "cert.issue.start",
-		tracekitx.Str("domain", domain))
+	ctx, span := rt.Start(context.Background(), "acme.issue")
 	rt.EmitContext(ctx, tracekitx.LevelInfo, "acme.issue.start",
 		tracekitx.Str("domain", domain),
 		tracekitx.Str("challenge", "dns-01"),
@@ -121,24 +119,24 @@ func issue(rt *tracekitx.Runtime, domain string, fail bool) {
 	if fail {
 		rt.EmitError(ctx, "acme.issue.error", errors.New("dns-01 challenge failed"),
 			tracekitx.Str("domain", domain))
-		rt.EmitContext(ctx, tracekitx.LevelError, "cert.issue.error",
-			tracekitx.Str("domain", domain), tracekitx.Str("reason", "acme"))
 		rt.End(span)
 		return
 	}
 	rt.EmitContext(ctx, tracekitx.LevelInfo, "acme.issue.done",
 		tracekitx.Str("domain", domain),
 		tracekitx.Dur("dur", 120*time.Millisecond))
+	// internal/certrepo records save and bundle build in the same trace.
 	rt.EmitContext(ctx, tracekitx.LevelInfo, "cert.save.start",
 		tracekitx.Str("domain", domain))
 	rt.EmitContext(ctx, tracekitx.LevelInfo, "cert.save.done",
 		tracekitx.Str("domain", domain),
 		tracekitx.Int("bytes", 4096),
 		tracekitx.Dur("dur", 3*time.Millisecond))
-	rt.EmitContext(ctx, tracekitx.LevelInfo, "cert.distribute",
-		tracekitx.Str("domain", domain), tracekitx.Int("agents", 3))
-	rt.EmitContext(ctx, tracekitx.LevelInfo, "cert.reload",
-		tracekitx.Str("domain", domain), tracekitx.Bool("graceful", true))
+	rt.EmitContext(ctx, tracekitx.LevelInfo, "bundle.build.start",
+		tracekitx.Str("domain", domain))
+	rt.EmitContext(ctx, tracekitx.LevelInfo, "bundle.build.done",
+		tracekitx.Str("domain", domain),
+		tracekitx.Int("files", 3))
 	rt.End(span)
 }
 ```
@@ -151,7 +149,7 @@ func issue(rt *tracekitx.Runtime, domain string, fail bool) {
 | --- | --- | --- |
 | `tracekitx.InitFromEnv("CERTWARDEN", ...)` | `internal/tracing.InitFromEnv` | 前缀 `CERTWARDEN_TRACE*` |
 | `rt.EmitRoot("process.start")` | `cmd/warden-server`、`cmd/warden-agent` | 进程生命周期 |
-| `rt.Start(ctx, "cert.renew")` | `internal/acme`、`internal/certrepo` | 签发/保存/续期 |
+| `rt.Start(ctx, "acme.issue")` | `internal/acme`、`internal/certrepo` | 示例用一个 span 串起签发/保存/打包；项目里对应 `acme.issue`、`cert.save`、`bundle.build` span |
 | `rt.Start(ctx, "backup.create")` | `internal/backup` | 备份与快照 |
 | `rt.Middleware(mux)` | `internal/api` | 请求级 trace + `X-Trace-ID` |
 | `rt.EmitError(...)` | `internal/tracing.EmitError` | 自动附加截断后的 `error` |
@@ -195,6 +193,7 @@ go run ./example/adoption/certwarden -dir ./out -fail
 # 真实进程
 CERTWARDEN_TRACE_DIR=/var/log/tracekit/certwarden ./warden-server
 
+# 下面查询 §3 的 ./out 烟测输出；真实进程把路径换成 /var/log/tracekit/certwarden
 tracekit query --dir ./out --event 'acme.*' --level error --format text
 tracekit query --dir ./out --event 'http.request.end' --kv 'status>=500'
 tracekit query --dir ./out --event 'acme.issue.done' --agg p95 --agg-field dur
@@ -204,7 +203,7 @@ tracekit stats --dir ./out --by event --top 20
 ## 8. 验收清单
 
 - [ ] `CERTWARDEN_TRACE=off` 返回 no-op runtime，业务不受影响；
-- [ ] 一次签发内 `acme.issue.*`、`cert.save.*`、`cert.reload` 共享 trace；
+- [ ] 一次签发内 `acme.issue.*`、`cert.save.*`、`bundle.build.*` 共享 trace；
 - [ ] 失败签发 `acme.issue.error` 为 error 且带 `error`；
 - [ ] 每个 HTTP 请求有 `start`/`end` 且 `X-Trace-ID` 非空；
 - [ ] 5xx 映射为 error，4xx 映射为 warn，panic 记录后重抛；
@@ -224,5 +223,5 @@ tracekit stats --dir ./out --by event --top 20
 ## 10. 状态与后续
 
 - `wt-tracekit` 已合入 main；ACME/证书仓库/备份/HTTP 均已接线。
-- 依赖仍是 v0.1.0，建议升 v0.3.2 以复用 `tracekitx` 的稳定错误语义。
+- 依赖仍是 v0.1.0，建议升 v0.5.0 以复用 `tracekitx` 的稳定错误语义。
 - 新增事件时同步更新 `internal/tracing`、包内测试与本文事件表。

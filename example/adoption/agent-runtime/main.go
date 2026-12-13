@@ -54,8 +54,10 @@ func run(cfg config) error {
 	callTool(rt, ctx, cfg.session, cfg.fail)
 	callProvider(rt, ctx, cfg.session, cfg.fail)
 
-	rt.EmitSpan(session, tracekitx.LevelInfo, "session.complete",
+	rt.EmitSpan(session, tracekitx.LevelInfo, "session.status",
 		tracekitx.Str("session", cfg.session),
+		tracekitx.Str("from", "active"),
+		tracekitx.Str("to", "complete"),
 		tracekitx.Bool("ok", !cfg.fail))
 	rt.End(session)
 	fmt.Printf("agent-runtime: session=%s trace=%s dir=%s\n",

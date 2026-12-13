@@ -24,7 +24,7 @@ platoon 的接入点是**一个进程级 tracer + 三个埋点封装**：
 
 ```bash
 # 安装版（推荐生产）
-pip install "git+https://github.com/medivhc/tracekit@v0.3.2#subdirectory=sdk/python"
+pip install "git+https://github.com/medivhc/tracekit@v0.5.0#subdirectory=sdk/python"
 
 # 或直接用仓库，无需安装
 PYTHONPATH=/path/to/tracekit/sdk/python python3 your_service.py
@@ -214,15 +214,18 @@ if __name__ == "__main__":
 ## 7. 运行与查询
 
 ```bash
+# 生产：统一目录 <trace-root>/<project>，与总览的查询布局一致
 PLATOON_TRACE_DIR=/var/log/tracekit/platoon \
 PLATOON_TRACE_LEVEL=info \
 platoon run org.yaml --script turns.yaml --submit "交付登录功能" --to pm
 
-tracekit stats --dir ./out --by event --top 20
-tracekit query --dir ./out --event 'pipeline.stage.*' --format text
-tracekit query --dir ./out --event 'acceptance.result' --kv 'result=rejected'
-tracekit tail  --dir ./out --project platoon --level warn --json
+tracekit stats --dir /var/log/tracekit/platoon --by event --top 20
+tracekit query --dir /var/log/tracekit/platoon --event 'pipeline.stage.*' --format text
+tracekit query --dir /var/log/tracekit/platoon --event 'acceptance.result' --kv 'result=rejected'
+tracekit tail  --dir /var/log/tracekit --project platoon --level warn --json
 ```
+
+本地跑 §3 的片段时，把路径换成 `./out` 即可。
 
 ## 8. 验收清单
 

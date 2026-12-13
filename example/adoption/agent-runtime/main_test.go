@@ -31,7 +31,7 @@ func TestGuideEmitsSessionToolAndProvider(t *testing.T) {
 	}
 	for _, want := range []string{
 		"trace.start", "session.create", "tool.call", "tool.result",
-		"provider.request", "provider.response", "session.complete",
+		"provider.request", "provider.response", "session.status",
 		"span.end", "trace.stop",
 	} {
 		if got[want] == 0 {
@@ -41,12 +41,12 @@ func TestGuideEmitsSessionToolAndProvider(t *testing.T) {
 
 	var traceID uint64
 	for _, ev := range evs {
-		if ev.Name == "session.complete" {
+		if ev.Name == "session.status" {
 			traceID = ev.TraceID
 		}
 	}
 	if traceID == 0 {
-		t.Fatal("session.complete has zero trace id")
+		t.Fatal("session.status has zero trace id")
 	}
 	for _, ev := range evs {
 		// trace.start/trace.stop belong to the SDK's process root; the business

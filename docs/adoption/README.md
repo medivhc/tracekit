@@ -1,6 +1,6 @@
 # 下游接入：5 个舰队项目的 10 分钟指南
 
-> 适用版本：**tracekit v0.3.2**（2026-12-13）
+> 适用版本：**tracekit v0.5.0**（2026-12-14）
 > 覆盖：platoon · tun-cake · agent-runtime · fwdstack · certwarden
 > 每个指南都有一份**可复制、可运行**的最小程序；`example/adoption/` 下是它的
 > 源码，`example/adoption/guide_test.go` 会逐字校验文档与源码一致并真正执行命令。
@@ -17,7 +17,7 @@
 
 | 项目 | 语言 | 真实入口 | 默认目录 | 运行示例 |
 | --- | --- | --- | --- | --- |
-| [platoon](platoon.md) | Python | `platoon.tracing.configure()` | 关闭（显式开启） | `python3 example/adoption/platoon/main.py --dir ./out` |
+| [platoon](platoon.md) | Python | `platoon.tracing.configure()` | 关闭（显式开启） | `PYTHONPATH=sdk/python python3 example/adoption/platoon/main.py --dir ./out` |
 | [tun-cake](tun-cake.md) | Go | `initTrace()` → `tracekit.Init` | `./out` | `go run ./example/adoption/tun-cake -dir ./out` |
 | [agent-runtime](agent-runtime.md) | Go | `tracing.Init(tracing.FromEnv())` | `./out` | `go run ./example/adoption/agent-runtime -dir ./out` |
 | [fwdstack](fwdstack.md) | Go | `trace.New(trace.Config{...})` | `./out/trace.ndjson` 的父目录 | `go run ./example/adoption/fwdstack -path ./out/trace.ndjson` |
@@ -31,9 +31,9 @@ platoon 是唯一的 Python 项目，所以它的片段是 Python；其余四份
 ## 10 分钟共同路径
 
 1. **加依赖**：Go 项目在 `go.mod` 加
-   `require medivhc/tracekit v0.3.2` 和
-   `replace medivhc/tracekit => github.com/medivhc/tracekit v0.3.2`；
-   Python 项目 `pip install "git+https://github.com/medivhc/tracekit@v0.3.2#subdirectory=sdk/python"`
+   `require medivhc/tracekit v0.5.0` 和
+   `replace medivhc/tracekit => github.com/medivhc/tracekit v0.5.0`；
+   Python 项目 `pip install "git+https://github.com/medivhc/tracekit@v0.5.0#subdirectory=sdk/python"`
    或直接 `PYTHONPATH=/path/to/tracekit/sdk/python`。
 2. **初始化一次**：进程启动时创建 runtime/tracer；目录来自环境变量或启动参数，
    不要在每个请求里重建。
@@ -105,7 +105,8 @@ go test ./example/adoption/tun-cake -count=1 -v
 | certwarden | `03cbf43` | ✅ | v0.1.0 | ACME/HTTP 已完整接线；最新 SDK 兼容测试通过 |
 
 本轮复核用最新 v0.3.2 SDK 覆盖旧 pin，五个项目的 tracing 行为测试全部通过，
-但**没有一个项目升到当前版本**。完整矩阵、反馈与升级清单见
+但**没有一个项目升到当前版本**。v0.5.0 发布候选复核（2026-12-14）仍为
+**5/5 通过**。完整矩阵、反馈与升级清单见
 [`wt-acceptance-v04.md`](wt-acceptance-v04.md)；可重复执行
 `WT_ROOT=/home/appen/repos ./scripts/wt-acceptance.sh --latest`。
 

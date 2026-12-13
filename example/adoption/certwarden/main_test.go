@@ -25,9 +25,9 @@ func TestGuideEmitsCertificateAndHTTPEvents(t *testing.T) {
 	}
 	for _, want := range []string{
 		"trace.start", "process.start", "process.stop",
-		"cert.issue.start", "acme.issue.start", "acme.issue.done",
-		"acme.issue.error", "cert.issue.error", "cert.save.done",
-		"cert.distribute", "cert.reload",
+		"acme.issue.start", "acme.issue.done", "acme.issue.error",
+		"cert.save.start", "cert.save.done",
+		"bundle.build.start", "bundle.build.done",
 		"http.request.start", "http.request.end", "trace.stop",
 	} {
 		if names[want] == 0 {
@@ -58,7 +58,7 @@ func TestGuideEmitsCertificateAndHTTPEvents(t *testing.T) {
 			}
 		}
 		switch ev.Name {
-		case "acme.issue.error", "cert.issue.error":
+		case "acme.issue.error":
 			if ev.Level != tracekit.LevelError {
 				t.Fatalf("%s level = %v, want error", ev.Name, ev.Level)
 			}
@@ -67,7 +67,7 @@ func TestGuideEmitsCertificateAndHTTPEvents(t *testing.T) {
 				t.Fatalf("%s trace=%#x, want root %#x", ev.Name, ev.TraceID, rootTrace)
 			}
 		}
-		if strings.HasPrefix(ev.Name, "acme.") || strings.HasPrefix(ev.Name, "cert.") {
+		if strings.HasPrefix(ev.Name, "acme.") || strings.HasPrefix(ev.Name, "cert.") || strings.HasPrefix(ev.Name, "bundle.") {
 			domain, _ := ev.KV["domain"].(string)
 			if domain == "" {
 				t.Fatalf("%s missing domain", ev.Name)

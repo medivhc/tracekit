@@ -4,7 +4,7 @@
 > 目标：数据面照常转发；trace 写盘失败时自动降级为内存 ring，不阻塞、
 > 不 panic；一次请求一条 trace。
 > 状态：`wt-tracekit`（`de62409`）已合入 main；依赖 pin 在 **v0.1.0**，
-> 建议升 v0.3.2。`cmd/fwdstack` 目前是配置校验工具，**没有接数据面 tracer**，
+> 建议升 v0.5.0。`cmd/fwdstack` 目前是配置校验工具，**没有接数据面 tracer**，
 > 见 [issue #5](https://github.com/medivhc/fwdstack/issues/5)。
 
 ## 1. 先看结论
@@ -26,11 +26,11 @@ require medivhc/tracekit v0.1.0
 replace medivhc/tracekit => github.com/medivhc/tracekit v0.1.0
 ```
 
-升到 v0.3.2 即可复用 `tracekitx` 的 `Middleware`、`EmitError`、稳定错误语义：
+升到 v0.5.0 即可复用 `tracekitx` 的 `Middleware`、`EmitError`、稳定错误语义：
 
 ```go
-require medivhc/tracekit v0.3.2
-replace medivhc/tracekit => github.com/medivhc/tracekit v0.3.2
+require medivhc/tracekit v0.5.0
+replace medivhc/tracekit => github.com/medivhc/tracekit v0.5.0
 ```
 
 ## 3. 快速接入片段（可复制可跑）
@@ -263,7 +263,7 @@ jq 'select(.event == "udp.deliver")' ./out/*.ndjson
 
 ## 10. 状态与后续
 
-- `wt-tracekit` 已合入 main；依赖仍是 v0.1.0，建议升 v0.3.2。
+- `wt-tracekit` 已合入 main；依赖仍是 v0.1.0，建议升 v0.5.0。
 - `cmd/fwdstack/main.go` 仍是配置工具：合并后应补进程级 `trace.New` 和一个
   从 `run()` 入口断言的 `TestTraceSmoke`。
 - 新增 route/udp/icmp 事件时同步更新项目测试与本文事件表。
