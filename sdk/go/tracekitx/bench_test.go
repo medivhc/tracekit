@@ -49,6 +49,59 @@ func BenchmarkSDKEmitError(b *testing.B) {
 	}
 }
 
+// sdkSamplingBenchmark emits the same event under a runtime whose sampling
+// state is fixed by the caller. Keeping the call identical means the only
+// difference between the on/off variants is whether tracekit records the
+// event.
+func sdkSamplingBenchmark(b *testing.B, rt *Runtime) {
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		rt.EmitRoot(LevelInfo, "queue.enqueue",
+			Str("queue", "inbound"),
+			Int("len", int64(i)),
+			Bool("sampled", false),
+		)
+	}
+}
+
+// BenchmarkSDKSamplingOff measures the TRACE=off path. InitFromEnv returns a
+// disabled runtime in this case, so EmitRoot's ready() check short-circuits
+// before any span or field work. This is the floor for trace overhead: the
+// caller still pays the SDK call, but nothing is encoded or ringed.
+func BenchmarkSDKSamplingOff(b *testing.B) {
+	rt := &Runtime{disabled: true}
+	sdkSamplingBenchmark(b, rt)
+}
+
+// BenchmarkSDKSamplingFiltered measures an enabled tracer whose MinLevel drops
+// the emitted level before the ring. It isolates the wrapper and level-check
+// cost: no encoding, no ring slot, no persistence.
+func BenchmarkSDKSamplingFiltered(b *testing.B) {
+	rt, err := Init(Config{
+		Capacity: 65536,
+		Service:  "bench",
+		MinLevel: LevelError,
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer rt.Close()
+	sdkSamplingBenchmark(b, rt)
+}
+
+// BenchmarkSDKSamplingOn measures a fully enabled memory-only runtime, where
+// the event is encoded and written into the ring. The delta against
+// BenchmarkSDKSamplingOff is the cost of actually sampling the trace.
+func BenchmarkSDKSamplingOn(b *testing.B) {
+	rt, err := Init(Config{Capacity: 65536, Service: "bench"})
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer rt.Close()
+	sdkSamplingBenchmark(b, rt)
+}
+
 // sdkQueryCorpus materializes the shared fixed workload and returns a
 // memory-only runtime. The query filter names the corpus directory explicitly,
 // so Init's trace.start event (memory ring only) never enters the result.
