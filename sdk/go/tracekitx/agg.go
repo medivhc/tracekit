@@ -1,16 +1,13 @@
 package tracekitx
 
 import (
-	"encoding/json"
 	"fmt"
 	"math"
 	"sort"
-	"strconv"
 	"strings"
-	"time"
 
 	"medivhc/tracekit"
-	"medivhc/tracekit/internal/tkwire"
+	"medivhc/tracekit/internal/agg"
 )
 
 // Aggregate modes accepted by Aggregate and AggregateGroups. They match the
@@ -42,56 +39,6 @@ type AggResult struct {
 	Value   float64 `json:"value"`
 }
 
-// aggAccumulator is the shared reduction state for scalar and grouped
-// aggregates. It records the counters, running sum and (for p95) the samples
-// so both entry points apply identical rules for missing, non-numeric and
-// non-finite values.
-type aggAccumulator struct {
-	result AggResult
-	sum    float64
-	values []float64
-}
-
-// add folds one event into the accumulator.
-func (a *aggAccumulator) add(mode, field string, ev tracekit.Event) {
-	a.result.Events++
-	if mode == AggCount {
-		a.result.Samples++
-		return
-	}
-	raw, ok := ev.KV[field]
-	if !ok {
-		a.result.Skipped++
-		return
-	}
-	value, ok := aggregateNumber(raw)
-	if !ok {
-		a.result.Skipped++
-		return
-	}
-	a.result.Samples++
-	a.sum += value
-	if mode == AggP95 {
-		a.values = append(a.values, value)
-	}
-}
-
-// finish writes the reduced value into result.Value for mode.
-func (a *aggAccumulator) finish(mode string) {
-	switch mode {
-	case AggCount:
-		a.result.Value = float64(a.result.Events)
-	case AggSum:
-		a.result.Value = a.sum
-	case AggAvg:
-		if a.result.Samples > 0 {
-			a.result.Value = a.sum / float64(a.result.Samples)
-		}
-	case AggP95:
-		a.result.Value = nearestRank(a.values, 0.95)
-	}
-}
-
 // Aggregate reduces one numeric kv field with sum, avg or p95, or counts
 // matching events with count. An empty Dir/Files filter uses the runtime's
 // segment directory, matching Query. It remains available after Close.
@@ -103,19 +50,17 @@ func (r *Runtime) Aggregate(f tracekit.QueryFilter, mode, field string) (AggResu
 	if err := validateAggMode(mode); err != nil {
 		return AggResult{}, err
 	}
-	if mode == AggCount {
-		// Count is field-independent; keep the output shape stable.
-		field = ""
-	} else if field == "" {
-		return AggResult{}, aggFieldError()
+	field, err := normalizeAggField(mode, field)
+	if err != nil {
+		return AggResult{}, err
 	}
-	acc := &aggAccumulator{result: AggResult{Agg: mode, Field: field}}
 	if !r.ready() {
-		return acc.result, nil
+		return AggResult{Agg: mode, Field: field}, nil
 	}
-	f = r.withDefaultDir(f)
+	f = withDefaultDir(r, f)
 
-	err := tracekit.Scan(f, func(ev tracekit.Event) error {
+	acc := newAggAccumulator(mode, field)
+	err = tracekit.Scan(f, func(ev tracekit.Event) error {
 		acc.add(mode, field, ev)
 		return nil
 	})
@@ -153,19 +98,16 @@ func (r *Runtime) AggregateGroups(
 	if !r.ready() {
 		return []AggResult{}, nil
 	}
-	f = r.withDefaultDir(f)
+	f = withDefaultDir(r, f)
 
 	groups := make(map[string]*aggAccumulator)
 	err = tracekit.Scan(f, func(ev tracekit.Event) error {
 		key := aggregateGroupKey(ev, groupBy)
 		acc := groups[key]
 		if acc == nil {
-			acc = &aggAccumulator{result: AggResult{
-				Agg:     mode,
-				Field:   field,
-				GroupBy: groupBy,
-				Group:   key,
-			}}
+			acc = newAggAccumulator(mode, field)
+			acc.result.GroupBy = groupBy
+			acc.result.Group = key
 			groups[key] = acc
 		}
 		acc.add(mode, field, ev)
@@ -192,7 +134,60 @@ func (r *Runtime) AggregateGroups(
 	return results, nil
 }
 
-// validateAggMode rejects any mode outside the four canonical strings.
+// aggAccumulator folds events into one aggregate row. Aggregate uses a single
+// accumulator for its ungrouped result and AggregateGroups keeps one per group,
+// so both share the sample/skip/p95 bookkeeping.
+type aggAccumulator struct {
+	result AggResult
+	sum    float64
+	values []float64
+}
+
+func newAggAccumulator(mode, field string) *aggAccumulator {
+	return &aggAccumulator{result: AggResult{Agg: mode, Field: field}}
+}
+
+// add folds one event into the row. Count mode treats every selected event as a
+// sample; numeric modes skip a missing or non-numeric field.
+func (a *aggAccumulator) add(mode, field string, ev tracekit.Event) {
+	a.result.Events++
+	if mode == AggCount {
+		a.result.Samples++
+		return
+	}
+	raw, ok := ev.KV[field]
+	if !ok {
+		a.result.Skipped++
+		return
+	}
+	value, ok := aggregateNumber(raw)
+	if !ok {
+		a.result.Skipped++
+		return
+	}
+	a.result.Samples++
+	a.sum += value
+	if mode == AggP95 {
+		a.values = append(a.values, value)
+	}
+}
+
+// finish writes the reduced value for the row.
+func (a *aggAccumulator) finish(mode string) {
+	switch mode {
+	case AggCount:
+		a.result.Value = float64(a.result.Events)
+	case AggSum:
+		a.result.Value = a.sum
+	case AggAvg:
+		if a.result.Samples > 0 {
+			a.result.Value = a.sum / float64(a.result.Samples)
+		}
+	case AggP95:
+		a.result.Value = nearestRank(a.values, 0.95)
+	}
+}
+
 func validateAggMode(mode string) error {
 	switch mode {
 	case AggCount, AggSum, AggAvg, AggP95:
@@ -236,124 +231,25 @@ func normalizeGroupBy(groupBy string) (string, error) {
 }
 
 func aggregateGroupKey(ev tracekit.Event, groupBy string) string {
-	switch groupBy {
-	case "level":
-		return ev.Level.String()
-	case "event":
-		return ev.Name
-	case "trace":
-		return tkwire.FormatID(ev.TraceID)
-	case "span":
-		return tkwire.FormatID(ev.SpanID)
-	case "parent":
-		return tkwire.FormatID(ev.ParentID)
-	}
-	key := strings.TrimPrefix(groupBy, "kv:")
-	raw, ok := ev.KV[key]
-	if !ok {
-		return "(missing)"
-	}
-	return formatAggValue(raw)
+	return agg.GroupKey(ev, groupBy)
 }
 
 // aggregateNumber accepts the JSON number types produced by DecodeLine plus a
 // string that is either a number or a Go duration ("5ms"). Non-finite values
 // are rejected so sum/avg/p95 never emit NaN or Inf.
 func aggregateNumber(v any) (float64, bool) {
-	var value float64
-	switch x := v.(type) {
-	case json.Number:
-		f, err := x.Float64()
-		if err != nil {
-			return 0, false
-		}
-		value = f
-	case float64:
-		value = x
-	case float32:
-		value = float64(x)
-	case int:
-		value = float64(x)
-	case int8:
-		value = float64(x)
-	case int16:
-		value = float64(x)
-	case int32:
-		value = float64(x)
-	case int64:
-		value = float64(x)
-	case uint:
-		value = float64(x)
-	case uint8:
-		value = float64(x)
-	case uint16:
-		value = float64(x)
-	case uint32:
-		value = float64(x)
-	case uint64:
-		value = float64(x)
-	case string:
-		if f, err := strconv.ParseFloat(x, 64); err == nil {
-			value = f
-		} else if d, err := time.ParseDuration(x); err == nil {
-			value = float64(d)
-		} else {
-			return 0, false
-		}
-	default:
-		return 0, false
-	}
-	if math.IsNaN(value) || math.IsInf(value, 0) {
+	value, ok := agg.NumericValue(v)
+	if !ok || math.IsNaN(value) || math.IsInf(value, 0) {
 		return 0, false
 	}
 	return value, true
 }
 
 func nearestRank(values []float64, percentile float64) float64 {
-	if len(values) == 0 {
-		return 0
-	}
-	sort.Float64s(values)
-	rank := int(math.Ceil(percentile * float64(len(values))))
-	if rank < 1 {
-		rank = 1
-	}
-	if rank > len(values) {
-		rank = len(values)
-	}
-	return values[rank-1]
+	return agg.NearestRank(values, percentile)
 }
 
 // formatAggValue renders kv group keys like the CLI and Python SDK.
 func formatAggValue(v any) string {
-	switch x := v.(type) {
-	case nil:
-		return "null"
-	case string:
-		return quoteAggValue(x)
-	case bool:
-		return strconv.FormatBool(x)
-	case json.Number:
-		return x.String()
-	case float64:
-		return strconv.FormatFloat(x, 'g', -1, 64)
-	case float32:
-		return strconv.FormatFloat(float64(x), 'g', -1, 64)
-	case int64:
-		return strconv.FormatInt(x, 10)
-	case uint64:
-		return strconv.FormatUint(x, 10)
-	default:
-		if b, err := json.Marshal(x); err == nil {
-			return string(b)
-		}
-		return fmt.Sprint(x)
-	}
-}
-
-func quoteAggValue(s string) string {
-	if s == "" || strings.ContainsAny(s, " \t\r\n\"'=\\") {
-		return strconv.Quote(s)
-	}
-	return s
+	return agg.FormatValue(v)
 }

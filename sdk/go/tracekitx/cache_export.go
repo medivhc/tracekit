@@ -74,7 +74,7 @@ func LoadSegmentIndex(path string) (*SegmentIndex, error) {
 // Dir/Files filter) and returns metadata for the selected files. It does not
 // write the cache; call SegmentIndex.Save or use "tracekit index" for that.
 func (r *Runtime) BuildIndex(f tracekit.QueryFilter) (*SegmentIndex, error) {
-	f = r.withDefaultDir(f)
+	f = withDefaultDir(r, f)
 	idx, err := tracekit.BuildSegmentIndex(f)
 	if err != nil {
 		return nil, fmt.Errorf("tracekitx: build index: %w", err)
@@ -93,10 +93,10 @@ func (r *Runtime) LoadIndex(path string) (*SegmentIndex, error) {
 // the segments; a non-nil error means the filter or filesystem could not be
 // read, not that the cache needs a rebuild. Use IndexCheck.OK for that.
 func (r *Runtime) CheckIndex(idx *SegmentIndex, f tracekit.QueryFilter) (IndexCheck, error) {
-	f, err := r.resolveFilter(f, "check index")
-	if err != nil {
+	if err := checkFilterDir("check index", f); err != nil {
 		return IndexCheck{}, err
 	}
+	f = withDefaultDir(r, f)
 	check, err := idx.Check(f)
 	if err != nil {
 		return IndexCheck{}, fmt.Errorf("tracekitx: check index: %w", err)
@@ -108,33 +108,42 @@ func (r *Runtime) CheckIndex(idx *SegmentIndex, f tracekit.QueryFilter) (IndexCh
 // empty filter uses the runtime's segment directory, matching Query. Like
 // Query, Export remains available after Close.
 func (r *Runtime) Export(w io.Writer, f tracekit.QueryFilter, opts ExportOptions) (ExportStats, error) {
+	return r.exportTo(f, func(f tracekit.QueryFilter) (ExportStats, error) {
+		return tracekit.Export(w, f, opts)
+	})
+}
+
+// ExportFile writes an export to path atomically. It refuses to replace an
+// existing file unless opts.Overwrite is set.
+func (r *Runtime) ExportFile(path string, f tracekit.QueryFilter, opts ExportOptions) (ExportStats, error) {
+	return r.exportTo(f, func(f tracekit.QueryFilter) (ExportStats, error) {
+		return tracekit.ExportFile(path, f, opts)
+	})
+}
+
+// exportTo applies the shared readiness and filter checks used by Export and
+// ExportFile so both entry points resolve Dir, reject a file-valued Dir and
+// wrap core failures identically.
+func (r *Runtime) exportTo(
+	f tracekit.QueryFilter, run func(tracekit.QueryFilter) (ExportStats, error),
+) (ExportStats, error) {
 	if !r.ready() {
 		return ExportStats{}, nil
 	}
-	var err error
-	if f, err = r.resolveFilter(f, "export"); err != nil {
+	f, err := r.exportFilter(f)
+	if err != nil {
 		return ExportStats{}, err
 	}
-	stats, err := tracekit.Export(w, f, opts)
+	stats, err := run(f)
 	if err != nil {
 		return stats, fmt.Errorf("tracekitx: export: %w", err)
 	}
 	return stats, nil
 }
 
-// ExportFile writes an export to path atomically. It refuses to replace an
-// existing file unless opts.Overwrite is set.
-func (r *Runtime) ExportFile(path string, f tracekit.QueryFilter, opts ExportOptions) (ExportStats, error) {
-	if !r.ready() {
-		return ExportStats{}, nil
+func (r *Runtime) exportFilter(f tracekit.QueryFilter) (tracekit.QueryFilter, error) {
+	if err := checkFilterDir("export", f); err != nil {
+		return f, err
 	}
-	var err error
-	if f, err = r.resolveFilter(f, "export"); err != nil {
-		return ExportStats{}, err
-	}
-	stats, err := tracekit.ExportFile(path, f, opts)
-	if err != nil {
-		return stats, fmt.Errorf("tracekitx: export: %w", err)
-	}
-	return stats, nil
+	return withDefaultDir(r, f), nil
 }

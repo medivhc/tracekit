@@ -1,15 +1,15 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
 	"medivhc/tracekit"
+	"medivhc/tracekit/internal/agg"
+	"medivhc/tracekit/internal/tktext"
 	"medivhc/tracekit/internal/tkwire"
 )
 
@@ -168,36 +168,15 @@ func writeEventLogfmt(w io.Writer, ev *tracekit.Event) error {
 // byte-identical, so the canonical list lives in the core package.
 var eventCSVHeader = tracekit.EventCSVHeader
 
+// formatKVValue renders a kv value for text/logfmt output. The rule is shared
+// with the SDK's group-key renderer so both print the same bytes.
 func formatKVValue(v any) string {
-	switch x := v.(type) {
-	case nil:
-		return "null"
-	case string:
-		return quoteIfAmbiguous(x)
-	case bool:
-		return strconv.FormatBool(x)
-	case json.Number:
-		return x.String()
-	case float64:
-		return strconv.FormatFloat(x, 'g', -1, 64)
-	case int64:
-		return strconv.FormatInt(x, 10)
-	case uint64:
-		return strconv.FormatUint(x, 10)
-	default:
-		if b, err := json.Marshal(x); err == nil {
-			return string(b)
-		}
-		return fmt.Sprint(x)
-	}
+	return agg.FormatValue(v)
 }
 
 // quoteIfAmbiguous keeps simple values bare (path=/a, queue=inbound) and quotes
 // anything containing separators or whitespace so the line stays parseable by
-// eye and by shell tools.
+// eye and by shell tools. The rule is shared with the SDK's group-key renderer.
 func quoteIfAmbiguous(s string) string {
-	if s == "" || strings.ContainsAny(s, " \t\r\n\"'=\\") {
-		return strconv.Quote(s)
-	}
-	return s
+	return tktext.BareOrQuoted(s)
 }
