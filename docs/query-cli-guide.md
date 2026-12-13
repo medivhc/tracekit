@@ -620,6 +620,7 @@ go test ./cmd/tracekit -run 'TestQuery' -v
 - 输出格式/stdin：[`p3-query-ux.md`](p3-query-ux.md)、
   [`t07-query-cli-ux.md`](t07-query-cli-ux.md)
 - stats/tail/agg 可复制命令：[`query-stats-tail-agg.md`](query-stats-tail-agg.md)
+- 聚合查询实战配方：[`query-aggregation-examples.md`](query-aggregation-examples.md)
 - 聚合与 SDK 错误语义：[`t09-query-polish.md`](t09-query-polish.md)
 - 输出稳定性与重复运行验证：[`query-output-stability.md`](query-output-stability.md)
 - 基准与复现：[`benchmarks.md`](benchmarks.md)
