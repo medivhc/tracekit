@@ -601,7 +601,9 @@ tracekit bridge info  --db ./trace.db --json
 - `--level warn` 是“warn 及以上”，不是“仅 warn”；只看 warn/error 用
   `--levels warn,error`，不需要再 `grep`。`--levels` 与 `--level` 同时给出时
   取交集。
-- 没有匹配是成功退出（退出码 0），空输出不代表命令失败；路径/语法错误才报错。
+- 没有匹配是成功退出（退出码 0），空输出不代表命令失败；参数/路径/坏行错误
+  返回 1，未知或缺少子命令返回 2，错误只写 stderr。帮助（`help`/`-h`/`--help`）
+  写 stdout 并返回 0。完整表格见 [CLI API 参考](api-reference/cli.md#0-退出码与输出流)。
 
 ## 5. 验证与延伸阅读
 

@@ -30,7 +30,7 @@
 | 配置错误 | `errors.Is(err, ErrInvalidConfig)` | 抛 `ErrInvalidConfig`（`ValueError` 子类） | 退出码 1 + `tracekit <cmd>:` | Python 保持向后兼容 |
 | 关闭后 flush | `ErrClosed` | `ErrClosed` | N/A（每次进程） | 两端文案均为 `tracekit: closed` |
 | 关闭后 emit | 计数 `Stats.Rejected` | 计数 `stats().rejected` | N/A | 关闭水位后不写 ring |
-| 查询错误 | `tracekitx: query:` 前缀 + `%w` | `QueryError` 带 `<path>:<line>` 与底层原因 | `tracekit query:` 前缀 | CLI 退出码 1；用法错误 2 |
+| 查询错误 | `tracekitx: query:` 前缀 + `%w` | `QueryError` 带 `<path>:<line>` 与底层原因 | `tracekit query:` 前缀 | CLI 参数/路径/数据错误 1；未知或缺少子命令 2 |
 | 8 MiB 行上限 | 文件/stdin 均为 8 MiB | `MAX_LINE_BYTES` 同 | 同 | 超限报 `line exceeds` / `line too long` |
 | 文件尾部半行 | 忽略 | `scan` 忽略 | 忽略 | 写者可能尚未写完 |
 | stdin 尾行无换行 | N/A（Go SDK 读文件） | N/A | 仍解码 | pipe EOF 是最终边界 |

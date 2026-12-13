@@ -13,9 +13,20 @@ tracekit bridge  sync|query|stats|info [flags]
 tracekit version
 ```
 
-没有匹配是成功退出（退出码 `0`）；参数、路径、过滤语法或坏行错误返回 `1`；
-未知子命令/缺少子命令返回 `2`。错误信息带前缀（如 `tracekit query:`）和修复
-提示。
+## 0. 退出码与输出流
+
+| 结果 | 退出码 | 输出流 |
+| --- | --- | --- |
+| 有匹配、无匹配（空结果）、`help`/`-h`/`--help`、`version`、`--examples` | `0` | 正常结果与帮助写 stdout |
+| 参数/来源/过滤/时间/格式/聚合错误，路径不存在、不可读、坏行 | `1` | stderr，前缀 `tracekit <cmd>:` |
+| 缺少子命令、未知子命令（含直接运行 `tracekit`） | `2` | stderr，usage |
+
+错误只写 stderr、不污染 stdout；`tracekit help`、`-h`、`--help` 与
+`tracekit query --help` 写 stdout 并返回 `0`。空目录与无命中是合法结果
+（`0` + 空 stdout）；`--skip-bad` 跳过坏行后命令仍成功。数据错误信息带
+`文件:行号`，便于定位。二进制级契约由
+[`cmd/tracekit/exit_contract_test.go`](../../cmd/tracekit/exit_contract_test.go)
+固定，文档表格也由该测试校验。
 
 ## 1. 选择参数（query/stats/tail 共用）
 

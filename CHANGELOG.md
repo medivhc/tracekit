@@ -24,6 +24,15 @@ version and remains `1`.
 
 ### Fixed
 
+- CLI 退出码/帮助输出流契约（p43-cli-exit-contract）：新增二进制级
+  [`cmd/tracekit/exit_contract_test.go`](cmd/tracekit/exit_contract_test.go)，
+  直接构建 `tracekit` 并校验：成功、空结果、`help`/`version`/`--examples`
+  返回 `0`；参数、过滤、路径与坏行错误返回 `1`，只写 stderr 且带
+  `tracekit <cmd>:` 前缀；只有未知/缺少子命令返回 `2`。修复顶层
+  `help`/`-h`/`--help` 仍写 stderr 的问题，统一写 stdout 并返回 `0`
+  （`query --help` 原本已是 stdout）。`docs/api-reference/cli.md` 新增退出码
+  表格，`docs/contract-matrix.md` 与 query 指南同步措辞；文档表格也由该测试
+  校验，避免再次漂移。
 - 文档版本同步：`docs/api-reference.md` 与 `docs/api-reference/*.md` 里的模块
   版本从 `0.3.0` 更新为 `sdk/VERSION` 的 `0.3.1`，修复 `TestReleaseMetadata`
   在 `main` 上已有的 api-reference 版本漂移失败（P42 轮次顺带修正）。
