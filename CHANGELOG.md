@@ -83,6 +83,11 @@ version and remains `1`.
 
 ### Changed
 
+- 基准复测并入最新 main（P44-B）：`p44-bench-iter` rebase 到
+  `main@3d31110`（含 t16/t18/t19）后重跑 Go 热路径、查询、固定负载、CLI 与
+  Python SDK，并按 t16 的新门禁（3 次尝试 × 3 轮 + `TestBenchBaselineContract`）
+  复核，第一轮尝试即全绿。关键路径与 §15 同档，无需改运行时或
+  `bench/baseline.json`；数字见 [`docs/benchmarks.md`](docs/benchmarks.md) §17。
 - 基准门禁抗抖动（T-18）：`TestBenchRegressionGate` 对每个 Go 指标最多做 3 次
   尝试、每次 3 轮并取全局最优，只有重试后仍超过基线 +10% 才失败；失败信息
   明确写出尝试次数，避免共享机器抖动被误报为合并阻断。新增始终运行的
@@ -92,6 +97,9 @@ version and remains `1`.
 
 ### Fixed
 
+- 基准文档断档（P44-B）：T-18 合并 `docs/benchmarks.md` 时整段覆盖了 §15
+  （P44 复测），但开头导语仍在引用它。本次从 p44 原始提交恢复 §15，并新增
+  §17 记录 rebase 后的复测，保证 §14→§15→§16→§17 连续可查。
 - Python 契约测试守卫（T-17）：`test_py_contract.StatsContractTest` 的 CLI 对照
   用例在未设置 `TRACEKIT_BIN` 时按文档跳过，避免本地 `unittest discover` 因空
   二进制路径报 `PermissionError`。
