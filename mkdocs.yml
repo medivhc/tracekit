@@ -87,6 +87,7 @@ nav:
       - 读侧契约（stats/tail/agg/异常）: sdk-py-contract.md
       - 跨语言 SDK 设计: t12-sdk.md
       - API 参考: api-reference/python.md
+      - 索引缓存与流式导出: python-sdk/cache-export.md
       - 可运行示例: sdk/examples/README.md
   - Go SDK:
       - 使用指南: sdk/go.md

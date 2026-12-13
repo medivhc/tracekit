@@ -33,6 +33,9 @@
 
 **目标版本**：v0.5.0（兼容 minor，新增 API 只做加法）。
 
+> 落地状态：Go/CLI 见 [SDK 缓存与批量导出](sdk-cache-export.md)，Python 见
+> [Python SDK：索引缓存与流式导出](python-sdk/cache-export.md)。
+
 ### 2.1 问题陈述
 
 1. **重复扫描**：`tracekitx.Runtime.Query`、Python `Reader.query` 与 CLI
@@ -54,7 +57,7 @@
 | 交付 | 说明 |
 | --- | --- |
 | `tracekitx.SegmentIndex`（Go） | 以 `(path, size, mtime_ns)` 为键，记录每个分段的 `bytes`、`lines`、`min_ts`、`max_ts`、`events`（事件名→计数）、`levels`（级别→计数）、`schema`、`bad_lines` |
-| `tracekit_embed.reader_index`（Python） | 同名字段与 JSON 形状，复用同一份索引文件 |
+| `tracekit_embed.SegmentIndex` + `build_segment_index` / `Reader.build_index`（Python） | 同名字段与 JSON 形状，复用同一份索引文件；`Reader.load_index` 读取 Go/CLI 缓存 |
 | `tracekit index` 子命令 | 构建/刷新索引：`--dir`、`--out`、`--force`、`--json`；默认写到缓存目录，也可 `--out` 指定 |
 | 查询快路径 | 时间窗不重叠的分段直接跳过；事件名过滤可用 `events` 集合提前排除；索引缺失/不匹配时**自动回退全量扫描**，不改变结果 |
 | 失效规则 | `size` 或 `mtime_ns` 变化即重建该分段；截断/轮转分段按新文件处理；索引写入用临时文件 + 原子 rename |
@@ -67,7 +70,7 @@
 | 交付 | 说明 |
 | --- | --- |
 | `Runtime.Export(w io.Writer, f QueryFilter, opts ExportOptions)`（Go） | 流式写出，`ExportOptions` 含 `Format`（`jsonl`/`json-array`/`csv`）、`Columns`、`Gzip`、`Limit`、`OnProgress` |
-| `Reader.export(dest, format="jsonl", **kwargs)`（Python） | 接受路径或可写文本/二进制流；返回 `ExportStats`，不把结果集整体物化 |
+| `Reader.export(stream, ...)` / `Reader.export_file(path, ...)`（Python） | 接受可写文本/二进制流或路径；返回 `ExportStats`，不把结果集整体物化；文件模式原子写 |
 | `ExportStats` | `matched`、`written`、`skipped`、`bytes`、`errors`、`elapsed`；与 CLI 的跳过计数对齐 |
 | 共享编码器 | CLI `query` 与两个 SDK 复用同一套 JSONL/JSON 数组/CSV 编码规则；CSV 列顺序、时间/ID 格式、`kv` 序列化保持现状 |
 | 安全写入 | 路径模式默认写临时文件后原子替换；`overwrite=false` 时拒绝覆盖；支持 `context`/取消并清理半成品 |

@@ -60,11 +60,13 @@ Python 也是 9 条：业务事件、级别、字段和 `dur` 单位与 Go 示�
 | [`config_preflight.py`](../../../sdk/python/examples/config_preflight.py) | 环境变量配置、`min_level`、禁用/仅内存与非法配置 |
 | [`threaded_workers.py`](../../../sdk/python/examples/threaded_workers.py) | 线程池共用 tracer、每 job 一个 span、关闭后拒绝计数 |
 | [`slo_report.py`](../../../sdk/python/examples/slo_report.py) | 2xx/4xx/5xx、整体/路由 p95 与最慢请求 |
+| [`cache_export.py`](../../../sdk/python/examples/cache_export.py) | 构建/加载段级索引，流式导出 jsonl/csv/gzip |
 
 ```bash
 PYTHONPATH=sdk/python python3 sdk/python/examples/config_preflight.py
 PYTHONPATH=sdk/python python3 sdk/python/examples/threaded_workers.py
 PYTHONPATH=sdk/python python3 sdk/python/examples/slo_report.py
+PYTHONPATH=sdk/python python3 sdk/python/examples/cache_export.py
 ```
 
 ## 用 CLI 读取与导出

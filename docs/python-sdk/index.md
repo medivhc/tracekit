@@ -123,6 +123,8 @@ Python 写路径约 122k–126k events/s（内存）、121k–124k（落盘）�
 - [Python SDK 使用指南](../sdk/python.md)：安装、contextvars、HTTP/DB 埋点、FAQ。
 - [生命周期与关闭语义](../t06-python-sdk.md)：与 Go 对齐的关闭/拒绝/统计语义。
 - [读侧契约](../sdk-py-contract.md)：stats、tail 顺序、聚合排序、CSV 与异常。
+- [索引缓存与流式导出](cache-export.md)：`Reader.build_index`/`load_index`、
+  `SegmentIndex.save`、`Reader.export/export_file`、gzip/取消/原子写。
 - [跨语言 SDK 设计](../t12-sdk.md)：为什么以 NDJSON 为唯一契约。
 - [Python API 参考](../api-reference/python.md)：公开符号、签名与默认值。
 - [SDK 接入 5 步](../sdk-quickstart.md)：Go/Python 共同的最小接入路径。

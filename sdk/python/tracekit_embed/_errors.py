@@ -57,3 +57,13 @@ class QueryError(TracekitError, ValueError):
     Subclasses ``ValueError`` because the historical read SDK raised it for
     invalid filters as well as malformed segments.
     """
+
+
+class ExportError(TracekitError, RuntimeError):
+    """Raised when a streaming export cannot be written.
+
+    Covers unknown formats/CSV columns, a nil stream, an existing target
+    without ``overwrite=True`` and cancellation between events. Mirrors the
+    errors returned by Go ``tracekit.Export``/``ExportFile`` while keeping
+    malformed-segment failures as :class:`QueryError`.
+    """

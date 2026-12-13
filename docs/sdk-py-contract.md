@@ -125,7 +125,8 @@ PYTHONPATH=sdk/python TRACEKIT_BIN=/tmp/tracekit \
 | `TracekitError` | `Exception` | 所有 SDK 主动错误的公共基类 |
 | `ErrInvalidConfig` | `ValueError` | `Config.capacity/segment_bytes/flush_interval` 为负、非法 `min_level`、`dir` 指向普通文件 |
 | `ErrClosed` | `RuntimeError` | `close()` 后调用 `flush()` |
-| `QueryError` | `ValueError` | 坏段/坏行、非法过滤、非法聚合参数、`since > until` |
+| `QueryError` | `ValueError` | 坏段/坏行、非法过滤、非法聚合参数、`since > until`、索引版本/格式错误 |
+| `ExportError` | `RuntimeError` | 未知导出格式/CSV 列、空流、目标已存在、导出取消 |
 
 具体类都同时继承 `TracekitError` 和历史内置基类，因此新代码可以
 `except TracekitError` 统一兜底，旧代码的 `except ValueError` /

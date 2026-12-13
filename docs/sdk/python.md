@@ -226,6 +226,12 @@ CSV 列顺序固定为
 `agg,field,group_by,group,value,events,samples,skipped`。逐条事件需要 JSON 时用
 `Event.to_json()` 或 `Event.to_dict()`。
 
+需要复用段级索引或流式导出逐条事件时，用 `Reader.build_index()`/
+`Reader.load_index()` 与 `Reader.export()`/`Reader.export_file()`；索引文件与
+Go/CLI 共用 `.tracekit-index.json`，导出支持 `jsonl`/`json-array`/`csv`、gzip、
+取消和原子写。完整示例见
+[Python SDK：段级索引缓存与流式批量导出](../python-sdk/cache-export.md)。
+
 ### 4.3 CLI 导出
 
 Python 写出的分段与 Go 完全一致，可以直接用 CLI：

@@ -562,6 +562,11 @@ class QueryFilter:
     limit: int = 0
     skip_bad: bool = False
 
+    # Optional SegmentIndex from ``build_segment_index``/``load_segment_index``.
+    # Like Go ``QueryFilter.Index`` it is a pure optimization: missing or stale
+    # entries fall back to scanning the segment.
+    index: Any = None
+
     # Normalized fields are filled by __post_init__.
     trace_id: Optional[int] = _dc_field(init=False, default=None, repr=False)
     span_id: Optional[int] = _dc_field(init=False, default=None, repr=False)
@@ -779,6 +784,23 @@ def _match_class(pattern: str, char: str) -> Tuple[bool, str]:
 # File selection and scanning
 
 
+@dataclass
+class ScanStats:
+    """Counters for one scan pass, mirroring Go ``tracekit.ScanStats``.
+
+    ``files`` is counted after an optional :class:`SegmentIndex` removed
+    skippable files. ``lines`` counts complete non-empty physical lines;
+    ``bad_lines`` counts malformed/oversized lines and ``skipped`` counts the
+    subset silently ignored because ``skip_bad`` was set.
+    """
+
+    files: int = 0
+    lines: int = 0
+    bad_lines: int = 0
+    skipped: int = 0
+    matched: int = 0
+
+
 def _glob_files(pattern: str) -> List[str]:
     return sorted(glob.glob(pattern))
 
@@ -852,28 +874,45 @@ def scan(f: "Union[QueryFilter, str, os.PathLike[str], Sequence[Any], None]" = N
     return _scan(_coerce_filter(f, kwargs))
 
 
-def _scan(f: QueryFilter) -> Iterator[Event]:
+def _scan(f: QueryFilter, stats: Optional[ScanStats] = None) -> Iterator[Event]:
     matched = 0
-    for path in select_files(f):
+    files = select_files(f)
+    if f.index is not None:
+        files = f.index.filter_files(f, files)
+    if stats is not None:
+        stats.files = len(files)
+    for path in files:
         for line_no, raw, too_long in _read_lines(path):
             if too_long:
+                if stats is not None:
+                    stats.bad_lines += 1
                 if f.skip_bad:
+                    if stats is not None:
+                        stats.skipped += 1
                     continue
                 raise QueryError(
                     "%s:%d: line exceeds %d bytes (split the event or use "
                     "skip_bad=True)" % (path, line_no, MAX_LINE_BYTES))
             if raw is None or not raw.strip():
                 continue
+            if stats is not None:
+                stats.lines += 1
             try:
                 event = decode_line(raw)
             except QueryError as exc:
+                if stats is not None:
+                    stats.bad_lines += 1
                 if f.skip_bad:
+                    if stats is not None:
+                        stats.skipped += 1
                     continue
                 raise QueryError("%s:%d: %s" % (path, line_no, exc)) from exc
             if not f.match(event):
                 continue
             yield event
             matched += 1
+            if stats is not None:
+                stats.matched += 1
             if f.limit > 0 and matched >= f.limit:
                 return
 
@@ -930,6 +969,85 @@ class Reader:
     def segments(self) -> List[str]:
         """Alias for :meth:`files`."""
         return self.files()
+
+    def build_index(self, **kwargs: Any) -> Any:
+        """Build a :class:`SegmentIndex` for this reader's selection.
+
+        Mirrors Go ``Runtime.BuildIndex``: it only reads segments and does not
+        write the cache. Call ``index.save(path)`` or use ``tracekit index`` to
+        persist it.
+        """
+        from ._index import build_segment_index
+
+        return build_segment_index(self.filter(**kwargs))
+
+    def load_index(self, path: str) -> Any:
+        """Load a cache written by ``SegmentIndex.save`` or ``tracekit index``."""
+        from ._index import load_segment_index
+
+        return load_segment_index(path)
+
+    def export(
+        self,
+        stream: Any,
+        *,
+        format: str = "jsonl",
+        gzip: bool = False,
+        columns: Optional[Sequence[str]] = None,
+        limit: int = 0,
+        on_progress: Optional[Any] = None,
+        cancel: Optional[Any] = None,
+        **filter_kwargs: Any,
+    ) -> Any:
+        """Stream matching events to ``stream`` without collecting them.
+
+        Keyword-only options mirror Go ``ExportOptions``; all remaining
+        keywords are read filters (``event``, ``levels``, ``skip_bad``, ...).
+        """
+        from ._export import export
+
+        return export(
+            stream,
+            self.filter(**filter_kwargs),
+            format=format,
+            gzip=gzip,
+            columns=columns,
+            limit=limit,
+            on_progress=on_progress,
+            cancel=cancel,
+        )
+
+    def export_file(
+        self,
+        path: str,
+        *,
+        format: str = "jsonl",
+        gzip: bool = False,
+        columns: Optional[Sequence[str]] = None,
+        limit: int = 0,
+        overwrite: bool = False,
+        on_progress: Optional[Any] = None,
+        cancel: Optional[Any] = None,
+        **filter_kwargs: Any,
+    ) -> Any:
+        """Write a streaming export to ``path`` atomically.
+
+        Refuses to replace an existing path unless ``overwrite=True``, matching
+        Go ``Runtime.ExportFile``.
+        """
+        from ._export import export_file
+
+        return export_file(
+            path,
+            self.filter(**filter_kwargs),
+            format=format,
+            gzip=gzip,
+            columns=columns,
+            limit=limit,
+            overwrite=overwrite,
+            on_progress=on_progress,
+            cancel=cancel,
+        )
 
     def scan(self, **kwargs: Any) -> Iterator[Event]:
         return scan(self.filter(**kwargs))
