@@ -152,3 +152,52 @@
 T-40 新增的 `tracekit index --check` 与 `IndexCheck` 为第 4、5 项提供数据：
 可以直接统计 fresh/stale/missing/untracked 的比例，而不必靠查询耗时猜测缓存
 是否生效。
+
+这些问题在 M1 设计评审时定稿；未定稿前不实现对外 API。
+
+## 3. T-39 迭代：接入反馈修复与 SDK 易用性
+
+**主题**：把五项目 W-T 接入回访中“已知但被兼容性约束推迟”的低风险反馈
+一次收口，重点是查询路径拼错时的可诊断性、直接解码的行号上下文，以及
+`EmitError` 截断的可见性。全部改动保持 NDJSON `v:1` 与既有默认行为。
+
+**目标版本**：v0.4.x（补丁/加法 API，不改变默认查询与写入语义）。
+
+### 3.1 交付物
+
+- **查询目录快速失败**：Go `QueryFilter.RequireDir` 与 Python
+  `QueryFilter(require_dir=True)` / `Reader(..., require_dir=True)`；显式开启后
+  缺失目录返回 `query: dir "...": no such file`，空目录仍返回空结果。
+- **目录/文件语义统一**：Go 核心 `Query`/`Scan`/`Files` 对 `Dir` 指向文件
+  直接报错并提示 `Files`；与 Go SDK、Python Reader、CLI 对齐。
+- **解码行号上下文**：Go `DecodeLineAt(line, source, lineNo)`；
+  Python `decode_line(line, source=..., line_no=...)`。`Scan`/`Reader` 继续自动
+  附带 `<path>:<line>`。
+- **错误截断可见**：Go/Python `EmitError` 在 160B 截断时追加
+  `trunc_error=true`（调用方已提供则不覆盖），短错误不新增字段。
+- 文档：`docs/api-reference/core.md`、`go-sdk.md`、`python.md`、
+  `docs/sdk-integration.md`、`docs/sdk-quickstart.md` 与
+  `docs/p18-adoption-iter.md` §5.2 状态同步；CHANGELOG 记录。
+
+### 3.2 验收标准
+
+- **兼容性**：NDJSON `v:1` 不变；未设置 `RequireDir`/`require_dir` 时缺失目录
+  仍返回空结果；`DecodeLine`、`EmitError` 的现有签名与短错误输出不变。
+- **一致性**：Go/Python 对文件当目录、缺失目录（显式开启）、截断标记的行为
+  与文案一致；`go test` 与 Python 单测覆盖两端。
+- **文档**：mkdocs `--strict`、`verify-docs.sh`、`verify-docsite.sh` 通过。
+- **回归**：`go build ./...`、`go vet ./...`、`go test -count=1 ./...` 全绿；
+  Python 3.8 全量单测通过。
+
+### 3.3 非目标
+
+- 不把缺失目录默认改成错误（避免破坏既有“空结果”调用方）。
+- 不引入新的统计计数；截断可见性只通过事件 kv 的加法字段表达。
+- 不修改五项目代码；下游仍按 `docs/adoption/*.md` 的清单自行升级。
+
+### 3.4 开放问题
+
+1. 是否在 v0.5.0 把 `RequireDir` 默认打开并提升为跨语言契约？需要五项目
+   先确认没有依赖“缺失目录 = 空结果”的启动探测。
+2. `trunc_error` 是否需要进入事件目录的 `limits` 模板？当前按普通布尔 kv
+   处理，不占 `clip_bytes`。

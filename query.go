@@ -60,6 +60,13 @@ type QueryFilter struct {
 	// is useful for live segments where a writer crashed mid-line.
 	SkipBad bool
 
+	// RequireDir makes Files, Scan and Query fail when Dir is non-empty and
+	// does not exist. The zero value keeps the historical behavior: a missing
+	// Dir selects no files and returns an empty result. Explicit Files
+	// entries are always required to exist, and a Dir that points at a file
+	// is always an error.
+	RequireDir bool
+
 	// Index optionally supplies cached segment metadata so Scan can skip files
 	// that cannot match. It is purely an optimization: missing, stale, or
 	// incomplete entries fall back to reading the file. See SegmentIndex.
@@ -87,7 +94,7 @@ func (t *Tracer) Query(f QueryFilter) ([]Event, error) {
 	return Query(f)
 }
 
-func collectFiles(files []string, dir string) ([]string, error) {
+func collectFiles(f QueryFilter) ([]string, error) {
 	seen := make(map[string]struct{})
 	var out []string
 	add := func(name string) {
@@ -108,22 +115,34 @@ func collectFiles(files []string, dir string) ([]string, error) {
 		}
 		return nil
 	}
-	for _, f := range files {
-		info, err := os.Stat(f)
+	for _, name := range f.Files {
+		info, err := os.Stat(name)
 		if err != nil {
 			return nil, err
 		}
 		if info.IsDir() {
-			if err := addGlob(filepath.Join(f, "*.ndjson")); err != nil {
+			if err := addGlob(filepath.Join(name, "*.ndjson")); err != nil {
 				return nil, err
 			}
 			continue
 		}
-		add(f)
+		add(name)
 	}
-	if dir != "" {
-		if err := addGlob(filepath.Join(dir, "*.ndjson")); err != nil {
-			return nil, err
+	if f.Dir != "" {
+		info, err := os.Stat(f.Dir)
+		switch {
+		case err != nil:
+			// A missing Dir used to mean "no segments yet"; RequireDir opts
+			// into failing fast, while other I/O errors always surface.
+			if f.RequireDir || !os.IsNotExist(err) {
+				return nil, fmt.Errorf("tracekit: query: dir %q: %w", f.Dir, err)
+			}
+		case !info.IsDir():
+			return nil, fmt.Errorf("tracekit: query: dir %q is a file; use Files for a single segment", f.Dir)
+		default:
+			if err := addGlob(filepath.Join(f.Dir, "*.ndjson")); err != nil {
+				return nil, err
+			}
 		}
 	}
 	sort.Strings(out)

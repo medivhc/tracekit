@@ -19,6 +19,14 @@ version and remains `1`.
   `problems`。新增 `scripts/tests/test_wt_coverage_lib.py`（16 个离线单测）
   与 `scripts/test-wt-audit.sh`，CI 新增 `wt-audit` job；加固说明写入
   [`docs/wt-coverage-audit.md`](docs/wt-coverage-audit.md) §10。
+- 接入反馈修复与 SDK 易用性（T-39）：Go `QueryFilter.RequireDir` 与 Python
+  `QueryFilter(require_dir=True)` / `Reader(..., require_dir=True)` 可按需把
+  缺失目录从“空结果”变成 `query: dir "...": no such file`；空目录仍返回空。
+  新增 Go `DecodeLineAt` 与 Python `decode_line(source=..., line_no=...)`，
+  供自行流式解码的调用方获得 `<path>:<line>` 上下文；Go/Python
+  `EmitError` 在 160B 截断时追加 `trunc_error=true`，短错误不新增字段。
+  文档同步到 `docs/api-reference/core.md`、`go-sdk.md`、`python.md`、
+  `docs/sdk-integration.md` 与 `docs/sdk-quickstart.md`。
 - 五项目真实链路抽样与双 SDK 基准（T-37）：新增
   [`scripts/wt-live-smoke.sh`](scripts/wt-live-smoke.sh)，对 platoon
   pytest 闭环、tun-cake `--run` daemon、agent-runtime `serve`/healthz、
@@ -121,6 +129,10 @@ version and remains `1`.
 
 ### Fixed
 
+- 查询目录语义统一（T-39）：核心 `tracekit.Query`/`Scan`/`Files` 在 `Dir`
+  指向文件时直接返回 `tracekit: query: dir "...": is a file; use Files ...`，
+  不再静默 glob 成空结果；其它无法读取的目录错误也会透出。未设置
+  `RequireDir` 时缺失目录仍保持空结果，避免破坏既有调用方。
 - 修复 t30 两条并行线合并后的 Python 导出回归（T-31）：`_read._write_export`
   用 `ExportStats` 充当扫描计数，触发 `AttributeError: 'ExportStats' object
   has no attribute 'lines'`；现在扫描使用独立的 `ScanStats` 并复制 `skipped`。

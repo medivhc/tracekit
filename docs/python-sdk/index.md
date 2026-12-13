@@ -83,6 +83,10 @@ Unix 时间或 `10m` 这类相对时间）、`min_level`/`levels`、`event` 通�
 操作符、`trace`/`span`/`parent` 和 `limit`。逐项语义见
 [Python 读侧契约](../sdk-py-contract.md)。
 
+目录拼错默认返回空结果；需要快速失败时用
+`Reader("./out", require_dir=True)` 或 `QueryFilter(require_dir=True)`，
+空目录仍返回空结果。
+
 ## 4. 配置
 
 | 字段 | 含义 | 默认 |

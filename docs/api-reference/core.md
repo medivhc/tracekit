@@ -94,6 +94,7 @@
 | `Levels` | `[]Level` | 精确级别集合；与 `MinLevel` 取交集 |
 | `Limit` | `int` | 命中上限，跨文件累计；`0` 表示不限 |
 | `SkipBad` | `bool` | 跳过坏行而不是整次查询失败 |
+| `RequireDir` | `bool` | `Dir` 非空且不存在时报错；零值保持“缺失目录 = 空结果” |
 
 `KVFilter{Key, Value, Op}` 的 `Op` 支持：
 
@@ -113,6 +114,7 @@
 | `Files` | `func Files(QueryFilter) ([]string, error)` | 选择、去重并排序分段 |
 | `MatchEvent` | `func MatchEvent(QueryFilter, Event) bool` | 单事件过滤，语义与 Query 一致 |
 | `DecodeLine` | `func DecodeLine([]byte) (Event, error)` | 解码一行 NDJSON |
+| `DecodeLineAt` | `func DecodeLineAt([]byte, source string, lineNo int) (Event, error)` | 解码一行并把错误前缀为 `source:lineNo` |
 | `ParseID` | `func ParseID(string) (uint64, error)` | 十进制或 `0x` 十六进制 id |
 | `ParseTime` | `func ParseTime(string) (time.Time, error)` | RFC3339、日期、Unix 秒/纳秒 |
 
@@ -135,7 +137,10 @@
 - `Close` 幂等；关闭后 emit 只增加 `Stats.Rejected`，不 panic。
 - `Flush` 在 `Close` 后返回 `ErrClosed`；`Snapshot`/`Query`/`Stats`/`LastError`
   关闭后仍可读。
-- 缺少 `Dir`/`Files` 的 `Query` 返回错误；空目录是合法的“暂无数据”。
+- `Query` 未提供 `Dir`/`Files` 时返回空结果；空目录同样是合法的“暂无数据”。
+  缺失的 `Dir` 默认也按空结果处理；设置 `QueryFilter.RequireDir` 后可改为
+  返回 `tracekit: query: dir "...": no such file`。`Dir` 指向文件始终报错，
+  并提示改用 `Files`。
 - 单行上限 8 MiB；`SkipBad` 只跳过坏行，不掩盖 I/O 错误。
 - `Init` 拒绝负的 `Capacity`/`SegmentBytes`/`FlushInterval`；`SegmentBytes` 和
   `FlushInterval` 为零时使用默认值。

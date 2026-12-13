@@ -8,7 +8,8 @@
 > v0.4.x 只做加法，签名由 `stability_test.go` 编译期固定。
 
 - 环境变量配置 + 进程根 span；
-- nil-safe 的 `Emit`/`EmitError`/`Child`/`Start`/`End`；
+- nil-safe 的 `Emit`/`EmitError`/`Child`/`Start`/`End`；`EmitError`
+  截断 160B 时追加 `trunc_error=true`；
 - HTTP 中间件（`http.request.start/end/panic` + `X-Trace-ID`）；
 - `Clip` 截断工具，便于错误文本/路径字段。
 

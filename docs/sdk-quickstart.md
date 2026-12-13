@@ -320,6 +320,8 @@ TRACE=$(./bin/tracekit query --dir ./out --event span.start \
 | 配置启动即失败 | 非法级别/容量/刷新间隔 | 按错误文本里的变量名修正；Go 用 `errors.Is(err, ErrInvalidConfig)` |
 | `Flush` 返回 `ErrClosed` | 在 `Close` 之后调用 | 把 `Flush` 放在 `Close` 前；关闭后读取用 `Query`/`Reader` |
 | 查询报 `is a file` 或结果为空 | 把单个 `*.ndjson` 当成 `--dir` / `QueryFilter.Dir` | CLI 用 `--file`；Go 用 `QueryFilter.Files`；Python 用 `Reader(files=[...])` |
+| SDK 查询拼错目录却返回空 | 缺失目录默认是“暂无分段” | Go 用 `QueryFilter{Dir: dir, RequireDir: true}`；Python 用 `Reader(dir, require_dir=True)` |
+| 错误正文看起来被截断 | `EmitError`/`emit_error` 只保留 160 UTF-8 字节 | 看事件 kv 的 `trunc_error=true`；需要完整正文时写业务日志 |
 | 查询结果为空 | `--dir` 指错、事件名 glob 不匹配、时间窗排除 | 先 `stats --dir` 确认目录；用 `--event '*'` 和 `--last 1h` 缩小问题 |
 | 记录敏感信息 | 把 goal 正文、CSR、私钥、token 写进 kv | 只记录稳定标识、长度、状态；正文放日志而非 trace |
 | HTTP panic 被吞 | 中间件 recover 后没有重新抛出 | 记录 `http.request.panic` 后继续 `panic`，保持原行为 |

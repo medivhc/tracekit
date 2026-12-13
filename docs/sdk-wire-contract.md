@@ -120,8 +120,9 @@ Python SDK 提供三个入口，Go 侧对应 `EmitError`：
 三者共享同一套语义：
 
 - `err` 不为 `None` 时自动追加 `error` 字段，按 160 个 UTF-8 字节截断；
+- 发生截断时再追加 `trunc_error=true`（普通 kv 布尔字段，不是顶层线格式字段）；
 - `err is None` 时不写 `error` 字段；
-- 调用方显式传入 `error` 时不重复追加；
+- 调用方显式传入 `error` 时不重复追加，显式传入 `trunc_error` 时不覆盖；
 - 不改变业务控制流：Python 侧仍由调用方 `raise`，Go 入口仍返回原 error；
 - SDK 不 panic、不阻塞写盘；写盘失败通过 `stats().write_errors` 暴露。
 

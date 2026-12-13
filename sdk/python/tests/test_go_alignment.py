@@ -140,10 +140,12 @@ class GoAlignmentTest(unittest.TestCase):
         snap = tracer.snapshot()
         nil = _by_event(snap, "nil.error")
         self.assertNotIn("error", nil["kv"])
+        self.assertNotIn("trunc_error", nil["kv"])
         self.assertEqual(nil["level"], "error")
         long = _by_event(snap, "long.error")
         self.assertLessEqual(len(long["kv"]["error"].encode("utf-8")), 160)
         self.assertTrue(long["kv"]["error"].startswith("é"))
+        self.assertIs(long["kv"]["trunc_error"], True)
         tracer.close()
 
     def test_invalid_config_is_rejected(self) -> None:
