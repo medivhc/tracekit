@@ -15,7 +15,7 @@ import (
 // sorted by name. Explicit files may point at a directory, in which case every
 // *.ndjson inside it is included.
 func Files(f QueryFilter) ([]string, error) {
-	return collectFiles(f.Files, f.Dir)
+	return collectFiles(f)
 }
 
 // DecodeLine parses one NDJSON event line in the format written by the
@@ -26,6 +26,18 @@ func DecodeLine(line []byte) (Event, error) {
 		return Event{}, err
 	}
 	return w.toEvent(), nil
+}
+
+// DecodeLineAt parses one NDJSON line and prefixes decode errors with
+// source:lineNo, matching the errors returned by Scan. source may be a file
+// path or any caller label; lineNo is 1-based. An empty source behaves like
+// DecodeLine.
+func DecodeLineAt(line []byte, source string, lineNo int) (Event, error) {
+	ev, err := DecodeLine(line)
+	if err != nil && source != "" {
+		return Event{}, fmt.Errorf("%s:%d: %w", source, lineNo, err)
+	}
+	return ev, err
 }
 
 // MatchEvent reports whether ev satisfies f. It applies the same rules as
@@ -65,7 +77,7 @@ func ScanWithStats(f QueryFilter, fn func(Event) error) (ScanStats, error) {
 	if fn == nil {
 		return stats, nil
 	}
-	files, err := collectFiles(f.Files, f.Dir)
+	files, err := collectFiles(f)
 	if err != nil {
 		return stats, err
 	}
@@ -126,14 +138,14 @@ func scanFile(name string, f *QueryFilter, fn func(Event) error, stats *ScanStat
 			continue
 		}
 		stats.Lines++
-		ev, err := DecodeLine(raw)
+		ev, err := DecodeLineAt(raw, name, line)
 		if err != nil {
 			stats.BadLines++
 			if f.SkipBad {
 				stats.Skipped++
 				continue
 			}
-			return fmt.Errorf("%s:%d: %w", name, line, err)
+			return err
 		}
 		if !f.match(ev) {
 			continue

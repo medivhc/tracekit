@@ -65,7 +65,7 @@ Config(
 | `emit_span` | `(span, level, event, *fields, **kv)` | 写到显式 span |
 | `emit_root` | `(level, event, *fields, **kv)` | 写到进程根 span |
 | `trace` / `debug` / `info` / `warn` / `error` / `fatal` | `(event, *fields, **kv)` | 对应级别的根 span 快捷方式 |
-| `emit_error` | `(event, error, *fields, **kv)` | 当前 span 的 error 事件，追加截断后的 `error` |
+| `emit_error` | `(event, error, *fields, **kv)` | 当前 span 的 error 事件，追加截断后的 `error`；截断时再加 `trunc_error=True` |
 | `emit_error_span` | `(span, event, error, *fields, **kv)` | 指定 span 的错误事件 |
 | `emit_error_root` | `(event, error, *fields, **kv)` | 根 span 的错误事件 |
 | `new_span` | `(parent=None) -> Span` | 只创建 span；无 parent 时新建 trace |
@@ -125,7 +125,7 @@ assert not [i for i in issues if not i.warning], issues
 
 | 方法 | 签名 | 说明 |
 | --- | --- | --- |
-| `Reader` | `(dir="", files=())` | 读端；`files` 显式列出文件/目录 |
+| `Reader` | `(dir="", files=(), *, require_dir=False)` | 读端；`files` 显式列出文件/目录；`require_dir` 让缺失目录报错 |
 | `files()` / `segments()` | `() -> List[str]` | 选中的分段 |
 | `filter` | `(**kw) -> QueryFilter` | 构造过滤器，参数同 `QueryFilter` |
 | `scan` | `(**kw) -> Iterator[Event]` | 流式读取 |
@@ -149,6 +149,7 @@ QueryFilter(
     files=(), dir="", trace=None, span=None, parent=None,
     event="", kv=(), since=None, until=None,
     min_level=None, levels=None, limit=0, skip_bad=False,
+    require_dir=False,  # 缺失目录时报错；默认仍为空结果
     index=None,          # 可选 SegmentIndex；纯优化，缺失/过期时回退扫描
 )
 KVFilter(key, value="", op="")
@@ -217,7 +218,7 @@ print(stats.written, stats.bytes, stats.skipped)
 | 函数 | 签名 | 说明 |
 | --- | --- | --- |
 | `encode_event` | `(span, level, event, fields) -> str` | 编码一行 NDJSON（含换行） |
-| `decode_line` | `(str|bytes) -> Event` | 解码一行；坏行抛 `QueryError` |
+| `decode_line` | `(line, *, source=None, line_no=None) -> Event` | 解码一行；坏行抛 `QueryError`，带可选 `source:line` 前缀 |
 | `decode_events` | `(Iterable[str]) -> List[Dict]` | 批量解码 |
 | `load_events` | `(directory) -> List[Dict]` | 读取目录下全部分段 |
 | `parse_id` | `(Any) -> int` | 十进制/`0x` id |

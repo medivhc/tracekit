@@ -48,7 +48,7 @@ nil 或禁用 runtime 上都是 no-op。
 | `EmitSpan` | `(span Span, level Level, event string, kv ...Field)` | 同上；保留给显式 span 语义 |
 | `EmitRoot` | `(level Level, event string, kv ...Field)` | 强制写到进程根 span |
 | `EmitContext` | `(ctx context.Context, level Level, event string, kv ...Field)` | 写到 context 中的 span；无 span 时回落到根 |
-| `EmitError` | `(ctx context.Context, event string, err error, kv ...Field)` | error 级别事件，自动追加 160 UTF-8 字节截断的 `error` |
+| `EmitError` | `(ctx context.Context, event string, err error, kv ...Field)` | error 级别事件，自动追加 160 UTF-8 字节截断的 `error`；发生截断时再加 `trunc_error=true` |
 
 ### 3.2 span 与传播
 
@@ -74,7 +74,7 @@ nil 或禁用 runtime 上都是 no-op。
 | `LastError` | `() error` | 最近一次 sink 写/flush 错误 |
 | `Dropped` / `Rejected` | `() uint64` | ring 丢弃数 / 关闭后拒绝数 |
 | `Snapshot` | `() []Event` | ring 当前内容 |
-| `Query` | `(tracekit.QueryFilter) ([]Event, error)` | 读取分段；`Dir` 为空时默认 runtime 目录 |
+| `Query` | `(tracekit.QueryFilter) ([]Event, error)` | 读取分段；`Dir` 为空时默认 runtime 目录；`RequireDir` 可把缺失目录变成错误 |
 | `Aggregate` | `(tracekit.QueryFilter, mode, field string) (AggResult, error)` | 单组 `count`/`sum`/`avg`/`p95`；空过滤器默认 runtime 目录；流式扫描 |
 | `AggregateGroups` | `(tracekit.QueryFilter, mode, field, groupBy string, top int) ([]AggResult, error)` | 按 `level`/`event`/`trace`/`span`/`parent`/`kv:KEY` 分组；`top>0` 截断 |
 

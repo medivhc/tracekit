@@ -629,14 +629,21 @@ class Tracer:
         """Emit an error event on an explicit span (zero span -> root).
 
         Appends a clipped ``error`` field (160 UTF-8 bytes), matching Go
-        ``tracekitx.EmitError``. A nil error still emits the event without an
+        ``tracekitx.EmitError``. A clipped message also gets
+        ``trunc_error = True``. A nil error still emits the event without an
         ``error`` field; an explicit ``error`` field is not duplicated.
         """
         prepared = list(fields)
         has_error = "error" in kv or any(
             isinstance(item, Field) and item.key == "error" for item in prepared)
+        has_trunc = "trunc_error" in kv or any(
+            isinstance(item, Field) and item.key == "trunc_error"
+            for item in prepared)
         if error is not None and not has_error:
-            prepared.append(Field("error", _clip(str(error), 160)))
+            text = str(error)
+            prepared.append(Field("error", _clip(text, 160)))
+            if len(text.encode("utf-8")) > 160 and not has_trunc:
+                prepared.append(Field("trunc_error", True))
         self.emit_span(span, Level.ERROR, event, *prepared, **kv)
 
     @staticmethod

@@ -194,35 +194,56 @@ class _RawFloat(float):
         return self.raw
 
 
-def decode_line(line: "Union[str, bytes]") -> Event:
+def _decode_location(message: str, source: Optional[str],
+                     line_no: Optional[int]) -> str:
+    """Prefix a decode error with ``source:line`` when a caller supplied one."""
+    if not source:
+        return message
+    if line_no is None:
+        return "%s: %s" % (source, message)
+    return "%s:%d: %s" % (source, line_no, message)
+
+
+def decode_line(line: "Union[str, bytes]", *,
+                source: Optional[str] = None,
+                line_no: Optional[int] = None) -> Event:
     """Decode one NDJSON event line.
 
     Raises :class:`QueryError` for malformed JSON or a non-object payload.
     Unknown fields are ignored, matching the Go reader.
+
+    ``source``/``line_no`` are optional context for callers that decode a
+    stream themselves; when supplied, errors are prefixed with ``source:line``
+    just like :func:`scan`. ``Reader`` passes the segment path and 1-based line
+    number automatically.
     """
     if isinstance(line, bytes):
         try:
             line = line.decode("utf-8")
         except UnicodeDecodeError as exc:
-            raise QueryError(
-                "invalid UTF-8: %s (segments must be UTF-8 NDJSON)" % exc) from exc
+            raise QueryError(_decode_location(
+                "invalid UTF-8: %s (segments must be UTF-8 NDJSON)" % exc,
+                source, line_no)) from exc
     text = line.strip()
     if not text:
-        raise QueryError("empty NDJSON line (want one JSON object per line)")
+        raise QueryError(_decode_location(
+            "empty NDJSON line (want one JSON object per line)",
+            source, line_no))
     try:
         raw = json.loads(text, parse_int=_RawInt, parse_float=_RawFloat)
     except ValueError as exc:
-        raise QueryError(
-            "invalid NDJSON: %s (want one compact JSON object per line)" % exc) from exc
+        raise QueryError(_decode_location(
+            "invalid NDJSON: %s (want one compact JSON object per line)" % exc,
+            source, line_no)) from exc
     if not isinstance(raw, dict):
         type_name = type(raw).__name__
         if isinstance(raw, _RawInt):
             type_name = "int"
         elif isinstance(raw, _RawFloat):
             type_name = "float"
-        raise QueryError(
+        raise QueryError(_decode_location(
             "NDJSON line must be a JSON object, got %s (one event per line)"
-            % type_name)
+            % type_name, source, line_no))
 
     ts_ns = raw.get("ts_ns")
     if not isinstance(ts_ns, int) or isinstance(ts_ns, bool):
@@ -604,6 +625,11 @@ class QueryFilter:
     limit: int = 0
     skip_bad: bool = False
 
+    # Fail fast when ``dir`` is non-empty and does not exist. The default
+    # keeps the historical behavior: a missing dir selects no files (empty
+    # result), while an empty dir is always a valid "no data yet" result.
+    require_dir: bool = False
+
     # Optional SegmentIndex from ``build_segment_index``/``load_segment_index``.
     # Like Go ``QueryFilter.Index`` it is a pure optimization: missing or stale
     # entries fall back to scanning the segment.
@@ -870,12 +896,18 @@ def select_files(f: QueryFilter) -> List[str]:
         else:
             add(item)
     if f.dir:
-        if os.path.isfile(f.dir):
-            raise QueryError(
-                "dir %r is a file (want a segment directory); pass "
-                "files=[...] or Reader(files=[...]) for a single segment" % (f.dir,))
-        for match in _glob_files(os.path.join(f.dir, "*.ndjson")):
-            add(match)
+        if not os.path.isdir(f.dir):
+            if os.path.exists(f.dir):
+                raise QueryError(
+                    "dir %r is a file (want a segment directory); pass "
+                    "files=[...] or Reader(files=[...]) for a single segment" % (f.dir,))
+            if f.require_dir:
+                raise QueryError(
+                    "dir %r: no such directory (set require_dir=False for an "
+                    "empty result)" % (f.dir,))
+        else:
+            for match in _glob_files(os.path.join(f.dir, "*.ndjson")):
+                add(match)
     out.sort()
     return out
 
@@ -946,15 +978,15 @@ def _scan(f: QueryFilter, stats: "Optional[ExportStats]" = None) -> Iterator[Eve
             if stats is not None:
                 stats.lines += 1
             try:
-                event = decode_line(raw)
-            except QueryError as exc:
+                event = decode_line(raw, source=path, line_no=line_no)
+            except QueryError:
                 if stats is not None:
                     stats.bad_lines += 1
                 if f.skip_bad:
                     if stats is not None:
                         stats.skipped += 1
                     continue
-                raise QueryError("%s:%d: %s" % (path, line_no, exc)) from exc
+                raise
             if not f.match(event):
                 continue
             yield event
@@ -1358,12 +1390,19 @@ class Reader:
         self,
         dir: "Union[str, os.PathLike[str]]" = "",
         files: Sequence[Union[str, "os.PathLike[str]"]] = (),
+        *,
+        require_dir: bool = False,
     ) -> None:
         self.dir = os.fspath(dir) if dir else ""
         self._files = tuple(os.fspath(p) for p in (files or ()))
+        self.require_dir = require_dir
 
     def filter(self, **kwargs: Any) -> QueryFilter:
-        values: Dict[str, Any] = {"dir": self.dir, "files": self._files}
+        values: Dict[str, Any] = {
+            "dir": self.dir,
+            "files": self._files,
+            "require_dir": self.require_dir,
+        }
         values.update(kwargs)
         return QueryFilter(**values)
 

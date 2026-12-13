@@ -93,8 +93,9 @@ func handle(ctx context.Context, rt *tracekitx.Runtime) error {
 - `Start` 总是返回非 nil context；禁用/关闭后 span 为零，`defer EndContext` 安全。
 - `Emit`/`EmitRoot`/`EmitSpan` 在零 span 时回落到进程根 span。
 - 跨 goroutine 传 `ctx`，不要只传 `Span`；`Child(rt.Root(), name)` 适合后台 worker。
-- `EmitError(ctx, event, err, kv...)` 自动追加 `error`（截断 160B）；`err == nil`
-  仍写事件，但不追加字段，也不修改调用方 kv 切片。
+- `EmitError(ctx, event, err, kv...)` 自动追加 `error`（截断 160B）；发生截断时
+  再加 `trunc_error=true`。`err == nil` 仍写事件，但不追加字段，也不修改
+  调用方 kv 切片。
 
 ## 3. HTTP 服务
 
@@ -147,7 +148,7 @@ SDK 不 panic、不阻塞业务；错误只从显式返回 error 的入口出来
 | `New` / `Init` | 配置非法、目录创建/初始化失败 | 配置错误 `errors.Is(err, ErrInvalidConfig)`；I/O 错误保留 `%w` |
 | `InitFromEnv` | `*_TRACE_LEVEL/CAPACITY/SEGMENT_BYTES/FLUSH` 非法 | `errors.Is(err, ErrInvalidConfig)` |
 | `Flush` | 关闭后返回 `ErrClosed`；其它写盘错误来自 sink | `errors.Is(err, ErrClosed)`；持续错误看 `LastError()` |
-| `Query` | 文件/目录/解码错误；`Dir` 指向文件时提示改用 `Files` | 前缀 `tracekitx: query:`，底层错误可 `errors.Is/As` |
+| `Query` | 文件/目录/解码错误；`Dir` 指向文件时提示改用 `Files`；`RequireDir` 开启时缺失目录也报错 | 前缀 `tracekitx: query:`，底层错误可 `errors.Is/As` |
 | `Close` | 同一个错误返回多次 | 幂等；第二次 `Close` 不重复写 `trace.stop` |
 | `LastError` | 最近一次 sink 写/flush 错误 | 诊断用途；不改变 `Stats.WriteErrors` |
 | emit / span | 无返回值 | 关闭后只增加 `Stats.Rejected`，不 panic |
@@ -220,6 +221,8 @@ tracekit query --dir ./out --event 'http.request.end' --agg p95 --agg-field dur
 
 - **没有文件**：`dir` 为空/`-` 时只写内存 ring；`*_TRACE=off` 时完全禁用。
 - **查询为空**：确认 `--dir` 指向分段目录，而不是单个文件；单文件用 `--file`。
+  缺失目录默认返回空结果；启动/测试里可加 `QueryFilter{Dir: dir, RequireDir: true}`
+  或确认目录存在后再查询。
 - **把文件当目录**：`QueryFilter.Dir` 只接受分段目录；单文件用
   `QueryFilter.Files`，否则会得到
   `tracekitx: query: dir "..." is a file; use Files for a single segment`。

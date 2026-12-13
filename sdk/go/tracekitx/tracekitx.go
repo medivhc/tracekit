@@ -454,26 +454,43 @@ func (r *Runtime) EmitContext(ctx context.Context, level Level, event string, kv
 }
 
 // EmitError records an error-level event and adds a clipped "error" field.
-// A nil error still emits the event, without an "error" field. It never appends
-// into the caller's kv slice: a small stack buffer is used for the common case
-// (fewer than eight caller fields), and a fresh slice otherwise.
+// When the message was clipped, it also appends "trunc_error"=true so callers
+// can distinguish a short diagnostic from a truncated one. A nil error still
+// emits the event, without an "error" field. It never appends into the caller's
+// kv slice: a small stack buffer is used for the common case (fewer than eight
+// caller fields), and a fresh slice otherwise.
 func (r *Runtime) EmitError(ctx context.Context, event string, err error, kv ...Field) {
 	if err == nil {
 		r.EmitContext(ctx, LevelError, event, kv...)
 		return
 	}
-	field := Str("error", Clip(err.Error(), 160))
-	if len(kv) < 8 {
+	message := err.Error()
+	extra := [2]Field{Str("error", Clip(message, 160))}
+	n := 1
+	if len(message) > 160 && !hasField(kv, "trunc_error") {
+		extra[1] = Bool("trunc_error", true)
+		n = 2
+	}
+	if len(kv)+n <= 8 {
 		var buf [8]Field
-		n := copy(buf[:], kv)
-		buf[n] = field
-		r.EmitContext(ctx, LevelError, event, buf[:n+1]...)
+		copied := copy(buf[:], kv)
+		copied += copy(buf[copied:], extra[:n])
+		r.EmitContext(ctx, LevelError, event, buf[:copied]...)
 		return
 	}
-	merged := make([]Field, 0, len(kv)+1)
+	merged := make([]Field, 0, len(kv)+n)
 	merged = append(merged, kv...)
-	merged = append(merged, field)
+	merged = append(merged, extra[:n]...)
 	r.EmitContext(ctx, LevelError, event, merged...)
+}
+
+func hasField(fields []Field, key string) bool {
+	for i := range fields {
+		if fields[i].Key == key {
+			return true
+		}
+	}
+	return false
 }
 
 // TraceID returns the current context span's trace id as a 0x-prefixed hex

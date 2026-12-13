@@ -173,7 +173,8 @@ except TimeoutError as err:
 ```
 
 三个入口共享同一套规则：自动写 `error` 级别，追加经过 160 UTF-8 字节截断的
-`error` 字段；`None` 仍写事件但不追加字段；显式传了 `error` 字段则不重复。
+`error` 字段；发生截断时再加 `trunc_error=True`；`None` 仍写事件但不追加字段；
+显式传了 `error` 字段则不重复。
 
 ```python
 tracer.emit_error("tool.call.error", err, Str("tool", "planner"))       # 当前 span
@@ -207,6 +208,22 @@ for row in reader.aggregate_groups(mode="count", group_by="event", top=5):
 
 `Reader.query/events/__call__` 返回列表，`scan`/迭代返回流；读取在 `close()`
 之后仍可用。坏行默认抛 `QueryError`，需要尽量读完时传 `skip_bad=True`。
+
+目录拼错时默认仍返回空结果；启动/测试里建议显式开启快速失败：
+
+```python
+reader = Reader("./out", require_dir=True)  # 缺失目录抛 QueryError
+reader.query()                              # 空目录仍返回 []
+```
+
+自行按行解码时，把文件与行号传给 `decode_line` 就能得到与 `Reader` 相同的
+`<path>:<line>` 前缀：
+
+```python
+from tracekit_embed import decode_line
+
+decode_line(raw, source="tracekit-1.ndjson", line_no=7)
+```
 
 ### 4.2 CSV 与 JSON 导出
 
@@ -287,6 +304,7 @@ p95,dur,,,12000000,4,2,2
 | `dur` 显示为整数而不是小数秒 | 线上单位是纳秒 | 读写都用 `Dur`/`ev.kv["dur"]` 后再换算展示 |
 | 关闭后 `flush()` 抛 `ErrClosed` | 在 `close()` 之后调用 | 把 `flush()` 放在 `close()` 前；`query/stats` 关闭后仍可读 |
 | 坏行导致整个查询失败 | 段正在写入或有坏数据 | `Reader(...).query(skip_bad=True)`；错误文本含 `<path>:<line>` |
+| 目录拼错却返回空结果 | 默认把缺失目录当作“暂无分段” | `Reader(..., require_dir=True)` 或 `QueryFilter(require_dir=True)` |
 | ring 满导致旧事件缺失 | 写入速度超过落盘/容量 | 看 `stats().dropped`；诊断期调大 `capacity` |
 | 事件被拒绝 | `close()` 已开始 | 属预期：`stats().rejected` 递增，修正生命周期 |
 

@@ -21,7 +21,7 @@
 | 输出稳定性 | [查询输出稳定性](query-output-stability.md) | 扫描/并列排序、序列化顺序与重复运行验证 |
 | 性能基准 | [性能基准](benchmarks.md) | ring 写入、Query QPS、CLI/SDK/桥端到端、固定负载集 ingest/query |
 | v0.4 规划 | [v0.4 路线图](v04-roadmap.md) | 兼容 minor 的范围、里程碑、五项目升级顺序与开放问题 |
-| 后续路线图 | [v0.4 之后的路线图](ROADMAP.md) | T-27 迭代方向：SDK 段级索引缓存与流式批量导出 |
+| 后续路线图 | [v0.4 之后的路线图](ROADMAP.md) | T-27 缓存/导出与 T-39 接入反馈修复、SDK 易用性 |
 | v0.5 收口 | [T-40 v0.5 收口](t40-v05-closeout.md) | 缓存健康检查、W-T 巡检加固、文档站预算与退出标准 |
 | 缓存与批量导出 | [SDK 段级索引缓存与流式批量导出](sdk-cache-export.md) | `tracekit index`、Go `QueryFilter.Index`、`Runtime.Export/ExportFile` |
 | Python 缓存与导出 | [Python SDK：索引缓存与流式导出](python-sdk/cache-export.md) | `Reader.build_index`、`SegmentIndex.save/load`、`Reader.export/export_file` |
