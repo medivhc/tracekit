@@ -1,0 +1,342 @@
+# T-31 · 五项目 wt-tracekit 事件覆盖抽查
+
+> 审计时间：2026-12-13
+> tracekit 基线：`origin/main@dd19e06`（T-30 三分支已合入）
+> 下游快照：各项目 `wt-tracekit` 分支 HEAD（见 §1）；已合入 main 的项目另列
+> `main` 当前状态
+> 环境：Linux amd64；Go 1.23.1，certwarden 通过 `GOTOOLCHAIN=auto` 使用
+> go1.25.5；Python 3.13.5（platoon `.venv`）
+> 方式：用 `git archive` 只读导出各项目分支到 `/tmp/t31-audit`，不修改五项目
+> 代码；事件名通过源码字面量、调用点和 tracing 测试交叉核对
+
+本页回答 T-31 的两个问题：
+
+1. 五个项目的 `wt-tracekit` 接入是否仍然覆盖 **≥3 类** W-T 关键事件；
+2. 相对 v0.4 的 `testdata/event-catalog.json` 和当前 `main`，还有哪些缺口。
+
+历史审计见 [WT-A 接入覆盖巡检](integration-audit.md)、
+[集成审计跟进](integration-audit-followup.md) 和
+[五项目接入回访（2026-12）](adoption/sweep-2026-12.md)。本页不重复它们的
+全量测试过程，重点是 **`wt-tracekit` 分支快照** 与 **事件目录差异**。
+
+## 1. 结论摘要
+
+### 1.1 分支快照
+
+| 项目 | `wt-tracekit` | 与 `main` 关系 | 类别（A–E） | 类别数 | ≥3 类 | 目录命中 | tracing 测试 | 结论 |
+| --- | --- | --- | --- | ---: | --- | ---: | --- | --- |
+| platoon | `e5ca859` | 是 main 祖先 | A/B/E | 3 | ✅ | 7/7 | 6 passed | ✅ 达标（仅 3 类） |
+| tun-cake | `9d36a3b` | 是 main 祖先 | A/C/E | 3 | ✅ | 5/7 | 2 包 ok | ✅ 达标（分支滞后） |
+| agent-runtime | `cfcde1a` | 不是 main 祖先 | A/B/C/D/E | 5 | ✅ | 5/6 | 5 包 ok（临时 workspace） | ✅ 达标（本地分支未推送） |
+| fwdstack | `de62409` | 是 main 祖先 | A/B/D/E | 4 | ✅ | 5/7 | 4 包 ok | ⚠️ 包级达标，生产未接线 |
+| certwarden | `7e1e28a` | 是 main 祖先 | A/B/D/E | 4 | ✅ | 4/7 | 6 包 ok | ⚠️ 分支滞后，CLI 多为 stub |
+
+- **≥3 类判定 5/5 通过**：五个分支快照都至少覆盖三类关键事件，没有项目
+  因为类别不足而需要开补齐分支。
+- **目录命中不齐**：platoon 7/7；tun-cake 5/7；agent-runtime 本地 5/6
+  （`origin/wt-tracekit` 4/6）；fwdstack 5/7；certwarden 4/7。
+- **当前 main 已补齐大部分目录事件**：五个项目的 `main` 都能找到 v0.4
+  目录中的事件（certwarden 的 `renewal.failed` 存在命名漂移，见 §4）。
+  分支快照的差距主要说明“分支落后于 main”，不是 main 当前缺少埋点。
+
+### 1.2 main 当前目录覆盖
+
+| 项目 | `main` | 目录命中 | 说明 |
+| --- | --- | ---: | --- |
+| platoon | `05a131a` | 7/7 | 仍只有 A/B/E 三类 |
+| tun-cake | `632df96` | 7/7 | 已补 `flow.new`、`runtime.export` |
+| agent-runtime | `e272301` | 6/6 | 已补 `api.request` 的 trace 事件 |
+| fwdstack | `4d80374` | 7/7 | 已补 `trace.degraded`、`tcp.conn.recover` |
+| certwarden | `f41a788` | 7/7（1 个名称漂移） | `renewal.failed` 实际 trace 名为 `alert.renewal.failed` |
+
+## 2. 判定口径
+
+类别沿用前几轮审计的 A–E 业务语义分类，不要求事件名与模板逐字一致：
+
+| 类别 | 判定 |
+| --- | --- |
+| A 生命周期/进程 | 启动、关闭、worker/listener 生命周期 |
+| B 状态迁移/任务 | 会话、任务、连接、路由等状态变化 |
+| C 队列/背压/限流 | enqueue/dequeue/drop、限流、listener full |
+| D 外部调用/I/O | 模型、工具、ACME、HTTP、UDP/TCP/ICMP 等 |
+| E 错误/拒绝 | error/panic/reject、失败降级路径 |
+
+补充口径：
+
+- **分支快照**以各仓本地 `wt-tracekit` HEAD 为准；`origin/wt-tracekit` 不一致时
+  单独标注。
+- **目录命中**以 `testdata/event-catalog.json` 的 35 个事件名为基线，但只统计
+  真正通过 tracekit 发出的调用点。审计动作、配置键、文件名不算事件。
+- 本页只读五项目代码，不修改、不提 PR、不推送五项目分支。
+
+## 3. 逐项目证据
+
+### 3.1 platoon — ✅ A/B/E（3 类，目录 7/7）
+
+**快照**：本地 `wt-tracekit@e5ca859`，没有 `origin/wt-tracekit`；该提交已是
+`main@05a131a` 的祖先。生产入口在 `api.launch` / `api.replay` 调
+`ensure_configured`，CLI 在 `finally` 中 `shutdown`，另有 `atexit` 兜底。
+
+| 类别 | 实际事件 | 代码证据 |
+| --- | --- | --- |
+| A 生命周期 | `lifecycle.start` / `lifecycle.stop` | `src/platoon/tracing.py:108-145` |
+| B 状态迁移 | `pipeline.stage.start/end`、`task.dispatch`、`task.deliver` | `src/platoon/tracing.py:168-184`；`src/platoon/actions.py:103-104`、`138-160`；`src/platoon/org.py:446-448` |
+| E 错误/拒绝 | `acceptance.result`（打回时 `level=warn`，带 `reason`） | `src/platoon/actions.py:167-201` |
+
+**测试证据**：
+
+```text
+$ cd /tmp/t31-audit/platoon
+$ PYTHONPATH=src /home/appen/repos/platoon/.venv/bin/python -m pytest \
+    tests/e2e/test_tracing.py -q
+6 passed
+```
+
+测试断言了 `pipeline.stage.start/end`（stage = submit/dispatch/acceptance/
+agent.turn）、`task.dispatch`、`task.deliver`、`acceptance.result`，以及同一次
+运行共享一个 trace id。
+
+**缺口**：
+
+- 只有 A/B/E 三类，没有 C 队列/背压和 D 外部调用；`httpapi.py` 没有
+  `http.request.*`，HTTP 请求级延迟与 4xx/5xx 不可见。
+- e2e 没有显式断言 `lifecycle.start/stop`，回归时可能静默失效。
+- 生产仍以 vendored `src/platoon/_vendor/tracekit_embed`（0.2.0）兜底；
+  本地 `wt-tracekit` 没有推到 origin，验收只能依赖 main 祖先关系。
+
+### 3.2 tun-cake — ✅ A/C/E（3 类，目录 5/7）
+
+**快照**：本地与 `origin/wt-tracekit` 均为 `9d36a3b`，是
+`main@632df96` 的祖先。生产入口 `cmd/tun-cake/main.go` 的 `initTrace` 创建
+`tun-cake.session` 根 span，退出时 `session.stop` 并 `Close()`。
+
+| 类别 | 实际事件 | 代码证据 |
+| --- | --- | --- |
+| A 生命周期 | `session.start` / `session.stop` | `cmd/tun-cake/main.go:98-138` |
+| C 队列/背压 | `queue.enqueue/dequeue/drop/mark/empty`、`tin.select` | `internal/trace/kit.go:13-18`、`49-95`；引擎观测点 `internal/engine/engine.go:197-308` |
+| E 错误 | `engine.error`、`runner.error`、`session.error` | `cmd/tun-cake/main.go:109-135` |
+
+**测试证据**：
+
+```text
+$ cd /tmp/t31-audit/tun-cake
+$ go test ./internal/trace ./internal/engine \
+    -run 'TestKitObserverEmitsCategories|TestTracekitEngineSmoke' -count=1
+ok  github.com/medivhc/tun-cake/internal/trace
+ok  github.com/medivhc/tun-cake/internal/engine
+```
+
+`internal/trace/kit_test.go:62-130` 覆盖全部 6 个 observer 事件，并断言 drop
+为 `warn`、`reason=congested`、共享 trace id；`internal/engine/wt_test.go:25-110`
+跑真实 enqueue/dequeue，断言 `queue.enqueue`、`queue.dequeue`、`queue.empty`
+落盘。
+
+**缺口**：
+
+- 分支目录只命中 5/7：缺 `flow.new`、`runtime.export`。当前 main 已在
+  `internal/trace/kit.go:22`、`:36` 和新版 `cmd/tun-cake/main.go` 中补齐。
+- `third_party/tracekit` 仍是从 `440a926` 复制来的旧副本
+  （`third_party/tracekit/README.tun-cake.md:4`），`go.mod` 用
+  `replace medivhc/tracekit => ./third_party/tracekit`，与 v0.4 SDK 不同步。
+- 分支事件集明显小于 main；如果验收只看 `wt-tracekit`，会把 main 已有的
+  `flow.*`、`ack.*`、`runtime.export` 误判为缺失。
+
+### 3.3 agent-runtime — ✅ A/B/C/D/E（5 类，目录本地 5/6 / origin 4/6）
+
+**快照**：本地 `wt-tracekit@cfcde1a`；`origin/wt-tracekit@032d9ec` 比本地少
+16 个提交。该分支不是 `main@e272301` 的祖先，但 main 已有等价 tracing 接线。
+生产入口 `cmd/agent-runtime/main.go:48-66` 对 `serve/run/replay/doctor`
+初始化 tracer，写 `process.start/stop`。
+
+| 类别 | 实际事件 | 代码证据 |
+| --- | --- | --- |
+| A 生命周期 | `process.start/stop`、`engine.start/recover`、`engine.worker.start/stop` | `cmd/agent-runtime/main.go:48-66`；`internal/engine/engine.go:120-177`、`365-375` |
+| B 状态迁移 | `session.create/status/end`、`turn.enqueue/claim/finish`、`session.cancel`、`engine.turn.start` | `internal/session/manager.go:60-180`、`221-356`；`internal/engine/engine.go:410-419` |
+| C 队列/背压 | `engine.backpressure`、`turn.enqueue`、`turn.claim` | `internal/engine/engine.go:354`；`internal/session/manager.go:221-279` |
+| D 外部调用 | `tool.call/result/denied/error/cancelled`、`provider.request/response/error/retry/first_delta` | `internal/tools/invoke.go:85-115`；`internal/provider/openai/client.go:165-222`；`internal/provider/openai/stream.go:30-115` |
+| E 错误/拒绝 | `session.create.failed`、`session.status.rejected`、`turn.*.failed`、`engine.recover.failed`、`engine.turn.finish_failed`、`tool.error`、`provider.error` | 上述 session/engine/tools/provider 文件 |
+
+**测试证据**：
+
+```text
+$ cd /tmp/t31-audit/agent-runtime
+$ go test ./internal/tracing ./internal/session ./internal/tools \
+    ./internal/provider/openai ./internal/engine \
+    -run 'Trace|Tracing|TestInvokeEmits|TestSessionLifecycle' -count=1
+# 失败：medivhc/tracekit@v0.0.0: replacement directory ../tracekit does not exist
+
+$ go work init . /home/appen/repos/tracekit
+$ go work edit -replace medivhc/tracekit@v0.0.0=/home/appen/repos/tracekit
+$ go test ./internal/tracing ./internal/session ./internal/tools \
+    ./internal/provider/openai ./internal/engine \
+    -run 'Trace|Tracing|TestInvokeEmits|TestSessionLifecycle' -count=1
+ok  .../internal/tracing
+ok  .../internal/session
+ok  .../internal/tools
+ok  .../internal/provider/openai
+ok  .../internal/engine
+```
+
+`internal/session/trace_test.go:64-132` 断言 7 个 session/turn 事件；
+`internal/tools/trace_test.go:63-126` 断言 `tool.call/result/denied`；
+`internal/provider/openai/trace_test.go:75-171` 断言
+`provider.request/response/first_delta`。
+
+**缺口**：
+
+- `origin/wt-tracekit` 落后本地 16 个提交，且本地分支没有推送；远端分支仍缺
+  `api.request`（trace 事件）和 `engine.turn.start`，目录只有 4/6。
+- 分支 `go.mod` 仍是 `replace medivhc/tracekit => ../tracekit`，干净 clone /
+  CI 无法独立构建；main 已改成 `github.com/medivhc/tracekit v0.2.0`。
+- `process.start/stop` 都用 `context.Background()`，两条进程事件各自新建 trace，
+  不与业务请求共享 trace id。
+- 本地分支里的 `api.request` 只出现在 audit `Action`，不是 tracekit 事件；
+  目录核对时不能把它算作 trace 覆盖。
+
+### 3.4 fwdstack — ⚠️ A/B/D/E（包级 4 类，目录 5/7）
+
+**快照**：本地与 `origin/wt-tracekit` 均为 `de62409`，是
+`main@4d80374` 的祖先。埋点分布在 `internal/trace`、`internal/route`、
+`internal/udp`、`internal/icmp`，由调用方把 `*trace.Tracer` 注入。
+
+| 类别 | 实际事件 | 代码证据 |
+| --- | --- | --- |
+| A 生命周期 | `trace.start` / `trace.stop` | `internal/trace/tracekit.go:100`、`216` |
+| B 状态迁移 | `route.add/remove/replace/lookup_miss`、`udp.endpoint.bind/close` | `internal/route/route.go:100-216`；`internal/udp/udp.go:130-131`、`367` |
+| D 数据面 I/O | `udp.mux.open/deliver/write`、`icmp.echo/error` | `internal/udp/udp.go:82`、`235`、`336`；`internal/icmp/icmp.go:274-395` |
+| E 错误 | `udp.deliver.error`、`udp.write.error`、`icmp.handle.error`、`icmp.tx_error`、`route.invalid`、`route.add.conflict` | `internal/udp/udp.go:154-327`；`internal/icmp/icmp.go:198-387`；`internal/route/route.go:114-210` |
+
+**测试证据**：
+
+```text
+$ cd /tmp/t31-audit/fwdstack
+$ go test ./internal/trace ./internal/udp ./internal/icmp ./internal/route \
+    -run 'Trace|Tracekit' -count=1
+ok  .../internal/trace
+ok  .../internal/udp
+ok  .../internal/icmp
+ok  .../internal/route
+```
+
+**缺口**：
+
+- **P0 生产未接线**：`cmd/fwdstack/main.go:18-19` 的 `run()` 直接返回
+  `errs.ErrNotImplemented`；非测试代码没有调用 `trace.New`，`Config.TracePath`
+  也没有被 CLI 消费。包级埋点无法在真实进程落盘。
+- 分支目录 5/7：缺 `trace.degraded` 和 `tcp.conn.recover`。当前 main 已在
+  `internal/trace/tracekit.go:145`、`:356` 和
+  `internal/tcpterm/native/conn.go:484`、`:709` 补齐。
+- 分支没有 C 类（队列/背压/限流），也没有 TCP 连接状态事件。
+- 依赖仍 pin `medivhc/tracekit v0.1.0`（`go.mod:5`、`replace` 到同版本）。
+
+### 3.5 certwarden — ⚠️ A/B/D/E（4 类，目录 4/7）
+
+**快照**：本地与 `origin/wt-tracekit` 均为 `7e1e28a`，是
+`main@f41a788` 的祖先。`cmd/warden-server` / `cmd/warden-agent` 入口初始化
+tracer 并写 `process.start/stop`；HTTP 中间件、ACME、证书仓库、备份各自埋点。
+
+| 类别 | 实际事件 | 代码证据 |
+| --- | --- | --- |
+| A 生命周期 | `process.start/stop` | `cmd/warden-server/main.go:26-37`；`cmd/warden-agent/main.go:23-34` |
+| B 状态迁移 | `cert.save.start/done`、`cert.gc.start/done`、`bundle.build.start/done` | `internal/certrepo/certrepo.go:73-379` |
+| D 外部 I/O | `http.request.start/end`、`acme.*`、`backup.*` | `internal/tracing/tracing.go:236-270`；`internal/acme/lego.go:70-360`；`internal/backup/backup.go:45-150` |
+| E 错误 | `cert.save.error`、`cert.gc.error`、`bundle.build.error`、`acme.*.error`、`backup.*.error`、`http.request.panic` | 上述 certrepo/acme/backup/tracing 文件 |
+
+**测试证据**：
+
+```text
+$ cd /tmp/t31-audit/certwarden
+$ GOTOOLCHAIN=auto go test ./internal/tracing ./internal/api \
+    ./internal/certrepo ./internal/acme ./internal/backup ./cmd/warden-server \
+    -run 'Trace|Tracing' -count=1
+ok  .../internal/tracing
+ok  .../internal/api
+ok  .../internal/certrepo
+ok  .../internal/acme
+ok  .../internal/backup
+ok  .../cmd/warden-server
+```
+
+测试断言了 `http.request.start/end` + `X-Trace-ID`、`cert.save.start/done`、
+`acme.account.ensure.start/error`、`backup.create.start/done` 和
+`process.start/stop`。
+
+**缺口**：
+
+- 分支目录 4/7：缺 `alert.certificate.expiring`、`renewal.failed`、
+  `drill.result`。当前 main 已在 `internal/alerts/trace.go:17`、
+  `internal/drill/drill.go:474` 和 `internal/renewal/trace_test.go` 覆盖。
+- **续期调度仍是 stub**：`internal/renewal/renewal.go:28-50` 的
+  `Run` / `Tick` / `Schedule` / `RequestFromAgent` / `ARIDecision` 全部返回
+  `ErrNotImplemented`，没有 tracing。
+- **CLI 业务入口多为 stub**：`cmd/warden-server/main.go:59-65` 的
+  `runServe`、`cmd/warden-agent/main.go:60-66` 的 `runWithConfig` 都返回
+  `ErrNotImplemented`；入口只发 `process.*`，HTTP/ACME 埋点要靠包级测试或
+  嵌入调用才会跑。
+- 依赖仍 pin `medivhc/tracekit v0.1.0`（`go.mod:13`、`replace` 到同版本）。
+
+## 4. 缺口清单
+
+以下缺口只记录，不在五项目仓改代码。
+
+| 优先级 | 项目 | 缺口 | 证据 |
+| --- | --- | --- | --- |
+| P0 | fwdstack | CLI 未初始化 tracer，包级埋点无法在生产落盘 | `cmd/fwdstack/main.go:18-19`；非测试代码无 `trace.New`；`Config.TracePath` 未被消费 |
+| P1 | agent-runtime | `origin/wt-tracekit` 落后本地 16 个提交，本地分支未推送 | `git rev-list --left-right --count wt-tracekit...origin/wt-tracekit` → `16 0` |
+| P1 | agent-runtime | 分支仍是 `replace ../tracekit`，独立 clone 构建失败 | 分支 `go.mod` 最后一行；`go test` 报 `replacement directory ../tracekit does not exist` |
+| P1 | agent-runtime | `process.start/stop` 各自新建 trace，进程事件不共享 trace id | `cmd/agent-runtime/main.go:48-66` 使用 `context.Background()` |
+| P1 | tun-cake | 分支事件集落后 main，缺 `flow.new`、`runtime.export` | 分支 `internal/trace/kit.go` 只有 6 个 observer 常量；main 同文件 `:22`、`:36` 已补齐 |
+| P1 | tun-cake | vendored 副本仍是 `440a926`，与 v0.4 SDK 不同步 | `third_party/tracekit/README.tun-cake.md:4`；`go.mod` 的 `replace ./third_party/tracekit` |
+| P1 | certwarden | 分支缺 `alert.certificate.expiring`、`renewal.failed`、`drill.result` | 分支目录 4/7；main 已在 alerts/drill/renewal 中补齐 |
+| P1 | certwarden | 续期调度和 CLI 业务入口仍是 `ErrNotImplemented` | `internal/renewal/renewal.go:28-50`；`cmd/warden-server/main.go:59-65`；`cmd/warden-agent/main.go:60-66` |
+| P2 | platoon | 只有 A/B/E 三类，缺 C/D；HTTP API 无 `http.request.*` | `src/platoon/tracing.py`、`actions.py`、`org.py`；`httpapi.py` 无 tracing |
+| P2 | platoon | `lifecycle.start/stop` 未被 e2e 显式断言 | `tests/e2e/test_tracing.py` 只断言 stage/task/acceptance |
+| P2 | platoon | 本地 `wt-tracekit` 没有 `origin` 对应分支，生产仍靠 vendored 0.2.0 兜底 | `git branch -a` 只有本地分支；`_vendor/tracekit_embed/VENDORED.md` |
+| P2 | fwdstack / certwarden | 依赖仍 pin `medivhc/tracekit v0.1.0` | 两仓 `go.mod` |
+| P2 | tracekit 目录 | certwarden 的 `renewal.failed` 是 alert 类型，tracekit 实际事件名是 `alert.renewal.failed` | `internal/alerts/trace.go:20`；`event-catalog.json` 与实现命名漂移 |
+| P2 | agent-runtime 目录核对 | 分支里的 `api.request` 是 audit `Action`，不是 trace 事件 | `internal/api/api.go:251`；分支没有 `tracing.Event(..., "api.request", ...)` |
+
+### 4.1 跨项目结论
+
+- **类别门槛已满足**：五个分支快照均 ≥3 类，当前 main 也已满足；本轮不需要
+  为“类别不足”新开补齐分支。
+- **分支卫生是主要风险**：tun-cake / fwdstack / certwarden 的 `wt-tracekit`
+  比 main 旧；agent-runtime 的远端分支比本地旧 16 个提交。验收若只看
+  `wt-tracekit`，会低估当前 main 的事件覆盖。
+- **生产接线只有 fwdstack 是硬缺口**：其余四个项目都有真实入口初始化 tracer；
+  certwarden 的入口虽已接线，但业务子命令仍大量 stub。
+- **目录本身有一处命名漂移**：certwarden 的 `renewal.failed` 应改为
+  `alert.renewal.failed`，或在目录中标注 alert 类型与 trace 事件的区别。
+
+## 5. 复现方式
+
+导出五个分支快照（只读）：
+
+```bash
+rm -rf /tmp/t31-audit && mkdir -p /tmp/t31-audit
+for r in platoon tun-cake agent-runtime fwdstack certwarden; do
+  mkdir -p "/tmp/t31-audit/$r"
+  git -C "/home/appen/repos/$r" archive wt-tracekit | tar -x -C "/tmp/t31-audit/$r"
+done
+```
+
+事件名与调用点：
+
+```bash
+# platoon
+rg -n '"(lifecycle|pipeline|task|acceptance)\.' /tmp/t31-audit/platoon/src/platoon
+
+# Go 项目：优先看 tracing.Emit / EmitSpan 的调用点，而不是只看字符串
+rg -n 'tracing\.(Event|Emit|Start)|EmitSpan|EmitRoot' \
+  /tmp/t31-audit/{tun-cake,agent-runtime,fwdstack,certwarden} \
+  -g '*.go' -g '!*_test.go'
+```
+
+测试命令见各项目小节。注意：
+
+- agent-runtime 分支直接 `go test` 会因 `replace ../tracekit` 失败；本次用临时
+  `go.work` 指向 `/home/appen/repos/tracekit` 验证兼容性，没有改项目 `go.mod`。
+- certwarden 的 `go.mod` 要求 go1.25，使用 `GOTOOLCHAIN=auto` 让 Go 自动选择
+  go1.25.5。
+- 目录核对时要把 audit `Action`、配置键、文件名排除；`api.request` 和
+  `renewal.failed` 是本次发现的两个典型误判点。
