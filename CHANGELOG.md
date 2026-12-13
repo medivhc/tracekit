@@ -12,7 +12,7 @@ version and remains `1`.
 v0.5 是 v0.4 之后的兼容 minor：NDJSON schema 仍为 `v:1`，Go/Python SDK
 只做加法，新增段级索引缓存、流式批量导出与缓存健康检查。发布说明见
 [`docs/releases/v0.5.0.md`](docs/releases/v0.5.0.md)；本小节同时是
-v0.5.0 发布候选（RC）与发布前终检的验收记录。
+v0.5.0 发布候选（RC）、发布前终检与收尾复跑的验收记录。
 
 ### Added
 
@@ -144,12 +144,13 @@ v0.5.0 发布候选（RC）与发布前终检的验收记录。
   `BenchmarkEmitSampled`（1/1、1/2、1/4、1/16、1/64）、`BenchmarkSamplingGate`、
   `BenchmarkEmitBelowMinLevel` 与 `BenchmarkEmitNilTracer`；`tracekitx` 新增
   `BenchmarkSDKEmitSampled`、`BenchmarkSDKEmitDisabled`、
-  `BenchmarkSDKEmitClosed` 与 `BenchmarkFieldBudgetValidate`。Python SDK 新增
-  [`sdk/python/bench/bench_sampling.py`](sdk/python/bench/bench_sampling.py)，
-  覆盖同样的采样比例、disabled 与 min_level 过滤路径。数字与复现命令写入
-  [`docs/benchmarks.md`](docs/benchmarks.md) §29；结论是采样门约 2.2 ns/
+  `BenchmarkSDKEmitClosed` 与 `BenchmarkFieldBudgetValidate`。Python SDK 的
+  [`sdk/python/bench/bench_sampling.py`](sdk/python/bench/bench_sampling.py)
+  覆盖 disabled 与 min_level 过滤路径（P47 合并后统一为 trace on/off
+  对照）。Go 比例视图的复现命令与数字写入
+  [`docs/benchmarks.md`](docs/benchmarks.md) §30；结论是采样门约 2.2 ns/
   逻辑操作，1/2–1/64 让逻辑侧成本近似按比例下降，单事件成本按加法增加
-  （1/64 为 278 ns/事件），全程 0 分配；disabled/级别过滤约 7.7 ns、
+  （1/64 约 278 ns/事件），全程 0 分配；disabled/级别过滤约 7.7 ns、
   关闭后拒绝约 21 ns。
 - API 参考补全（深化-11）：核心包参考新增 §4.1 段级索引、§4.2 流式批量导出
   与 §4.3 编码/统计辅助，覆盖 `BuildSegmentIndex`/`LoadSegmentIndex`/
@@ -184,6 +185,14 @@ v0.5.0 发布候选（RC）与发布前终检的验收记录。
 
 ### Fixed
 
+- v0.5.0 收尾复跑（tk-next-release）：在 `origin/main@4bfcada` 上复跑双 SDK
+  回归与五项目 W-T 审计（5/5 PASS），刷新 `testdata/wt-coverage.json` 的
+  `main_head` 并新增 [`docs/wt-coverage-audit.md`](docs/wt-coverage-audit.md)
+  §13；修复 P47 合并后 `scripts/verify-python-sdk.sh` 采样冒烟仍断言旧 JSON
+  字段的问题，并把 1/N 采样记录恢复为
+  [`docs/benchmarks.md`](docs/benchmarks.md) §30。release notes 状态改为
+  定稿，复跑证据见
+  [`docs/t43-release-final.md`](docs/t43-release-final.md) §5。
 - 查询目录语义统一（T-39）：核心 `tracekit.Query`/`Scan`/`Files` 在 `Dir`
   指向文件时直接返回 `tracekit: query: dir "...": is a file; use Files ...`，
   不再静默 glob 成空结果；其它无法读取的目录错误也会透出。未设置

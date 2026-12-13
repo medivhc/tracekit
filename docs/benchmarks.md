@@ -2799,3 +2799,91 @@ done
   126–136 ns（第一轮两个 188/208 ns 离群点由负载造成）。Python 三轮的
   enabled 中位为 6.90/6.61/6.59 µs，关闭态为 0.36/0.41/0.36 µs。绝对数字
   只作趋势，不作为 CI 阈值。
+
+## 30. 深化-11 1/N 采样基准（v0.5.0 收尾复跑）
+
+> 测量：2026-12-14（tk-next-release），分支 `tk-next-release`，基于
+> `origin/main@4bfcada`（T-43 发布终检、深化-11、P47 已合入）。
+> Go 1.23.1，`GOMAXPROCS=20`；每个场景 3 轮 × 5 样本，`-benchtime=1s`，
+> 取 15 个样本的中位与最好值。宿主 load average 在本轮为 6–10，第 1 轮
+> 明显偏高，因此同时给出最小值；绝对纳秒只作趋势。
+>
+> 本节是 §29（P47 trace on/off 对照）之外的**应用层比例采样**记录：
+> 每 N 次逻辑操作只真正写 1 次事件，衡量门本身、逻辑侧成本与单事件成本。
+> `bench/baseline.json` 未刷新，§14 的 10% 门禁继续只守既有路径。
+
+### 30.1 复现命令
+
+```bash
+export PATH=/usr/local/go/bin:/home/appen/go/bin:$PATH
+
+# 核心包：采样比例 + 门 + 过滤/未初始化
+for r in 1 2 3; do
+  go test -run '^$' -bench \
+    'Benchmark(EmitSampled|SamplingGate|EmitBelowMinLevel|EmitNilTracer)$' \
+    -benchmem -benchtime=1s -count=5 .
+done
+
+# Go SDK：同样的采样比例 + disabled/closed/字段预算
+for r in 1 2 3; do
+  go test -run '^$' -bench \
+    'Benchmark(SDKEmitSampled|SDKEmitDisabled|SDKEmitClosed|FieldBudgetValidate)$' \
+    -benchmem -benchtime=1s -count=5 ./sdk/go/tracekitx
+done
+```
+
+采样门是 `i%N == 0`，与 fwdstack 的“每 4 个包采 1 个”同一形态；
+`ns/op` 按逻辑操作计，`ns/emitted` 按实际进入 ring 的事件计。Python 侧的
+采样口径由 §29 的 `bench_sampling.py`（disabled / filtered / enabled）覆盖，
+本节不再重复 Python 数字。
+
+### 30.2 核心包
+
+| 场景 | ns/逻辑操作（中位 / 最好） | ns/emitted（中位 / 最好） | emitted/s | 分配 |
+| --- | ---: | ---: | ---: | --- |
+| `EmitSampled/1/1` | **144.9 / 128.2** | 144.9 / 128.2 | 6.90 M/s | 0 B/op，0 allocs |
+| `EmitSampled/1/2` | **81.59 / 64.66** | 163.2 / 129.3 | 6.13 M/s | 0 B/op，0 allocs |
+| `EmitSampled/1/4` | **40.74 / 34.33** | 163.0 / 137.3 | 6.14 M/s | 0 B/op，0 allocs |
+| `EmitSampled/1/16` | **12.41 / 10.54** | 198.5 / 168.7 | 5.04 M/s | 0 B/op，0 allocs |
+| `EmitSampled/1/64` | **4.72 / 4.19** | 301.8 / 268.3 | 3.31 M/s | 0 B/op，0 allocs |
+| `SamplingGate/1/4` | **2.23 / 2.15** | — | — | 0 B/op，0 allocs |
+| `EmitBelowMinLevel` | **7.90 / 7.45** | — | — | 0 B/op，0 allocs |
+| `EmitNilTracer` | **7.63 / 7.31** | — | — | 0 B/op，0 allocs |
+
+- 采样门 **2.2 ns**，与 §29 的 disabled 路径同为“包装层税”的量级；
+  1/64 时每逻辑操作只剩 **4.72 ns**（中位），最好值 4.19 ns。
+- `ns/emitted` 仍符合 `emit + (N-1)×gate` 的加法关系：1/64 中位
+  **301.8 ns/事件**、最好 268.3 ns，与深化-11 轮次的 278.4 ns 同档
+  （本轮中位偏高主要是第 1 轮宿主抢占，1/1 的 128.2 ns 最好值与上轮
+  132.1 ns 一致）。
+- 级别过滤 **7.90 ns**、nil tracer **7.63 ns**，约为一次 emit 的 5–6%。
+
+### 30.3 Go SDK `tracekitx`
+
+| 场景 | ns/逻辑操作（中位 / 最好） | ns/emitted（中位 / 最好） | emitted/s | 分配 |
+| --- | ---: | ---: | ---: | --- |
+| `SDKEmitSampled/1/1` | **132.4 / 121.6** | 132.4 / 121.6 | 7.55 M/s | 0 B/op，0 allocs |
+| `SDKEmitSampled/1/2` | **72.94 / 59.80** | 145.9 / 119.6 | 6.86 M/s | 0 B/op，0 allocs |
+| `SDKEmitSampled/1/4` | **37.76 / 31.62** | 151.0 / 126.5 | 6.62 M/s | 0 B/op，0 allocs |
+| `SDKEmitSampled/1/16` | **12.93 / 9.20** | 207.0 / 147.2 | 4.83 M/s | 0 B/op，0 allocs |
+| `SDKEmitSampled/1/64` | **4.17 / 3.93** | 266.9 / 251.7 | 3.75 M/s | 0 B/op，0 allocs |
+| `SDKEmitDisabled` | **7.62 / 7.47** | — | — | 0 B/op，0 allocs |
+| `SDKEmitClosed` | **22.29 / 21.00** | — | — | 0 B/op，0 allocs |
+| `FieldBudgetValidate` | **85.87 / 83.20** | — | — | 0 B/op，0 allocs |
+
+- SDK 与核心同档：`1/1` 中位 132.4 ns、最好 121.6 ns，与 §28 的
+  `SDKEmit` 120.1 ns 一致；1/4 的中位 `ns/emitted` 151.0 ns，仍接近
+  单次 emit。
+- `disabled` 7.62 ns、`closed` 22.29 ns、字段预算校验 85.87 ns，
+  与深化-11 轮次（7.66 / 21.06 / 86.75 ns）在噪声内一致，全部 0 分配。
+- 关闭后调用仍进入 tracer 并计 rejected，因此比 disabled 贵约 3×，
+  但仍是单次 emit 的 1/6，适合定位“goroutine 活过 Close”的竞态。
+
+### 30.4 结论
+
+- 本轮复跑确认 §29 之外的比例采样结论没有变化：门 2.2 ns，逻辑侧成本
+  近似按 1/N 下降，单事件成本只按加法增加，全部 0 分配。
+- 与深化-11 轮次的差异都在宿主噪声内（1/1 最好值 128 ns vs 132 ns；
+  1/64 单事件 268–302 ns vs 278 ns），不构成回归，基线不刷新。
+- 发布判定：v0.5.0 的采样/tracing 税与 P47 的 on/off 对照互相印证，
+  没有需要修复的热路径问题。

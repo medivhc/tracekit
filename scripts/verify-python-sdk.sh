@@ -192,10 +192,11 @@ import sys
 snap = json.load(open(sys.argv[1], encoding="utf-8"))
 assert snap["ok"], snap
 cases = snap["cases"]
+assert set(cases) == {"disabled", "filtered", "enabled"}, sorted(cases)
 assert cases["disabled"]["emitted"] == 0, cases["disabled"]
 assert cases["filtered"]["emitted"] == 0, cases["filtered"]
 assert cases["enabled"]["emitted"] >= snap["count"], cases["enabled"]
-print("sampling bench ok:", len(cases), "cases,", snap["count"], "logical ops")
+print("sampling bench ok:", len(cases), "cases,", snap["count"], "emit calls")
 PY
 
 printf '\n==> Python unittest suite (TRACEKIT_BIN set)\n'

@@ -169,3 +169,18 @@ PYTHONPATH="$BASE/platoon/src:$ROOT/sdk/python" \
   方向，不计入 tracekit 兼容结论。
 - 矩阵 `main_head` 已刷新，`--strict-main` 恢复 5/5；agent-runtime 的 3 个
   旧事件名继续保持 warning，等待下游命名迁移完成后再收紧为硬门禁。
+
+## 7. 后续（v0.5.0 收尾轮，2026-12-14）
+
+tk-next-release 在 `origin/main@4bfcada` 上把五仓 `origin/main` 再刷新一轮：
+
+- 五个项目仍分别停在 platoon `0.2.0`、tun-cake `0.3.0`、
+  agent-runtime `v0.2.0`、fwdstack `v0.1.0`、certwarden `v0.1.0`；
+  fwdstack CLI 仍未接线，agent-runtime 仍缺 `process.stop`。
+- certwarden 的 `internal/certutil` 重复声明已在 `e66b418` 前修复，
+  `internal/tracing`/`alerts`/`backup` 继续通过；但 `e66b418` 的
+  `internal/api/admin.go` 又出现新的未定义变量合并事故（下游 P0，
+  详见 [W-T 审计 §13](../wt-coverage-audit.md#13-v050-收尾复核tk-next-release)）。
+- 事件覆盖与 tracing 合同结论不变：五仓 5/5 达标，tracekit 侧无需修复。
+
+矩阵与逐项证据以 [`../wt-coverage-audit.md`](../wt-coverage-audit.md) §13 为准。
