@@ -56,7 +56,7 @@
 // Flush after Close returns tracekit.ErrClosed. Examples for the main entry
 // points live in example_test.go and run under "go test".
 //
-// See docs/sdk-api-v0.4.md for the full contract.
+// See docs/sdk-api-v0.5.md for the full contract.
 package tracekitx
 
 import (

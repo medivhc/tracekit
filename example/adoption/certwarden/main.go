@@ -73,9 +73,7 @@ func run(fail bool) error {
 }
 
 func issue(rt *tracekitx.Runtime, domain string, fail bool) {
-	ctx, span := rt.Start(context.Background(), "cert.renew")
-	rt.EmitContext(ctx, tracekitx.LevelInfo, "cert.issue.start",
-		tracekitx.Str("domain", domain))
+	ctx, span := rt.Start(context.Background(), "acme.issue")
 	rt.EmitContext(ctx, tracekitx.LevelInfo, "acme.issue.start",
 		tracekitx.Str("domain", domain),
 		tracekitx.Str("challenge", "dns-01"),
@@ -83,23 +81,23 @@ func issue(rt *tracekitx.Runtime, domain string, fail bool) {
 	if fail {
 		rt.EmitError(ctx, "acme.issue.error", errors.New("dns-01 challenge failed"),
 			tracekitx.Str("domain", domain))
-		rt.EmitContext(ctx, tracekitx.LevelError, "cert.issue.error",
-			tracekitx.Str("domain", domain), tracekitx.Str("reason", "acme"))
 		rt.End(span)
 		return
 	}
 	rt.EmitContext(ctx, tracekitx.LevelInfo, "acme.issue.done",
 		tracekitx.Str("domain", domain),
 		tracekitx.Dur("dur", 120*time.Millisecond))
+	// internal/certrepo records save and bundle build in the same trace.
 	rt.EmitContext(ctx, tracekitx.LevelInfo, "cert.save.start",
 		tracekitx.Str("domain", domain))
 	rt.EmitContext(ctx, tracekitx.LevelInfo, "cert.save.done",
 		tracekitx.Str("domain", domain),
 		tracekitx.Int("bytes", 4096),
 		tracekitx.Dur("dur", 3*time.Millisecond))
-	rt.EmitContext(ctx, tracekitx.LevelInfo, "cert.distribute",
-		tracekitx.Str("domain", domain), tracekitx.Int("agents", 3))
-	rt.EmitContext(ctx, tracekitx.LevelInfo, "cert.reload",
-		tracekitx.Str("domain", domain), tracekitx.Bool("graceful", true))
+	rt.EmitContext(ctx, tracekitx.LevelInfo, "bundle.build.start",
+		tracekitx.Str("domain", domain))
+	rt.EmitContext(ctx, tracekitx.LevelInfo, "bundle.build.done",
+		tracekitx.Str("domain", domain),
+		tracekitx.Int("files", 3))
 	rt.End(span)
 }
