@@ -17,7 +17,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		usage()
+		usage(os.Stderr)
 		os.Exit(2)
 	}
 	switch os.Args[1] {
@@ -51,18 +51,18 @@ func main() {
 			writeQueryHelp(os.Stdout)
 			return
 		}
-		usage()
+		usage(os.Stdout)
 	case "-h", "--help":
-		usage()
+		usage(os.Stdout)
 	default:
 		fmt.Fprintf(os.Stderr, "tracekit: unknown command %q\n", os.Args[1])
-		usage()
+		usage(os.Stderr)
 		os.Exit(2)
 	}
 }
 
-func usage() {
-	fmt.Fprint(os.Stderr, `tracekit - fleet trace query tool
+func usage(w io.Writer) {
+	fmt.Fprint(w, `tracekit - fleet trace query tool
 
 Usage:
   tracekit query   [flags] [segment.ndjson ...]
