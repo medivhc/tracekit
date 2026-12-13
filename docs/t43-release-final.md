@@ -122,3 +122,109 @@ T-43 对 [`docs/releases/v0.5.0.md`](releases/v0.5.0.md) 的调整：
 - `t42` 合入后没有引入回归；`Rejected`/`Dropped` 计数与错误预算的跨端
   一致性继续成立。
 - 发布物定稿，可直接进入 tag 动作。
+
+## 5. 合并后复跑（tk-next-release）
+
+> 日期：2026-12-14
+> 基线：`origin/main@4bfcada`（`t43-release-iter`、`deepen-11`、`p47-bench`
+> 均已合入）
+> 分支：`tk-next-release`
+> 范围：只读复跑与文档定稿；不改 `main`、不推 tag
+
+T-43 的终检基线是 `1eed64e`。此后主线又合入了 `t43-release-iter`、
+`deepen-11` 与 `p47-bench`，因此本节在 `4bfcada` 上把双 SDK 回归与五项目
+W-T 审计再跑一遍，并把 release notes 从“发布前定稿”收口为“定稿”。
+
+复跑同时发现并修复了两处**合并遗留**（只影响文档与验证脚本，不改运行时代码）：
+
+1. `p47-bench` 重写了 `sdk/python/bench/bench_sampling.py` 的 JSON 契约
+   （`disabled`/`filtered`/`enabled`），但 `scripts/verify-python-sdk.sh`
+   的冒烟仍断言旧的 `sample-1/1`/`filtered-info` 字段，脚本会直接失败；
+   已改为断言 `ok` 与新字段。
+2. `p47-bench` 的 benchmarks §29 覆盖了深化-11 的同号章节，导致 CHANGELOG
+   与 release notes 的 §29 引用悬空；已把 1/N 采样记录恢复为
+   [`benchmarks §30`](benchmarks.md)（见 §5.4）。
+
+### 5.1 双 SDK 回归复跑
+
+按 §1.2 的同一组命令执行：
+
+```bash
+go test -count=1     ./sdk/go/tracekitx                 # ok
+go test -race -count=1 ./sdk/go/tracekitx               # ok
+go test -count=1     ./cmd/tracekit -run 'TestTail'     # ok
+
+PYTHONPATH=sdk/python python3 -m unittest \
+  sdk/python/tests/test_parallel_regression.py \
+  sdk/python/tests/test_py_contract.py \
+  sdk/python/tests/test_agg_hardening.py \
+  sdk/python/tests/test_reader.py \
+  sdk/python/tests/test_errors.py \
+  sdk/python/tests/test_emit_helpers.py                 # 103 tests OK (8 skipped)
+```
+
+结果与 T-43 在 `1eed64e` 上的记录一致：`TestT42ExceptionPaths`（16 子用例）、
+`TestT42ErrorValuesAreBounded`（4 项）、Python `ParallelExceptionTest`（22 例）
+与关闭竞态、聚合跨端一致性全部通过；没有新增回归。
+
+### 5.2 五项目 W-T 覆盖审计
+
+`main_head` 已刷新到本轮五仓 `origin/main`，`--strict-head` 与
+`--strict-main` 均 5/5 PASS：
+
+| 项目 | `main` | 类别（A–E） | 目录命中 | tracing 合同 |
+| --- | --- | --- | ---: | --- |
+| platoon | `0ad1bf8` | A/B/E | 7/7 | 6 passed |
+| tun-cake | `d3abb86` | A/C/E | 7/7 | contract ok |
+| agent-runtime | `fe1c635` | A/B/C/D/E | 6/6 | `internal/api` ok |
+| fwdstack | `ec3fb85` | A/B/D/E | 7/7 | 3 包 ok |
+| certwarden | `e66b418` | A/B/D/E | 7/7 | tracing/alerts/backup ok；`internal/api` 构建失败 |
+
+- certwarden 的 `internal/certutil` 重复声明已修复，但 `e66b418` 的
+  `internal/api/admin.go` 又出现未定义变量（`accountID`/`provider`/
+  `idempotencyKey`），属于下游 `main` 的合并事故，与 tracekit 无关。
+- agent-runtime 的 3 个旧事件名继续保持 warning；五个项目仍分别停在
+  platoon `0.2.0`、tun-cake `0.3.0`、agent-runtime `v0.2.0`、
+  fwdstack `v0.1.0`、certwarden `v0.1.0`。
+- 详细矩阵见 [`wt-coverage-audit.md` §13](wt-coverage-audit.md)，只读验收
+  方法见 [`adoption/deepen-11-sweep.md`](adoption/deepen-11-sweep.md) §7。
+
+### 5.3 发布前全量门禁
+
+```bash
+go build ./... && go vet ./...
+go test -count=1 ./...                                  # pass
+go test -race -count=1 ./...                            # pass
+./scripts/verify-python-sdk.sh                          # 315 tests OK（含采样冒烟）
+./scripts/verify-docs.sh                                # 链接/sitemap/mkdocs nav
+./scripts/test-wt-audit.sh                              # 24 tests + matrix schema
+python3 scripts/verify-wt-coverage.py --strict-head      # 5/5 PASS
+python3 scripts/verify-wt-regression.py --ref origin/main --strict-main  # 5/5 PASS
+./scripts/verify-release.sh                             # 6 targets OK
+```
+
+`verify-docsite.sh` 在本机因未安装 `mkdocs` 跳过站点构建，但 nav/页面数与
+站点配置校验通过；CI 的文档任务会安装 `requirements-docs.txt` 后实际构建。
+
+### 5.4 release notes 定稿与基准归档
+
+[`docs/releases/v0.5.0.md`](releases/v0.5.0.md) 本轮改动：
+
+1. 状态由“发布前定稿”改为“定稿”，基线更新到 `4bfcada`，tag 动作明确留给
+   协调者，本文件作为 GitHub Release body。
+2. 采样基准条目改指 [`benchmarks §30`](benchmarks.md)（1/N 采样）并保留
+   P47 的 [`§29`](benchmarks.md)（on/off 对照），修正合并后的悬空引用。
+3. Validation 清单补 `./scripts/verify-python-sdk.sh`，W-T 回归命令改为
+   `--ref origin/main`，与本节证据一一对应。
+
+`docs/benchmarks.md` §30 记录本轮 3 轮 × 5 样本的复跑：核心 1/1 中位
+144.9 ns（最好 128.2 ns）、1/64 4.72 ns；SDK 1/1 132.4 ns、1/64 4.17 ns；
+门 2.2 ns，disabled/过滤约 7.6–7.9 ns，全部 0 分配，与深化-11 轮次同档，
+`bench/baseline.json` 不刷新。
+
+### 5.5 结论
+
+- T-43 终检结论在 `4bfcada` 上复跑仍然成立：双 SDK 回归、W-T 审计、
+  文档门禁与六平台打包全部通过。
+- 合并遗留的两处文档/脚本不一致已修复，release notes 与 benchmarks
+  引用自洽，可以进入 tag 动作。

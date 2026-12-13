@@ -739,3 +739,71 @@ python3 scripts/verify-wt-coverage.py --strict-head
 python3 scripts/verify-wt-regression.py --ref origin/main --strict-main
 python3 scripts/verify-wt-regression.py --ref origin/main --json
 ```
+
+## 13. v0.5.0 收尾复核（tk-next-release）
+
+> 复核时间：2026-12-14（tk-next-release）
+> tracekit 基线：`origin/main@4bfcada`（T-43 发布终检、深化-11、P47 已合入）
+> 下游：五仓只读；`main_head` 刷新到本轮 `origin/main`，事件口径与矩阵不变
+
+### 13.1 当前 `main` 前沿
+
+`verify-wt-regression.py --ref origin/main` 五项目全部 PASS；刷新
+`main_head` 后 `--strict-main` 恢复 5/5：
+
+| 项目 | `main` | 类别（A–E） | 类别数 | 目录命中 | 快照事件漂移 |
+| --- | --- | --- | ---: | ---: | --- |
+| platoon | `0ad1bf8` | A/B/E | 3 | 7/7 | 无 |
+| tun-cake | `d3abb86` | A/C/E | 3 | 7/7 | 无 |
+| agent-runtime | `fe1c635` | A/B/C/D/E | 5 | 6/6 | `process.stop`、`provider.first_delta`、`session.end` |
+| fwdstack | `ec3fb85` | A/B/D/E | 4 | 7/7 | 无 |
+| certwarden | `e66b418` | A/B/D/E | 4 | 7/7 | 无 |
+
+`--strict-head` 仍为 5/5 PASS，五个 `wt-tracekit` 分支 tip（`e5ca859`、
+`9d36a3b`、`cfcde1a`、`de62409`、`7e1e28a`）未变；类别与目录命中与 §12
+一致，说明本轮 `main` 前进没有改变事件覆盖，只是指针刷新。
+
+### 13.2 矩阵变更
+
+- `generated_at`：保持 `2026-12-14`。
+- `main_head`：platoon `e59a77f` → `0ad1bf8`；tun-cake `cd1cf6e` →
+  `d3abb86`；agent-runtime `2ab999f` → `fe1c635`；fwdstack `9bdd43e` →
+  `ec3fb85`；certwarden `01381a9` → `e66b418`。
+- `head`、`origin_head`、`catalog.missing` 与 `reachable_from_main` 未改。
+
+### 13.3 验收面复跑
+
+用 `git archive origin/main` 导出五仓后，以临时 `go.work`/`PYTHONPATH`
+指向本仓库 `sdk/`，不修改下游工作区：
+
+| 项目 | 检查 | 结果 |
+| --- | --- | --- |
+| platoon | `pytest tests/e2e/test_tracing.py -q` | 6 passed |
+| tun-cake | `go test ./tests/contract -run 'TestTraceVocabularyDocumented\|TestVendorPinGates'` | ok |
+| agent-runtime | `go test ./internal/api -run 'TestTracekitIntegrationKeyEvents'` | ok |
+| fwdstack | `go test ./internal/icmp ./internal/udp ./internal/route -run 'Trace\|Tracekit'` | 3 包 ok |
+| certwarden | `go test ./internal/tracing ./internal/alerts ./internal/backup -run 'Trace\|Tracekit'` | ok |
+| certwarden | `go test ./internal/api -run 'Trace\|Tracekit'` | 构建失败（下游 `internal/api/admin.go`） |
+
+certwarden 的 `internal/certutil` 重复声明已在 `e66b418` 前的合并中修复
+（现在只剩一个 `ValidateLeaf`），但 `e66b418` 的 `internal/api/admin.go`
+又出现新的合并事故：
+
+```text
+internal/api/admin.go:489:19: undefined: accountID
+internal/api/admin.go:492:19: undefined: provider
+internal/api/admin.go:494:19: undefined: idempotencyKey
+```
+
+这仍是下游 `main` 的构建问题，不是 tracekit 兼容回归；`internal/tracing`、
+`internal/alerts`、`internal/backup` 三个包在本仓库 SDK 覆盖下继续通过。
+**结论：v0.5.0 收尾轮五项目事件覆盖 5/5 达标，tracing 合同 4/5 完整通过、
+certwarden 的 tracing 包通过。**
+
+### 13.4 复核命令
+
+```bash
+python3 scripts/verify-wt-coverage.py --strict-head
+python3 scripts/verify-wt-regression.py --ref origin/main --strict-main
+python3 scripts/verify-wt-regression.py --ref origin/main --json
+```
