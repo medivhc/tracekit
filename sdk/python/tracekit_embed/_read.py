@@ -26,14 +26,27 @@ partially-written segments.
 from __future__ import annotations
 
 import glob
+import gzip
 import json
 import math
 import os
 import re
+import tempfile
 import time
 from dataclasses import dataclass, field as _dc_field
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Iterator, List, Literal, Optional, Sequence, Tuple, Union
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Iterator,
+    List,
+    Literal,
+    Optional,
+    Sequence,
+    Tuple,
+    Union,
+)
 
 from ._errors import QueryError
 from ._schema import Level, rfc3339_ns, try_parse_level
@@ -157,6 +170,30 @@ def _rfc3339_to_ns(text: str) -> int:
     return int(dt.timestamp()) * 1_000_000_000 + nanos
 
 
+class _RawInt(int):
+    """An int that remembers the exact JSON token it was decoded from."""
+
+    def __new__(cls, text: str) -> "_RawInt":
+        value = int.__new__(cls, text)
+        value.raw = text
+        return value
+
+    def __repr__(self) -> str:
+        return self.raw
+
+
+class _RawFloat(float):
+    """A float that remembers the exact JSON token it was decoded from."""
+
+    def __new__(cls, text: str) -> "_RawFloat":
+        value = float.__new__(cls, text)
+        value.raw = text
+        return value
+
+    def __repr__(self) -> str:
+        return self.raw
+
+
 def decode_line(line: "Union[str, bytes]") -> Event:
     """Decode one NDJSON event line.
 
@@ -173,14 +210,19 @@ def decode_line(line: "Union[str, bytes]") -> Event:
     if not text:
         raise QueryError("empty NDJSON line (want one JSON object per line)")
     try:
-        raw = json.loads(text)
+        raw = json.loads(text, parse_int=_RawInt, parse_float=_RawFloat)
     except ValueError as exc:
         raise QueryError(
             "invalid NDJSON: %s (want one compact JSON object per line)" % exc) from exc
     if not isinstance(raw, dict):
+        type_name = type(raw).__name__
+        if isinstance(raw, _RawInt):
+            type_name = "int"
+        elif isinstance(raw, _RawFloat):
+            type_name = "float"
         raise QueryError(
             "NDJSON line must be a JSON object, got %s (one event per line)"
-            % type(raw).__name__)
+            % type_name)
 
     ts_ns = raw.get("ts_ns")
     if not isinstance(ts_ns, int) or isinstance(ts_ns, bool):
@@ -852,12 +894,14 @@ def scan(f: "Union[QueryFilter, str, os.PathLike[str], Sequence[Any], None]" = N
     return _scan(_coerce_filter(f, kwargs))
 
 
-def _scan(f: QueryFilter) -> Iterator[Event]:
+def _scan(f: QueryFilter, stats: "Optional[ExportStats]" = None) -> Iterator[Event]:
     matched = 0
     for path in select_files(f):
         for line_no, raw, too_long in _read_lines(path):
             if too_long:
                 if f.skip_bad:
+                    if stats is not None:
+                        stats.skipped += 1
                     continue
                 raise QueryError(
                     "%s:%d: line exceeds %d bytes (split the event or use "
@@ -868,6 +912,8 @@ def _scan(f: QueryFilter) -> Iterator[Event]:
                 event = decode_line(raw)
             except QueryError as exc:
                 if f.skip_bad:
+                    if stats is not None:
+                        stats.skipped += 1
                     continue
                 raise QueryError("%s:%d: %s" % (path, line_no, exc)) from exc
             if not f.match(event):
@@ -905,6 +951,335 @@ def _coerce_filter(source: Any, kwargs: Dict[str, Any]) -> QueryFilter:
                 "got %s (pass Reader(path), QueryFilter(...), or a path "
                 "string)" % type(source).__name__)
     return QueryFilter(**kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Streaming export
+
+
+EVENT_CSV_HEADER = [
+    "ts", "ts_ns", "level", "event", "trace", "span", "parent", "kv",
+]
+
+_EXPORT_CSV_COLUMNS = frozenset(EVENT_CSV_HEADER)
+
+
+@dataclass
+class ExportStats:
+    """Counters for one :func:`export` pass.
+
+    ``elapsed`` is measured in seconds, unlike the Go SDK's
+    ``time.Duration``; all other fields have the same meaning.
+    """
+
+    matched: int = 0
+    written: int = 0
+    skipped: int = 0
+    bytes: int = 0
+    errors: int = 0
+    elapsed: float = 0.0
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "matched": self.matched,
+            "written": self.written,
+            "skipped": self.skipped,
+            "bytes": self.bytes,
+            "errors": self.errors,
+            "elapsed": self.elapsed,
+        }
+
+
+def _normalize_export_format(format: str) -> str:
+    if format in ("", "jsonl", "ndjson", "json"):
+        return "jsonl"
+    if format in ("json-array", "array", "json-arr"):
+        return "json-array"
+    if format == "csv":
+        return "csv"
+    raise QueryError(
+        'unknown export format %r (want "jsonl", "json-array", or "csv")'
+        % (format,))
+
+
+def _normalize_csv_columns(columns: Optional[Sequence[str]]) -> Tuple[str, ...]:
+    if not columns:
+        return tuple(EVENT_CSV_HEADER)
+    seen = set()
+    out: List[str] = []
+    for column in columns:
+        if column not in _EXPORT_CSV_COLUMNS:
+            raise QueryError(
+                "unknown CSV column %r (want %s)"
+                % (column, ", ".join(EVENT_CSV_HEADER)))
+        if column in seen:
+            raise QueryError("duplicate CSV column %r" % (column,))
+        seen.add(column)
+        out.append(column)
+    return tuple(out)
+
+
+def _sort_maps(value: Any) -> Any:
+    """Sort nested object keys like Go's encoding/json map marshaling."""
+    if isinstance(value, dict):
+        return {key: _sort_maps(value[key]) for key in sorted(value)}
+    if isinstance(value, list):
+        return [_sort_maps(item) for item in value]
+    return value
+
+
+def _json_chunks(value: Any) -> str:
+    """Serialize JSON values, keeping decoded number tokens byte-exact.
+
+    Go decodes ``kv`` numbers as ``json.Number`` and re-emits their original
+    spelling (``1e6`` stays ``1e6``, ``1000000.0`` stays ``1000000.0``). The
+    ``_RawInt``/``_RawFloat`` wrappers preserve that behavior for export while
+    still comparing and behaving like int/float in user code.
+    """
+    if isinstance(value, _RawInt):
+        return value.raw
+    if isinstance(value, _RawFloat):
+        return value.raw
+    if value is True:
+        return "true"
+    if value is False:
+        return "false"
+    if value is None:
+        return "null"
+    if isinstance(value, str):
+        return json.dumps(value, ensure_ascii=False)
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        return json.dumps(value, ensure_ascii=False, allow_nan=False)
+    if isinstance(value, dict):
+        return "{" + ",".join(
+            json.dumps(str(key), ensure_ascii=False) + ":" + _json_chunks(item)
+            for key, item in value.items()
+        ) + "}"
+    if isinstance(value, (list, tuple)):
+        return "[" + ",".join(_json_chunks(item) for item in value) + "]"
+    return json.dumps(str(value), ensure_ascii=False)
+
+
+def _compact_json(value: Any) -> str:
+    """Compact JSON with Go's map-key order and HTML escaping."""
+    text = _json_chunks(value)
+    # encoding/json escapes HTML-significant characters by default. The
+    # characters can only occur inside strings, so replacing them after
+    # serialization cannot alter JSON structure.
+    return (
+        text.replace("&", "\\u0026")
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("\u2028", "\\u2028")
+        .replace("\u2029", "\\u2029")
+    )
+
+
+def _wire_timestamp(ts_ns: int) -> str:
+    """Render RFC3339Nano exactly like Go's time.RFC3339Nano layout."""
+    seconds, nanos = divmod(int(ts_ns), 1_000_000_000)
+    base = datetime.fromtimestamp(seconds, timezone.utc).strftime(
+        "%Y-%m-%dT%H:%M:%S")
+    if nanos == 0:
+        return base + "Z"
+    return base + "." + ("%09d" % nanos).rstrip("0") + "Z"
+
+
+def _event_wire(event: Event) -> Dict[str, Any]:
+    """Build the exact object Go's Event.MarshalJSON emits for export."""
+    out: Dict[str, Any] = {
+        "v": event.version,
+        "ts": _wire_timestamp(event.ts_ns),
+        "ts_ns": event.ts_ns,
+        "level": event.level.wire,
+        "trace": event.trace,
+        "span": event.span,
+        "parent": event.parent,
+        "event": event.name,
+    }
+    if event.kv:
+        out["kv"] = _sort_maps(event.kv)
+    if event.truncated:
+        out["trunc"] = True
+    return out
+
+
+def _event_csv_value(column: str, event: Event) -> str:
+    if column == "ts":
+        return _wire_timestamp(event.ts_ns)
+    if column == "ts_ns":
+        return str(event.ts_ns)
+    if column == "level":
+        return event.level.wire
+    if column == "event":
+        return event.name
+    if column == "trace":
+        return event.trace
+    if column == "span":
+        return event.span
+    if column == "parent":
+        return "" if event.parent_id == 0 else event.parent
+    if column == "kv":
+        return _compact_json(_sort_maps(event.kv)) if event.kv else "{}"
+    return ""
+
+
+def _csv_quote(field: str) -> str:
+    """Quote a CSV field with Go encoding/csv's rules."""
+    if field == "":
+        return ""
+    if field == "\\.":
+        return '"\\."'
+    if any(ch in field for ch in ',"\r\n') or field[0] in " \t":
+        return '"' + field.replace('"', '""') + '"'
+    return field
+
+
+def _csv_row(values: Sequence[str]) -> str:
+    return ",".join(_csv_quote(value) for value in values) + "\n"
+
+
+class _ExportSink:
+    """Write bytes to a path file or a caller-owned text/binary stream."""
+
+    def __init__(self, stream: Any) -> None:
+        self.stream = stream
+        self.bytes = 0
+        self._text: Optional[bool] = None
+
+    def write(self, data: bytes) -> int:
+        self.bytes += len(data)
+        if self._text is None:
+            try:
+                self.stream.write(data)
+                self._text = False
+            except TypeError:
+                self.stream.write(data.decode("utf-8"))
+                self._text = True
+        elif self._text:
+            self.stream.write(data.decode("utf-8"))
+        else:
+            self.stream.write(data)
+        return len(data)
+
+    def flush(self) -> None:
+        flush = getattr(self.stream, "flush", None)
+        if flush is not None:
+            flush()
+
+
+def _write_export(
+    stream: Any,
+    f: QueryFilter,
+    format: str,
+    gzip_output: bool,
+    columns: Optional[Sequence[str]],
+    progress: Optional[Callable[[ExportStats], None]],
+) -> ExportStats:
+    started = time.monotonic()
+    fmt = _normalize_export_format(format)
+    cols = _normalize_csv_columns(columns) if fmt == "csv" else ()
+    stats = ExportStats()
+    sink = _ExportSink(stream)
+    writer: Any = sink
+    gz: Optional[gzip.GzipFile] = None
+    if gzip_output:
+        gz = gzip.GzipFile(fileobj=sink, mode="wb", compresslevel=9, mtime=0)
+        writer = gz
+
+    def emit(text: str) -> None:
+        writer.write(text.encode("utf-8"))
+
+    try:
+        if fmt == "json-array":
+            emit("[")
+        elif fmt == "csv":
+            emit(_csv_row(cols))
+        first = True
+        for event in _scan(f, stats):
+            stats.matched += 1
+            if fmt == "jsonl":
+                emit(_compact_json(_event_wire(event)) + "\n")
+            elif fmt == "json-array":
+                if not first:
+                    emit(",")
+                first = False
+                emit(_compact_json(_event_wire(event)))
+            else:
+                emit(_csv_row([_event_csv_value(column, event)
+                               for column in cols]))
+            stats.written += 1
+            if progress is not None:
+                progress(stats)
+        if fmt == "json-array":
+            emit("]\n")
+        if gz is not None:
+            gz.close()
+        sink.flush()
+        stats.bytes = sink.bytes
+        stats.elapsed = time.monotonic() - started
+        return stats
+    except BaseException:
+        stats.errors += 1
+        stats.bytes = sink.bytes
+        stats.elapsed = time.monotonic() - started
+        if gz is not None:
+            try:
+                gz.close()
+            except BaseException:
+                pass
+        raise
+
+
+def export(
+    f: "Union[QueryFilter, str, os.PathLike[str], Sequence[Any], None]",
+    dest: Any,
+    *,
+    format: str = "jsonl",
+    gzip: bool = False,
+    columns: Optional[Sequence[str]] = None,
+    limit: int = 0,
+    overwrite: bool = False,
+    progress: Optional[Callable[[ExportStats], None]] = None,
+    **kwargs: Any,
+) -> ExportStats:
+    """Stream matching events to a path or writable stream.
+
+    ``dest`` may be a path (written atomically through a temporary file) or a
+    text/binary stream owned by the caller. ``format`` accepts ``jsonl``,
+    ``json-array`` and ``csv``; ``gzip=True`` compresses the output. The
+    result set is never materialized, so memory stays bounded by the scanner
+    and encoder.
+    """
+    qf = _coerce_filter(f, kwargs)
+    if limit > 0:
+        qf.limit = limit
+    if isinstance(dest, (str, os.PathLike)):
+        path = os.fspath(dest)
+        if not path:
+            raise QueryError("export path must not be empty")
+        if not overwrite and os.path.exists(path):
+            raise FileExistsError(
+                "%s exists (set overwrite=True to replace it)" % (path,))
+        directory = os.path.dirname(os.path.abspath(path))
+        os.makedirs(directory, exist_ok=True)
+        fd, tmp_path = tempfile.mkstemp(
+            prefix="." + os.path.basename(path) + ".tmp-", dir=directory)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stats = _write_export(
+                    stream, qf, format, gzip, columns, progress)
+        except BaseException:
+            try:
+                os.unlink(tmp_path)
+            except FileNotFoundError:
+                pass
+            raise
+        os.replace(tmp_path, path)
+        return stats
+    return _write_export(dest, qf, format, gzip, columns, progress)
 
 
 class Reader:
@@ -953,6 +1328,29 @@ class Reader:
         for _ in self.scan(**kwargs):
             total += 1
         return total
+
+    def export(
+        self,
+        dest: Any,
+        *,
+        format: str = "jsonl",
+        gzip: bool = False,
+        columns: Optional[Sequence[str]] = None,
+        limit: int = 0,
+        overwrite: bool = False,
+        progress: Optional[Callable[[ExportStats], None]] = None,
+        **kwargs: Any,
+    ) -> ExportStats:
+        """Stream this reader's matching events to *dest*.
+
+        The filter keywords are the same as :meth:`scan`; ``dest`` may be a
+        path or a writable stream. See :func:`export` for format and safety
+        semantics.
+        """
+        return export(
+            self.filter(**kwargs), dest, format=format, gzip=gzip,
+            columns=columns, limit=limit, overwrite=overwrite,
+            progress=progress)
 
     def aggregate(self, mode: AggMode = "avg", field: str = "dur", **kwargs: Any) -> "AggResult":
         return aggregate(self.filter(**kwargs), mode=mode, field=field)

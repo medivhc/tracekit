@@ -20,11 +20,16 @@ Python SDK 的稳定读侧公开面是：
 | 运行状态 | `Tracer.stats()` → `Stats` | `tracekit stats --json` | 计数、持久化、关闭语义 |
 | 尾部快照 | 无 Python API；用同一批 NDJSON | `tracekit tail --follow=false` | 顺序、`-n`、`--event`、`--level`、字段顺序 |
 | 聚合 | `Reader.aggregate` / `aggregate_groups` | `tracekit query --agg ...` | `count/sum/avg/p95`、`skipped`、排序、`top`、CSV |
+| 批量导出 | `Reader.export` / `export` → `ExportStats` | `tracekit query --format ...` | `jsonl`/`json-array`/`csv`、gzip、路径/流、原子写、覆盖保护 |
 | 异常 | `TracekitError` 层次 | CLI 退出码/错误文本 | 错误类型、内置基类、坏段恢复 |
 
 `tail` 不是 Python SDK 的独立 API：Python 负责写出与 Go 完全一致的 NDJSON，
 `tracekit tail` 是这批分段的标准快照/跟随工具。契约测试用 Python 写段、CLI 读
-段，确保两端没有“各自实现一套”的漂移。
+段，确保两端没有“各自实现一套”的漂移。`Reader.export` 与
+`tracekit query --format jsonl|json-array|csv` 共用编码规则，逐字节一致性由
+`sdk/python/tests/test_cli_contract.py::test_python_export_matches_cli_bytes`
+固定；路径/流、gzip、列裁剪和坏行统计由
+`sdk/python/tests/test_export.py` 覆盖。
 
 ## 2. 复现方式
 

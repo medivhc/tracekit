@@ -161,6 +161,60 @@ func aggregationExamples() []aggregationExample {
 				"",
 			}, "\n")),
 		},
+		{
+			name:  "agg-count-db",
+			line:  "./bin/tracekit query --dir ./traces --event 'db.query' --agg count --format text",
+			check: exactOutput("count = 283  events=283 samples=283 skipped=0\n"),
+		},
+		{
+			name: "agg-avg-by-event",
+			line: "./bin/tracekit query --dir ./traces --agg avg --agg-field dur --group-by event --top 4 --format text",
+			check: exactOutput(strings.Join([]string{
+				"avg dur group=event:http.request.done = 22924273.017667845  events=283 samples=283 skipped=0",
+				"avg dur group=event:ext.call = 9873161.392226148  events=283 samples=283 skipped=0",
+				"avg dur group=event:db.query = 6266658.989399293  events=283 samples=283 skipped=0",
+				"avg dur group=event:queue.retry = 3284919.5789473685  events=19 samples=19 skipped=0",
+				"",
+			}, "\n")),
+		},
+		{
+			name: "export-events-csv-limit2",
+			line: "./bin/tracekit query --dir ./traces --event 'http.request.done' --format csv --limit 2",
+			check: func(t *testing.T, out string) {
+				t.Helper()
+				lines := nonEmptyExampleLines(out)
+				if len(lines) != 3 {
+					t.Fatalf("csv export lines = %d, want 3:\n%s", len(lines), out)
+				}
+				if lines[0] != "ts,ts_ns,level,event,trace,span,parent,kv" {
+					t.Fatalf("csv export header = %q", lines[0])
+				}
+				for _, line := range lines[1:] {
+					if !strings.Contains(line, ",http.request.done,") ||
+						!strings.Contains(line, "status") {
+						t.Fatalf("csv export row missing event/kv:\n%s", line)
+					}
+				}
+			},
+		},
+		{
+			name: "export-events-json-array-limit1",
+			line: "./bin/tracekit query --dir ./traces --event 'http.request.done' --format json-array --limit 1",
+			check: func(t *testing.T, out string) {
+				t.Helper()
+				var events []struct {
+					Version int    `json:"v"`
+					Event   string `json:"event"`
+				}
+				if err := json.Unmarshal([]byte(out), &events); err != nil {
+					t.Fatalf("json-array export is not one document: %v\n%s", err, out)
+				}
+				if len(events) != 1 || events[0].Version != 1 ||
+					events[0].Event != "http.request.done" {
+					t.Fatalf("json-array export = %+v", events)
+				}
+			},
+		},
 	}
 }
 
