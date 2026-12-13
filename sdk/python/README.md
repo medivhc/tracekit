@@ -268,6 +268,29 @@ PYTHONPATH=sdk/python python3 sdk/python/examples/threaded_workers.py
 PYTHONPATH=sdk/python python3 sdk/python/examples/slo_report.py
 ```
 
+## 字段预算校验
+
+`testdata/event-catalog.json` 的 `limits` 是字段预算模板。Emit 之前可以加载
+目录并校验事件名、级别、编码后 kv 与裁剪字段；超限返回 error 级
+`BudgetIssue`，目录基线外的事件返回 warning：
+
+```python
+from tracekit_embed import Level, Str, load_event_catalog
+
+catalog = load_event_catalog("testdata/event-catalog.json")
+issues = catalog.validate(
+    "queue.enqueue", Level.INFO, Str("flow", "f1"), project="tun-cake"
+)
+for issue in issues:
+    if not issue.warning:
+        print(issue)
+```
+
+不加载目录时用 `default_budget()`；只校验预算不查基线用
+`budget.validate(...)`。`encoded_kv_bytes(fields)` 返回与 `encode_event`
+相同的紧凑 JSON kv 字节数。规则与 Go SDK 对齐，详见
+[事件目录](../../docs/event-catalog.md#4-sdk-字段预算校验工具t-24)。
+
 ## 生命周期（与 Go v0.3 对齐）
 
 ```text

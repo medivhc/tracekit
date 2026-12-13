@@ -93,6 +93,33 @@ for _, row := range rows {
 聚合流式扫描分段，不会先把全部事件读进内存，且 `QueryFilter.Limit` /
 `SkipBad` 与 `Query` 语义一致。
 
+## 字段预算校验
+
+`testdata/event-catalog.json` 的 `limits` 是字段预算模板。Emit 之前可以加载
+目录并校验事件名、级别、编码后 kv 与裁剪字段；超限返回 error 级
+`BudgetIssue`，目录基线外的事件返回 warning：
+
+```go
+catalog, err := tracekitx.LoadEventCatalog("testdata/event-catalog.json")
+if err != nil { log.Fatal(err) }
+
+issues := catalog.ValidateProject("tun-cake", "queue.enqueue",
+    tracekitx.LevelInfo,
+    tracekitx.Str("flow", "f1"),
+    tracekitx.Int("len", 64),
+)
+for _, issue := range issues {
+    if !issue.Warning {
+        log.Printf("%s", issue)
+    }
+}
+```
+
+不加载目录时用 `tracekitx.DefaultFieldBudget()`；只校验预算不查基线用
+`budget.Validate(...)`。`tracekit.EncodedKVBytes` 返回与 Emit 相同的编码后
+kv 字节数。规则与 Python SDK 对齐，详见
+[事件目录](../../../docs/event-catalog.md#4-sdk-字段预算校验工具t-24)。
+
 ## v0.3 语义
 
 - `Version` 与 `tracekit.Version` 一致（当前 `0.4.0`）；`New`/`Init`/

@@ -30,6 +30,10 @@
 // idempotent and rejects later emits with Stats.Rejected. Configuration
 // failures wrap ErrInvalidConfig; query failures wrap "tracekitx: query".
 //
+// The v0.4 line adds typed aggregation (Aggregate, AggregateGroups, AggResult)
+// and the event field-budget validator (FieldBudget, EventCatalog,
+// DefaultFieldBudget, LoadEventCatalog) without changing the v0.3 surface.
+//
 // See docs/sdk-api-v0.4.md for the full contract.
 package tracekitx
 
