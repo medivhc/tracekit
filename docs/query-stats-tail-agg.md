@@ -1,0 +1,214 @@
+# stats / tail / agg 命令示例
+
+> 本页聚焦三类“不逐条翻日志”的查询：`stats` 先看量和分布、`tail` 跟最新事件、
+> `tracekit query --agg` 做聚合。每类至少给出 2 条可直接复制的命令；过滤语法、
+> 参数细节分别见 [query CLI 实战指南](query-cli-guide.md) 与
+> [查询示例索引](query-examples.md)。
+
+## 0. 准备数据与 CLI
+
+```bash
+# 构建 CLI
+go build -o ./bin/tracekit ./cmd/tracekit
+
+# 确定性生成 2000 条事件（http/db/queue/cache/ext，含 5xx、慢调用和错误）
+go run ./example/demo/seed -dir ./traces -events 2000 -seed 7
+
+# 先确认目录可查
+./bin/tracekit stats --dir ./traces --by event --top 5
+```
+
+生成器输出约 `2000 events / 283 traces / 3 segments`；同一 `-seed` 可重复。
+下面命令都假设当前目录是仓库根目录，数据目录按需替换。
+
+## 1. stats：先看量和分布
+
+`stats` 不逐条格式化事件，适合作为排障第一步。`--by level|event|trace|span`，
+`--top N`（0 = 全部），`--json` 给脚本。
+
+### 1.1 按事件名看 Top N
+
+```bash
+./bin/tracekit stats --dir ./traces --by event --top 5
+```
+
+```text
+segments	3
+events	2000
+bytes	553039
+range	2026-... .. 2026-...
+truncated	0
+event	cache.get=283 db.query=283 ext.call=283 http.request.done=283 http.request.start=283
+```
+
+### 1.2 按级别看错误占比
+
+```bash
+./bin/tracekit stats --dir ./traces --by level --last 1h --top 3
+```
+
+```text
+level	info=1347 debug=566 warn=66 error=21
+```
+
+### 1.3 按 trace 找热点（JSON 给脚本）
+
+```bash
+./bin/tracekit stats --dir ./traces --by trace --top 5 --json \
+  | jq '{events, levels, groups}'
+```
+
+`--json` 的 map 键会排序；`groups` 是 `trace id -> 事件数`，按数量降序、
+组名升序截断。想看单个项目的分布时加过滤条件：
+
+```bash
+./bin/tracekit stats --dir ./traces --event 'db.query' --by span --top 10
+```
+
+## 2. tail：跟随最新事件
+
+`tail` 默认持续跟随（`-f=true`），`-n` 是初始匹配行数；用 `-f=false` 可做
+**有界快照**后退出。`--last` 不支持，快照请用 `-n`（`--since`/`--until` 仍可用）。
+没有 `--format` 参数：默认原样回放匹配的 JSON 行，`--json` 会重新序列化并在顶层
+附加 `project` 归属字段。
+
+### 2.1 最近 5 条 warn 及以上（快照）
+
+```bash
+./bin/tracekit tail --dir ./traces -f=false -n 5 --level warn --json
+```
+
+输出每行一个 JSON 事件，适合接 `jq`：
+
+```bash
+./bin/tracekit tail --dir ./traces -f=false -n 5 --level warn --json \
+  | jq -c '{level, event, kv}'
+```
+
+### 2.2 最近 3 条队列事件（快照，按事件过滤）
+
+```bash
+./bin/tracekit tail --dir ./traces -f=false -n 3 --event 'queue.*' --json
+```
+
+### 2.3 持续跟随慢 DB 查询
+
+```bash
+./bin/tracekit tail --dir ./traces -n 0 --event 'db.query' \
+  --kv 'dur>=5ms' --json | jq -c '{ts, event, dur: .kv.dur}'
+```
+
+`-n 0` 只输出启动后的新事件；`Ctrl-C` 退出。实时跟随不承诺两次输出相同，
+golden diff 请用 `-f=false` 快照。
+
+### 2.4 跟随单个项目
+
+```bash
+./bin/tracekit tail --dir ./out --project platoon --level warn -n 0 --json
+```
+
+`--project NAME` 读取 `<dir>/NAME/*.ndjson`，可重复或逗号分隔；不写 `--dir` 时
+默认从 SDK 输出根 `./out` 下按项目查找。
+
+## 3. agg：用聚合代替逐条翻日志
+
+`--agg count|sum|avg|p95`，`--agg-field` 默认 `dur`，`--group-by` 支持
+`level|event|trace|span|parent|kv:KEY`，`--top` 在排序后截断。
+
+### 3.1 HTTP 延迟 p95
+
+```bash
+./bin/tracekit query --dir ./traces --event 'http.request.done' \
+  --agg p95 --agg-field dur --format text
+```
+
+```text
+p95 dur = 33481966  events=283 samples=283 skipped=0
+```
+
+### 3.2 DB 平均耗时（logfmt 给脚本）
+
+```bash
+./bin/tracekit query --dir ./traces --event 'db.query' \
+  --agg avg --agg-field dur --format logfmt
+```
+
+```text
+agg=avg field=dur value=6266658.989399293 events=283 samples=283 skipped=0
+```
+
+### 3.3 总响应字节数
+
+```bash
+./bin/tracekit query --dir ./traces --event 'http.request.done' \
+  --agg sum --agg-field bytes --format text
+```
+
+```text
+sum bytes = 1124029  events=283 samples=283 skipped=0
+```
+
+### 3.4 按级别计数，保留前 3 组
+
+```bash
+./bin/tracekit query --dir ./traces \
+  --agg count --group-by level --top 3 --format text
+```
+
+```text
+count group=level:info = 1347  events=1347 samples=1347 skipped=0
+count group=level:debug = 566  events=566 samples=566 skipped=0
+count group=level:warn = 66  events=66 samples=66 skipped=0
+```
+
+### 3.5 按状态码分组并导出 CSV
+
+```bash
+./bin/tracekit query --dir ./traces --event 'http.request.done' \
+  --agg count --group-by kv:status --top 5 --format csv > status.csv
+```
+
+```text
+agg,field,group_by,group,value,events,samples,skipped
+count,,kv:status,200,260,260,260,0
+count,,kv:status,404,12,12,12,0
+count,,kv:status,500,11,11,11,0
+```
+
+`events` 是命中数，`samples` 是真正参与计算的数值数，`skipped` 是缺失/非数值
+字段数；`p95` 用 nearest-rank，没有样本时 `value=0`。完整语义见
+[query CLI 实战指南](query-cli-guide.md#15-聚合) 与
+[聚合与导出教程](aggregation-export-tutorial.md)。
+
+## 4. 组合排查顺序
+
+1. `stats --by event` 找出刷屏的事件名；
+2. `query --agg p95/avg` 确认延迟或错误分布；
+3. `tail -f=false -n N --event ...` 看最近几条完整字段；
+4. 需要持续观察时再 `tail -n 0`，或回到 `query` 加时间窗。
+
+```bash
+# 一条命令看错误按事件名分布
+./bin/tracekit query --dir ./traces --level error \
+  --agg count --group-by event --top 10 --format text
+```
+
+## 5. 校验
+
+```bash
+go build ./... && go vet ./...
+go test . -run 'TestDocsQueryCommandExamples' -v
+scripts/verify-docs.sh
+```
+
+`TestDocsQueryCommandExamples` 会执行本页的 `stats`/`tail -f=false`/`agg` 示例，
+`TestDocsLinkIntegrity` 与 `TestDocsIndexCoversAllDocs` 保证站内链接和索引入口
+没有死链。
+
+## 6. 相关文档
+
+- [查询示例索引](query-examples.md)：按过滤、导出、管道、SQLite 组织。
+- [query CLI 实战指南](query-cli-guide.md)：权威语法、五个场景与错误表。
+- [查询输出稳定性](query-output-stability.md)：排序、并列与重复运行验证。
+- [CLI API 参考](api-reference/cli.md)：`stats`/`tail`/`query` 全部参数。
+- [性能基准](benchmarks.md)：查询、聚合与 CLI 端到端数据。

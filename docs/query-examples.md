@@ -211,6 +211,7 @@ zcat /var/log/tracekit/old.ndjson.gz \
 | [`example/demo`](../example/demo/README.md) | 确定性事件生成器与查询演练，本页数据来源 |
 | [`example/query-agg`](../example/query-agg/README.md) | `count`、`--group-by`、CSV/JSON 导出的可运行 quickstart |
 | [聚合与导出教程](aggregation-export-tutorial.md) | 从生成数据到 `sum`/`avg`/`p95` 和导出的分步教程，命令有测试守卫 |
+| [stats / tail / agg 命令示例](query-stats-tail-agg.md) | 三类非逐条查询各 ≥2 条可复制命令，含有界快照与 JSON/CSV |
 | [查询输出稳定性](query-output-stability.md) | 扫描/并列排序、CSV/JSON 固定顺序与三次运行逐字节验证 |
 | [`example/query-stability`](../example/query-stability/README.md) | 固定时间戳/并列值/缺字段的稳定性数据与端到端测试 |
 | [query CLI 实战指南](query-cli-guide.md) | 语法权威说明、5 个典型场景、性能提示与错误表 |
@@ -221,6 +222,7 @@ zcat /var/log/tracekit/old.ndjson.gz \
 
 - 过滤与时间窗：[P1 查询扩展](p1-query-extras.md)、[P2 查询加固](p2-query-hardening.md)
 - 输出格式/stdin：[P3 查询 UX](p3-query-ux.md)、[T-07 CLI UX](t07-query-cli-ux.md)
+- stats/tail/agg 可复制命令：[stats / tail / agg 命令示例](query-stats-tail-agg.md)
 - 聚合与 SDK 错误语义：[T-09 聚合与打磨](t09-query-polish.md)
 - 输出排序与重复运行：[查询输出稳定性](query-output-stability.md)
 - 历史 SQLite 查询：[SQLite 桥](p5-bridge.md)

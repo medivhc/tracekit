@@ -11,6 +11,14 @@ version and remains `1`.
 
 ### Added
 
+- 文档站查询命令页（p31-docsite-iter）：新增
+  [`docs/query-stats-tail-agg.md`](docs/query-stats-tail-agg.md)，按
+  `stats`/`tail`/`agg` 三类各给出至少 2 条可直接复制的命令，覆盖有界快照
+  `tail -f=false`、`--project`、`--json`、p95/avg/sum/count 与 CSV 导出；
+  `docs/index.md`、查询示例索引与 CLI 指南同步导航。新增
+  `docs_query_stats_tail_agg_test.go` 执行非流式命令并校验输出，站内链接由
+  `TestDocsLinkIntegrity`/`TestDocsIndexCoversAllDocs` 与
+  `scripts/verify-docs.sh` 校验。
 - 查询输出稳定性（p30-query-stability-iter）：新增
   [`docs/query-output-stability.md`](docs/query-output-stability.md) 与可运行的
   [`example/query-stability`](example/query-stability/README.md)。示例先写

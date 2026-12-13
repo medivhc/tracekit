@@ -94,6 +94,8 @@
   输出格式、聚合和五个典型场景。
 - [查询示例索引](query-examples.md)：按“看错误、跟 trace、按字段过滤、导出、聚合、
   管道、SQLite”组织的可复制命令，附深入阅读入口。
+- [stats / tail / agg 命令示例](query-stats-tail-agg.md)：三类非逐条查询各
+  ≥2 条可复制命令，含有界快照、JSON 输出与 CSV 聚合。
 - [聚合与导出教程](aggregation-export-tutorial.md)：从 `count`、`--group-by`
   到 `sum`/`avg`/`p95`，再到 CSV/JSON 数组导出；命令逐条可运行并有 docsite
   测试守卫预期输出。
