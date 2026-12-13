@@ -1,0 +1,261 @@
+{
+  "schema": 1,
+  "event_schema": 1,
+  "generated_at": "2026-12-13",
+  "doc": "docs/event-catalog.md",
+  "acceptance_snapshot": "testdata/wt-acceptance-v04.json",
+  "baseline": "Acceptance vocabulary for the five W-T projects: exactly the events asserted by their tracing contract tests in the v0.4 snapshot. Runtime vocabularies may grow; downstream CI should treat names outside this baseline as a warning and project-local extension, not a hard failure.",
+  "limits": {
+    "event_name_bytes": 48,
+    "kv_bytes": 256,
+    "levels": [
+      "trace",
+      "debug",
+      "info",
+      "warn",
+      "error",
+      "fatal"
+    ],
+    "clip_bytes": {
+      "error": 160,
+      "http_path": 120,
+      "http_remote": 80,
+      "http_panic": 160
+    }
+  },
+  "projects": [
+    {
+      "name": "platoon",
+      "language": "python",
+      "pin": "0.2.0",
+      "doc": "docs/adoption/platoon.md",
+      "events": [
+        {
+          "name": "lifecycle.start",
+          "levels": ["info"],
+          "kv": ["service", "version", "pid"],
+          "source": "docs/adoption/platoon.md"
+        },
+        {
+          "name": "lifecycle.stop",
+          "levels": ["info"],
+          "kv": ["service", "version", "pid"],
+          "source": "docs/adoption/platoon.md"
+        },
+        {
+          "name": "pipeline.stage.start",
+          "levels": ["info"],
+          "kv": ["stage", "task", "role", "to", "dur"],
+          "source": "docs/adoption/platoon.md"
+        },
+        {
+          "name": "pipeline.stage.end",
+          "levels": ["info"],
+          "kv": ["stage", "task", "role", "to", "dur"],
+          "source": "docs/adoption/platoon.md"
+        },
+        {
+          "name": "task.dispatch",
+          "levels": ["info"],
+          "kv": ["task", "parent", "source", "target", "goal_len"],
+          "source": "docs/adoption/platoon.md"
+        },
+        {
+          "name": "task.deliver",
+          "levels": ["info"],
+          "kv": ["result", "next_state"],
+          "source": "docs/integration-audit.md"
+        },
+        {
+          "name": "acceptance.result",
+          "levels": ["info", "warn"],
+          "kv": ["task", "result", "by", "rejections", "next_state", "reason"],
+          "source": "docs/adoption/platoon.md"
+        }
+      ]
+    },
+    {
+      "name": "tun-cake",
+      "language": "go",
+      "pin": "0.3.0",
+      "doc": "docs/adoption/tun-cake.md",
+      "events": [
+        {
+          "name": "session.start",
+          "levels": ["info"],
+          "kv": ["trace_id", "tun", "mtu", "rate", "uptime"],
+          "source": "docs/adoption/tun-cake.md"
+        },
+        {
+          "name": "session.stop",
+          "levels": ["info"],
+          "kv": ["trace_id", "tun", "mtu", "rate", "uptime"],
+          "source": "docs/adoption/tun-cake.md"
+        },
+        {
+          "name": "queue.enqueue",
+          "levels": ["info"],
+          "kv": ["flow", "tin", "len", "sojourn", "deficit"],
+          "source": "docs/adoption/tun-cake.md"
+        },
+        {
+          "name": "queue.drop",
+          "levels": ["warn"],
+          "kv": ["flow", "len", "reason"],
+          "source": "docs/adoption/tun-cake.md"
+        },
+        {
+          "name": "tin.select",
+          "levels": ["info"],
+          "kv": ["flow", "tin"],
+          "source": "docs/integration-audit.md"
+        },
+        {
+          "name": "flow.new",
+          "levels": ["info"],
+          "kv": ["proto", "src", "dst", "sport", "dport", "packets", "bytes"],
+          "source": "docs/adoption/tun-cake.md"
+        },
+        {
+          "name": "runtime.export",
+          "levels": ["info"],
+          "source": "docs/adoption/sweep-2026-12.md"
+        }
+      ]
+    },
+    {
+      "name": "agent-runtime",
+      "language": "go",
+      "pin": "0.2.0",
+      "doc": "docs/adoption/agent-runtime.md",
+      "events": [
+        {
+          "name": "process.start",
+          "levels": ["info"],
+          "source": "docs/adoption/agent-runtime.md"
+        },
+        {
+          "name": "api.request",
+          "levels": ["info"],
+          "source": "docs/adoption/sweep-2026-12.md"
+        },
+        {
+          "name": "engine.turn.start",
+          "levels": ["info"],
+          "source": "testdata/wt-acceptance-v04.json"
+        },
+        {
+          "name": "tool.result",
+          "levels": ["info", "warn", "error"],
+          "kv": ["tool", "status", "dur"],
+          "source": "docs/adoption/agent-runtime.md"
+        },
+        {
+          "name": "provider.response",
+          "levels": ["info", "warn", "error"],
+          "kv": ["provider", "model", "status", "dur"],
+          "source": "docs/adoption/agent-runtime.md"
+        },
+        {
+          "name": "session.status",
+          "levels": ["info"],
+          "kv": ["session", "status"],
+          "source": "docs/adoption/agent-runtime.md"
+        }
+      ]
+    },
+    {
+      "name": "fwdstack",
+      "language": "go",
+      "pin": "0.1.0",
+      "doc": "docs/adoption/fwdstack.md",
+      "events": [
+        {
+          "name": "trace.start",
+          "levels": ["info"],
+          "source": "docs/adoption/fwdstack.md"
+        },
+        {
+          "name": "trace.stop",
+          "levels": ["info"],
+          "source": "docs/adoption/fwdstack.md"
+        },
+        {
+          "name": "trace.degraded",
+          "levels": ["warn"],
+          "kv": ["error"],
+          "source": "docs/adoption/fwdstack.md"
+        },
+        {
+          "name": "route.add",
+          "levels": ["info"],
+          "kv": ["proto", "src", "dst"],
+          "source": "docs/adoption/fwdstack.md"
+        },
+        {
+          "name": "udp.deliver",
+          "levels": ["info"],
+          "kv": ["len", "src", "dst", "sport", "dport", "ifindex"],
+          "source": "docs/adoption/fwdstack.md"
+        },
+        {
+          "name": "icmp.error",
+          "levels": ["error"],
+          "kv": ["error"],
+          "source": "docs/adoption/fwdstack.md"
+        },
+        {
+          "name": "tcp.conn.recover",
+          "levels": ["warn"],
+          "source": "testdata/wt-acceptance-v04.json"
+        }
+      ]
+    },
+    {
+      "name": "certwarden",
+      "language": "go",
+      "pin": "0.1.0",
+      "doc": "docs/adoption/certwarden.md",
+      "events": [
+        {
+          "name": "process.start",
+          "levels": ["info"],
+          "source": "docs/adoption/certwarden.md"
+        },
+        {
+          "name": "process.stop",
+          "levels": ["info"],
+          "source": "docs/adoption/certwarden.md"
+        },
+        {
+          "name": "http.request.start",
+          "levels": ["info"],
+          "kv": ["method", "path", "remote"],
+          "source": "docs/adoption/certwarden.md"
+        },
+        {
+          "name": "http.request.end",
+          "levels": ["info", "warn", "error"],
+          "kv": ["status", "bytes", "dur"],
+          "source": "docs/adoption/certwarden.md"
+        },
+        {
+          "name": "alert.certificate.expiring",
+          "levels": ["warn"],
+          "source": "testdata/wt-acceptance-v04.json"
+        },
+        {
+          "name": "renewal.failed",
+          "levels": ["error"],
+          "kv": ["error"],
+          "source": "docs/adoption/sweep-2026-12.md"
+        },
+        {
+          "name": "drill.result",
+          "levels": ["info"],
+          "source": "docs/adoption/sweep-2026-12.md"
+        }
+      ]
+    }
+  ]
+}

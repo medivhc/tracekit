@@ -7,6 +7,17 @@ All notable changes to tracekit are documented here. The format follows
 The event schema version (`Event.Version`, JSON `v`) is independent of the module
 version and remains `1`.
 
+## [Unreleased]
+
+### Added
+
+- 事件目录与字段预算（T-23）：新增
+  [`testdata/event-catalog.json`](testdata/event-catalog.json) 与
+  [`docs/event-catalog.md`](docs/event-catalog.md)，把 v0.4 五项目验收断言过的
+  35 个事件整理成机器可读基线，并固定事件名 48B、单事件 kv 256B、级别枚举与
+  `error`/HTTP 字段裁剪上限；`TestEventCatalog` 校验目录与验收快照、`ring.go`
+  预算、mkdocs 导航和首页入口一致。
+
 ## [0.4.0] - 2026-12-13
 
 v0.4 是 v0.3.2 之后的兼容 minor：NDJSON schema 仍为 `v:1`，Go/Python SDK
