@@ -20,6 +20,8 @@
 [集成审计跟进](integration-audit-followup.md) 和
 [五项目接入回访（2026-12）](adoption/sweep-2026-12.md)。本页不重复它们的
 全量测试过程，重点是 **`wt-tracekit` 分支快照** 与 **事件目录差异**。
+事件命名词表与错误后缀的一致性复核见
+[T-34 使用一致性抽查](wt-consistency-p34.md)。
 
 ## 1. 结论摘要
 

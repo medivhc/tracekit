@@ -110,6 +110,7 @@ nav:
       - 接入指南 v2（实测）: integration-guide-v2.md
       - 回访：五项目接入（2026-12）: adoption/sweep-2026-12.md
       - W-T 事件覆盖抽查（T-31）: wt-coverage-audit.md
+      - W-T 使用一致性抽查（T-34）: wt-consistency-p34.md
       - 接入方坑清单: p18-adoption-iter.md
       - platoon（Python）: adoption/platoon.md
       - tun-cake（Go）: adoption/tun-cake.md
