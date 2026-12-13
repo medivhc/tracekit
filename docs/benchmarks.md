@@ -18,6 +18,10 @@
 >
 > §3 的 Python SDK 写入由 P24 在本机复测（Python 3.8.10），并新增 Python
 > 读侧基线；写入与 T-03 数值一致。
+>
+> §12 是 P30 在 `fix-hotpath-budget` 合入后的热路径复测（本机 Go 1.23.1）：
+> 固化 ring/SDK 基准数字，并用
+> `TestEmitHotPathAllocSamplingDeterministic` 固定 0-alloc 采样的确定性。
 
 ## 环境
 
@@ -63,6 +67,7 @@ go test -run '^$' -bench 'BenchmarkSDK' -benchmem -benchtime=1s -count=5 ./sdk/g
 - `tracekitx` 是薄封装，比底层多约 0–10ns；`EmitError` 用栈上字段数组合并
   错误字段，错误路径同样 0 分配。
 - 本分支只稳定 SDK API/示例，未改 ring 写入路径；与 T-04 差异在机器噪声范围内。
+- P30 在预算采样确定性修复后的同口径复测见 §12，数值仍在同一档，0 alloc 不变。
 
 ## 2. 查询 QPS（Go）
 
@@ -354,6 +359,7 @@ benchstat old.txt new.txt
 | T-04（Go 1.23.1，本机） | 111–114 ns/op | 114–116 ns/op | 94–95 ms | 增加关闭水位/in-flight 计数 |
 | T-05（Go 1.23.1，本机） | **108.8–113.6 ns/op** | **111.4–127.4 ns/op** | **81.9–97.9 ms** | SDK API 稳定化；查询增加 QPS 报告 |
 | P17（Go 1.22.5，本机） | — | — | 85 ms（20k 混合语料） | 固定负载集 ingest/query；见 §9 |
+| P30（Go 1.23.1，本机） | **113.6–116.2 ns/op** | **115.7–119.3 ns/op** | — | 预算采样确定性修复后复测；见 §12 |
 
 T-05 未修改 ring 写入和查询实现；差异主要来自机器噪声。热路径仍为
 `<200ns`、0 alloc，全量查询约 10–12 QPS。P17 新增固定负载集：ring
@@ -665,3 +671,51 @@ go run ./bench/cli -dir /tmp/tracekit-bench-p26 -count 5 -keep
 [`example/query-agg`](../example/query-agg/README.md)，分步教程见
 [`aggregation-export-tutorial.md`](aggregation-export-tutorial.md)，语法细节见
 [`query-cli-guide.md`](query-cli-guide.md#15-聚合)。
+
+## 12. P30 热路径预算复测与采样确定性
+
+> 测量：2026-12-13（P30 轮次）；基线 `main@ab1b8f1`（含 `fix-hotpath-budget`
+> 合入）。本机 Go 1.23.1、i7-12700（20 线程）、32 GB、Linux 5.15、NVMe。
+> 目的：在预算采样改为确定性方法后重新固化 ring 与 SDK 的热路径数字，并用
+> 测试固定“0 alloc”采样的可重复性。绝对耗时是趋势数据，不是 CI 门槛；硬门槛
+> 仍是 `TestEmitHotPathBudget` 的 `<200ns`、0 alloc。
+
+复现命令与 §1 相同：
+
+```bash
+go test -run '^$' -bench 'Benchmark(Emit|EmitSpan|EmitParallel|EmitAfterClose)$' \
+  -benchmem -benchtime=1s -count=5 .
+go test -run '^$' -bench 'BenchmarkSDK' -benchmem -benchtime=1s -count=5 ./sdk/go/tracekitx
+```
+
+| 基准 | 场景 | ns/op | B/op | allocs/op |
+| --- | --- | --- | --- | --- |
+| `BenchmarkEmit` | 直接 `Emit`，3 个 kv 字段 | **113.6–116.2** | 0 | **0** |
+| `BenchmarkEmitSpan` | `EmitSpan`，3 个 kv 字段 | **115.7–119.3** | 0 | **0** |
+| `BenchmarkEmitParallel` | 20 线程同时写同一 ring | **72.8–84.7** | 0 | **0** |
+| `BenchmarkEmitAfterClose` | `Close` 后 `Emit`（拒绝路径） | **12.50–12.62** | 0 | **0** |
+| `BenchmarkSDKEmit` | `tracekitx.EmitRoot` 包装层 | **109.9–111.1** | 0 | **0** |
+| `BenchmarkSDKEmitError` | `tracekitx.EmitError`（错误字段合并） | **145.7–148.1** | 0 | **0** |
+
+观察：
+
+- 与 §1 的 T-05 基线相比，所有场景仍在同一档或原区间内；`Emit`/`EmitSpan`
+  约 1–3% 差异，`EmitParallel` 有一次 84.7ns 的调度噪声，属于共享机器抖动。
+- 0 alloc 没有变化：`B/op` 与 `allocs/op` 全部为 0，`<200ns` 预算仍有余量。
+- `tracekitx` 仍只比底层多约 0–5ns；`EmitError` 仍在 150ns 以内且 0 alloc。
+- 本轮没有改 ring/编码/落盘实现，只有测试采样方式；数字用于固化
+  `fix-hotpath-budget` 后的基线，不作为新的性能门槛。
+
+### 12.1 采样确定性防回归
+
+`TestEmitHotPathAllocSamplingDeterministic` 用与预算测试相同的
+`testing.AllocsPerRun` 路径连续采样 10 轮（默认 `GOMAXPROCS`，50k ops/轮），
+每轮都必须得到 `0 allocs/op`；随后用一次明确的堆分配做阳性对照，确保采样器
+仍能识别真实的每 op 分配。这样既防止把 GC/后台 goroutine 的偶发分配重新误判
+为热路径分配，也避免断言因方法失效而“永远通过”。
+
+```bash
+go test . -run 'TestEmitHotPath(AllocSamplingDeterministic|Budget)' -count=5 -v
+go test ./... -count=1
+go test -race -count=1 ./...
+```

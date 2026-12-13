@@ -7,6 +7,67 @@ import (
 	"time"
 )
 
+// sampleAllocsPerOp reports testing.AllocsPerRun for fn using the same integer
+// per-op accounting as the budget test. AllocsPerRun pins GOMAXPROCS(1) while
+// sampling and divides by ops as an integer, so one stray runtime allocation
+// cannot become a false positive while a genuine per-op allocation still
+// reports at least 1.
+func sampleAllocsPerOp(fn func(i int), ops int) float64 {
+	next := 0
+	return testing.AllocsPerRun(ops, func() {
+		fn(next)
+		next++
+	})
+}
+
+// TestEmitHotPathAllocSamplingDeterministic guards the sampling method itself.
+// The budget test must not go back to a raw MemStats delta, which counted
+// stray GC/background allocations on multi-P machines and failed even though
+// Emit never allocated. Repeated samples must all be zero, and a deliberately
+// allocating closure must be detected so the assertion cannot pass vacuously.
+func TestEmitHotPathAllocSamplingDeterministic(t *testing.T) {
+	if raceBuild {
+		t.Skip("race detector changes allocation accounting")
+	}
+	if testing.Short() {
+		t.Skip("skipping hot-path allocation sampling in -short mode")
+	}
+	tr, err := Init(Config{Capacity: defaultCapacity})
+	if err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	defer tr.Close()
+
+	const (
+		ops    = 50_000
+		rounds = 10
+	)
+	emit := func(i int) {
+		tr.Emit(LevelInfo, "queue.enqueue",
+			Str("queue", "inbound"),
+			Int("len", int64(i)),
+			Bool("sampled", false),
+		)
+	}
+	for round := 0; round < rounds; round++ {
+		if allocs := sampleAllocsPerOp(emit, ops); allocs != 0 {
+			t.Fatalf("round %d: Emit sampled %v allocs/op across %d ops, want 0",
+				round+1, allocs, ops)
+		}
+	}
+
+	// Positive control: the sampler still sees a real per-op allocation, so a
+	// zero result above is meaningful rather than an artifact of the method.
+	if allocs := sampleAllocsPerOp(func(int) {
+		allocSamplingSink = make([]byte, 1)
+	}, 1); allocs == 0 {
+		t.Fatal("allocation sampler did not detect a mandatory heap allocation")
+	}
+}
+
+// allocSamplingSink forces the positive-control allocation to escape.
+var allocSamplingSink []byte
+
 // TestEmitHotPathBudget measures the real ring path (time.Now, slot locking,
 // field encoding) rather than an isolated helper. The 200ns/0-alloc ceiling is
 // defined in the build-tagged files because the race detector invalidates both
@@ -34,17 +95,13 @@ func TestEmitHotPathBudget(t *testing.T) {
 			fn(i)
 		}
 
-		// Allocation budget. testing.AllocsPerRun pins GOMAXPROCS(1) while it
-		// samples, so allocations made by the runtime's GC workers or by other
-		// goroutines on additional Ps cannot be mistaken for a hot-path
-		// allocation. The previous raw Mallocs delta around a timed loop was
-		// flaky for exactly that reason: one stray object every few runs, even
-		// though Emit itself never allocated.
-		next := 0
-		allocs := testing.AllocsPerRun(ops, func() {
-			fn(next)
-			next++
-		})
+		// Allocation budget. sampleAllocsPerOp uses testing.AllocsPerRun, which
+		// pins GOMAXPROCS(1) while sampling, so allocations made by the
+		// runtime's GC workers or by other goroutines on additional Ps cannot
+		// be mistaken for a hot-path allocation. The previous raw Mallocs delta
+		// around a timed loop was flaky for exactly that reason: one stray
+		// object every few runs, even though Emit itself never allocated.
+		allocs := sampleAllocsPerOp(fn, ops)
 		if allocs != 0 {
 			t.Fatalf("%s allocated %v objects per op across %d ops, want 0",
 				name, allocs, ops)
