@@ -4,7 +4,7 @@
 > 基线：`origin/main@5586791`，规划时发布版 **v0.3.2**；v0.4.0 发布物已由
 > T-22 定稿，事件 schema `v:1`
 > 输入：[五项目 W-T 验收复核](adoption/wt-acceptance-v04.md)、
-> [基准回归门禁 §16](benchmarks.md#16-t18-基准门禁复核)、
+> [基准回归门禁 §16](benchmarks.md#16-t-18-基准门禁复核v04-规划轮次)、
 > [W-T 接入包使用指南 v2](wt-adoption-kit-v2.md)
 
 v0.4 是 v0.3.x 之后的**兼容 minor**：NDJSON 线格式仍为 `v:1`，已有 Go/Python

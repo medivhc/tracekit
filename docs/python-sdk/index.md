@@ -107,7 +107,7 @@ Unix 时间或 `10m` 这类相对时间）、`min_level`/`levels`、`event` 通�
 - 读侧默认在坏行上抛 `QueryError`；设 `skip_bad=True` 可跳过并继续。
 
 详见 [生命周期与关闭语义](../t06-python-sdk.md) 与
-[异常层次](../sdk-py-contract.md#异常层次)。
+[异常层次](../sdk-py-contract.md#7-异常契约)。
 
 ## 6. 性能与基准
 

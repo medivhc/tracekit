@@ -6,6 +6,7 @@
 >
 > 与 [stats / tail / agg 命令示例](query-stats-tail-agg.md)（按命令列语法）互为
 > 补充；过滤语法、参数细节以 [query CLI 实战指南](query-cli-guide.md) 为准。
+> 第 4 节把同一批聚合配方映射到 Python SDK 的 `Reader`，方便脚本与批处理直接复用。
 
 ## 0. 准备一份确定性数据
 
@@ -224,7 +225,108 @@ count group=kv:svc:worker = 66  events=66 samples=66 skipped=0
 四个服务的请求量接近，说明演示流量是均匀分配的；真实环境里如果某个服务占比
 突然升高，再结合 `p95` 和 `error` 分组就能判断是流量倾斜还是故障扩散。
 
-## 4. 一条排障链
+## 4. Python SDK 对照：同一份数据，不用起子进程
+
+上面的 CLI 配方都能用 Python SDK 的 `Reader` 直接跑：纯标准库、与 CLI 共享
+过滤与聚合语义，不需要安装 `tracekit` 二进制。先让 Python 找到 SDK：
+
+```bash
+export PYTHONPATH=sdk/python
+```
+
+```python
+from tracekit_embed import Reader, agg_results_to_csv
+
+reader = Reader("./traces")   # 与 CLI 的 --dir ./traces 指向同一批分段
+```
+
+`Reader.aggregate_groups(mode=..., field=..., group_by=..., top=..., **filter)`
+对应 `query --agg ... --agg-field ... --group-by ... --top ...`；返回
+`AggResult` 列表，字段与 CLI 的聚合 JSON 行一一对应：
+`agg / field / group_by / group / value / events / samples / skipped`。
+
+### 4.1 分组聚合：p95、错误计数、平均耗时
+
+```python
+# 3.1 按状态码看 p95 延迟（数值与 CLI 完全一致）
+for row in reader.aggregate_groups(
+    mode="p95", field="dur",
+    event="http.request.done", group_by="kv:status", top=5,
+):
+    print("p95 dur group=kv:status:%s = %d  events=%d samples=%d skipped=%d" % (
+        row.group, row.value, row.events, row.samples, row.skipped))
+# p95 dur group=kv:status:404 = 39442169  events=12 samples=12 skipped=0
+# p95 dur group=kv:status:500 = 35635444  events=11 samples=11 skipped=0
+# p95 dur group=kv:status:200 = 33261873  events=260 samples=260 skipped=0
+
+# 3.2 错误按事件名计数（min_level 对应 CLI 的 --level error）
+for row in reader.aggregate_groups(
+    mode="count", min_level="error", group_by="event", top=10,
+):
+    print("count group=event:%s = %d  events=%d" % (
+        row.group, row.value, row.events))
+# count group=event:http.request.done = 11  events=11
+# count group=event:db.query = 6  events=6
+# count group=event:ext.call = 4  events=4
+
+# 3.4 按表看 DB 平均耗时
+for row in reader.aggregate_groups(
+    mode="avg", field="dur", event="db.query", group_by="kv:table",
+):
+    print("avg dur group=kv:table:%s = %.3f  events=%d" % (
+        row.group, row.value, row.events))
+# avg dur group=kv:table:items = 6266658.989  events=283
+```
+
+单组统计可省略 `group_by`，改用 `reader.aggregate(mode="p95", field="dur")`；
+`--top` 的排序（value 降序、并列按 group 升序）与 `skipped` 语义和 CLI 相同。
+
+### 4.2 CSV 导出与 CLI 字节一致
+
+```python
+rows = reader.aggregate_groups(
+    mode="sum", field="bytes",
+    event="http.request.done", group_by="kv:status",
+)
+print(agg_results_to_csv(rows), end="")
+```
+
+```text
+agg,field,group_by,group,value,events,samples,skipped
+sum,bytes,kv:status,200,1029640,260,260,0
+sum,bytes,kv:status,500,54814,11,11,0
+sum,bytes,kv:status,404,39575,12,12,0
+```
+
+`agg_results_to_csv` 与 `tracekit query --format csv` 使用同一列顺序和数值格式，
+可以直接替换输出，而不是自己拼表头。聚合行需要 JSON 时用
+`row.to_json()`（或 `[r.to_dict() for r in rows]` 配合 `json.dumps`）。
+
+### 4.3 CLI → Python SDK 对照表
+
+| CLI | Python SDK |
+| --- | --- |
+| `--event 'http.*'` | `event="http.*"` |
+| `--level error` | `min_level="error"`（精确集合用 `levels="warn,error"`） |
+| `--agg p95 --agg-field dur` | `mode="p95", field="dur"` |
+| `--group-by kv:status` | `group_by="kv:status"` |
+| `--top 5` | `top=5` |
+| `--format text` | 迭代 `AggResult`，按 `group/value/events` 自行格式化 |
+| `--format csv` | `agg_results_to_csv(rows)` |
+| `--format jsonl`（聚合行） | `row.to_json()` |
+| `--since 10m --until now` | `since="10m", until="now"` |
+
+完整可运行示例（自带确定性数据，不依赖本页的 `./traces`）：
+
+```bash
+PYTHONPATH=sdk/python python3 sdk/python/examples/aggregate_report.py
+```
+
+> Python 侧参数名是 `min_level`（CLI 为 `--level`）、`field`（`--agg-field`）、
+> `group_by`（`--group-by`）；读侧默认在坏行上抛 `QueryError`，设
+> `skip_bad=True` 可跳过。契约细节见 [Python 读侧契约](sdk-py-contract.md)。
+
+## 5. 一条排障链
 
 1. `stats --by event --top 3`：确认哪个事件量最大、是否刷屏；
 2. `stats --by level`：看 error/warn 占比是否异常；
@@ -233,19 +335,22 @@ count group=kv:svc:worker = 66  events=66 samples=66 skipped=0
 5. `tail -f=false -n 4 --event ... --kv ... --json`：抓几条完整事件核对字段；
 6. 需要持续观察时再改成 `tail ... -n 0`（`Ctrl-C` 退出）。
 
-## 5. 校验
+## 6. 校验
 
 ```bash
 go build ./... && go vet ./...
 go test . -run 'TestDocsQueryAggregationExamples' -v
 scripts/verify-docs.sh
+
+# Python 对照段：同一份 ./traces 可直接读回
+PYTHONPATH=sdk/python python3 -c 'from tracekit_embed import Reader; print(Reader("./traces").count(event="http.request.done"))'
 ```
 
 `TestDocsQueryAggregationExamples` 会生成同一份数据、构建真实 CLI，并逐条执行
 本页 stats/tail/agg 示例；`TestDocsLinkIntegrity`、`TestDocsIndexCoversAllDocs`
 与 `TestMkdocsSiteConfig` 保证站内链接、索引入口和 mkdocs 导航没有死链。
 
-## 6. 相关文档
+## 7. 相关文档
 
 - [stats / tail / agg 命令示例](query-stats-tail-agg.md)：按命令列语法的速查页。
 - [聚合与导出教程](aggregation-export-tutorial.md)：从 `count` 到 `sum`/`avg`/`p95`
