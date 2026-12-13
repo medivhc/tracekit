@@ -111,6 +111,9 @@ API 不删签名、不改默认语义；新增能力只做加法。T-18 只完�
 1. v0.4 是否提供官方 PyPI 包，还是继续“固定 tag + vendored fallback”？
 2. 存储降级能力放在核心 `tracekit` 还是 `tracekitx` 薄封装？
 3. 事件目录是否需要机器可读的 `testdata/event-catalog.json`，供接入方 CI 校验？
+   ✅ T-23 已落地 [`event-catalog.md`](event-catalog.md) 与
+   [`testdata/event-catalog.json`](../testdata/event-catalog.json)，以五项目验收
+   事件为基线，并用 `TestEventCatalog` 固定与验收快照/字段预算的一致性。
 4. Go 门禁是否需要在 CI 中增加机器校准因子，还是保持“重试 + 最优”并接受
    跨机器绝对阈值？
 
