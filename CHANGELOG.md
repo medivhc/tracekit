@@ -11,6 +11,14 @@ version and remains `1`.
 
 ### Added
 
+- 五项目真实链路抽样与双 SDK 基准（T-37）：新增
+  [`scripts/wt-live-smoke.sh`](scripts/wt-live-smoke.sh)，对 platoon
+  pytest 闭环、tun-cake `--run` daemon、agent-runtime `serve`/healthz、
+  fwdstack UDP mux（`go test -overlay` 一次性探针）和 certwarden
+  `migrate` 做真实链路抽样，逐项校验 NDJSON 关键事件与 trace id。
+  新增 [`docs/t37-wt-live.md`](docs/t37-wt-live.md)，记录 5/5 抽样结果；
+  `docs/benchmarks.md` 新增 §26，入档 T-37 的 Go SDK（3 轮 × 5 样本）
+  与 Python SDK（6 轮）基准及 T-34/T-36 对照。
 - 五项目 W-T 回归与双 SDK 稳定性巡检（T-36）：新增
   [`scripts/verify-wt-regression.py`](scripts/verify-wt-regression.py)，
   对五仓当前 `main` 校验关键事件与 ≥3 类 A–E 覆盖，支持 `--ref`、

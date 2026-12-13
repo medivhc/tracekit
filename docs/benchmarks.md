@@ -1,6 +1,6 @@
 # tracekit 性能基准
 
-> 测量日期：2026-12-12（历史基线）/ 2026-12-13 至 2026-12-14（P24、P44、P44-B、P44-C、P32、T-30、T-31、T-32、T-33、T-34、T-36）　代码：`main`
+> 测量日期：2026-12-12（历史基线）/ 2026-12-13 至 2026-12-14（P24、P44、P44-B、P44-C、P32、T-30、T-31、T-32、T-33、T-34、T-36、T-37）　代码：`main`
 > （含 T-08/T-09）+ T-14
 > 版本：v0.4.0（数值基线见各节日期）　目的：给出可复现的 ring 写入、并发、查询 QPS、SDK 与
 > CLI 端到端基线；绝对耗时是趋势数据，不是 CI 门槛。
@@ -2416,3 +2416,120 @@ done
   9.58× / 4.15× / 9.37× / 4.12× 一致。
 - **SDK 测试稳定**：Go、Go race、Python 各 10 轮 100% 通过。
 - **基线不变**：`bench/baseline.json` 未刷新，§14 的 10% 门禁继续有效。
+
+## 26. T-37 真实链路回归轮次的双 SDK 基准
+
+> 测量：2026-12-14（T-37 轮次），分支 `t37`，基于
+> `origin/main@7fc0fa3`（T-36 已合入）。Go SDK 跑 3 轮 × 5 样本，
+> Python SDK 跑 6 轮（两批各 3 轮）；两套都使用与 §24/§25 相同的公开
+> SDK 入口和固定负载集。
+>
+> **环境提示**：共享主机 load average 在 3.1–11.2 之间波动。Go 轮次
+> 开始时为 9.06、7.73、7.08；Python 轮次为 3.1–11.2。绝对毫秒仅作趋势，
+> 回归判断优先看同轮比值、分配数和多轮中位。`bench/baseline.json`
+> 未刷新，§14 的 10% 门禁继续有效。
+>
+> 完整真实链路抽样与逐项目观察见
+> [T-37 五项目真实链路抽样与双 SDK 基准](t37-wt-live.md)。
+
+### 26.1 复现命令
+
+```bash
+# Go SDK：3 轮 × 5 样本
+for r in 1 2 3; do
+  go test -run '^$' -bench \
+    'BenchmarkSDK(Emit|EmitError|QueryAllFixedWorkload|QueryFilteredFixedWorkload|QueryLimit100FixedWorkload|AggregateP95FixedWorkload|QueryWindowUnindexedFixedWorkload|QueryWindowIndexedFixedWorkload|ExportJSONLFixedWorkload|ExportFilteredFixedWorkload|StatsEmpty|StatsFull)$' \
+    -benchmem -benchtime=1s -count=5 ./sdk/go/tracekitx
+done
+
+# Python SDK：smoke + index，各 3 轮（本页合并两批共 6 轮）
+PY=/home/appen/repos/platoon/.venv/bin/python
+for r in 1 2 3; do
+  PYTHONPATH=sdk/python "$PY" sdk/python/bench/bench_smoke.py --json
+  PYTHONPATH=sdk/python "$PY" sdk/python/bench/bench_index.py --runs 5
+done
+```
+
+### 26.2 Go SDK：T-34 / T-36 / T-37 对照
+
+T-37 取 15 个样本的中位；相对变化以 T-36 §25 为基准。
+
+| 场景 | T-34 §24 | T-36 §25 | T-37 | 变化 | 分配（T-37） |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `SDKEmit` | 123.3 ns | 115.9 ns | **119.5 ns** | +3.1% | 0 B/op，0 allocs |
+| `SDKEmitError` | 159.0 ns | 158.1 ns | **161.6 ns** | +2.2% | 0 B/op，0 allocs |
+| `SDKQueryAll` | 83.04 ms | 87.20 ms | **85.05 ms** | -2.5% | 56.81 MB/op，878k allocs |
+| `SDKQueryFiltered` | 85.75 ms | 85.99 ms | **84.62 ms** | -1.6% | 47.39 MB/op，878k allocs |
+| `SDKQueryLimit100` | 0.462 ms | 0.431 ms | **0.447 ms** | +3.6% | 331 KB/op，4.4k allocs |
+| `SDKAggregateP95` | 83.67 ms | 81.24 ms | **87.56 ms** | +7.8% | 47.14 MB/op，878k allocs |
+| `SDKWindowUnindexed` | 84.47 ms | 84.94 ms | **84.04 ms** | -1.1% | 48.65 MB/op，878k allocs |
+| `SDKWindowIndexed` | 12.70 ms | 11.55 ms | **11.76 ms** | +1.8% | 7.12 MB/op，118k allocs |
+| `SDKExportJSONL` | 144.20 ms | 145.85 ms | **139.66 ms** | -4.2% | 66.22 MB/op，1.30M allocs |
+| `SDKExportFiltered` | 87.87 ms | 93.54 ms | **89.98 ms** | -3.8% | 48.84 MB/op，922k allocs |
+| `SDKStatsEmpty` | 10.8 ns | 8.69 ns | **9.08 ns** | +4.5% | 0 B/op，0 allocs |
+| `SDKStatsFull` | 10.3 ns | 8.66 ns | **9.16 ns** | +5.8% | 0 B/op，0 allocs |
+
+- 窗口索引 **7.15×**（84.04 / 11.76 ms），T-36 为 7.35×、T-34 为 6.65×；
+  分配数保持一致（7.12 MB/op、118,351 allocs/op）。
+- 热路径仍远低于 200 ns 预算：`Emit` 119.5 ns、`EmitError` 161.6 ns，
+  均 0 alloc；`Stats` 约 9.1 ns、0 alloc。
+- 查询/导出在 T-36 的 ±10% 噪声内；`AggregateP95` +7.8% 没有伴随分配
+  变化，属于共享主机调度波动。
+
+### 26.3 Python SDK：T-34 / T-36 / T-37 对照
+
+T-37 取 6 个轮次的中位。Python 为 3.13.5。
+
+| 场景 | T-34 §24 | T-36 §25 | T-37 | 变化 |
+| --- | ---: | ---: | ---: | ---: |
+| emit memory | 8.383 µs/event | 8.127 µs | **6.494 µs** | -20.1% |
+| emit persist | 8.494 µs/event | 8.258 µs | **6.505 µs** | -21.2% |
+| scan-all | 152.13 ms | 152.54 ms | **152.66 ms** | +0.1% |
+| query-filtered | 160.35 ms | 164.20 ms | **129.35 ms** | -21.2% |
+| query-limit100 | 0.850 ms | 0.840 ms | **0.666 ms** | -20.7% |
+| agg-p95 | 186.29 ms | 178.94 ms | **149.73 ms** | -16.3% |
+| stats empty | 0.875 µs | 0.862 µs | **0.671 µs** | -22.2% |
+| stats full | 21.18 µs | 17.49 µs | **10.96 µs** | -37.3% |
+
+| 场景 | T-34 §24 | T-36 §25 | T-37 中位 |
+| --- | ---: | ---: | ---: |
+| scan-window off | 150.70 ms | 154.81 ms | **121.12 ms** |
+| scan-window on | 15.67 ms | 15.52 ms | **12.86 ms** |
+| scan-window 比值 | 9.37× | 9.98× | **9.42×** |
+| export-window off | 181.81 ms | 174.68 ms | **180.78 ms** |
+| export-window on | 51.50 ms | 42.71 ms | **27.73 ms** |
+| export-window 比值 | 4.12× | 4.09× | **6.52×** |
+| scan-full off/on | 152/152 ms | — | **152.25 / 128.29 ms** |
+| export-full off/on | — | — | **345.58 / 329.89 ms** |
+| build-index | 158.67 ms | 161.74 ms | **127.03 ms** |
+| load-index | 0.10 ms | 0.10 ms | **0.08 ms** |
+
+单轮窗口比值说明宿主噪声：
+
+| 轮次 | load 起点 | scan-window off/on | 比值 | export-window off/on | 比值 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 3.35 | 121.48 / 12.54 ms | 9.69× | 136.42 / 27.04 ms | 5.05× |
+| 2 | 3.12 | 118.09 / 23.58 ms | 5.01× | 296.07 / 46.77 ms | 6.33× |
+| 3 | 7.56 | 227.76 / 23.60 ms | 9.65× | 254.88 / 47.02 ms | 5.42× |
+| 4 | 7.36 | 183.01 / 13.17 ms | 13.90× | 225.14 / 28.43 ms | 7.92× |
+| 5 | 11.18 | 120.75 / 12.35 ms | 9.78× | 134.19 / 26.57 ms | 5.05× |
+| 6 | 9.36 | 119.87 / 12.32 ms | 9.73× | 136.04 / 26.89 ms | 5.06× |
+
+- 窗口扫描在 4/6 轮稳定在 **9.7× 左右**；两轮 on-path 落在 ~23.6 ms，
+  推高了轮内比值，但 6 轮中位仍为 **9.42×**。
+- 窗口导出的 on-path 明显低于 T-34/T-36（27.73 ms vs 42.71/51.50 ms），
+  中位比值 **6.52×**；off-path 仍是全量导出成本。方向与 T-34/T-36 一致：
+  索引只对带窗口的扫描/导出有收益。
+- 全量 scan/export 的 off/on 比值中位为 **1.19× / 1.05×**，在宿主噪声内
+  保持中性；没有发现索引改变全量路径的迹象。
+
+### 26.4 结论
+
+- **Go 基准与 T-34/T-36 同档**：热路径 119.5/161.6 ns、0 alloc，
+  窗口索引 7.15×；查询/导出在 ±10% 内。
+- **Python 路径没有漂移**：窗口扫描 9.42×、窗口导出 6.52×，全量路径
+  保持中性；本轮低负载轮次的 emit 更快，但扫描/导出比值与 T-34/T-36
+  方向一致。
+- **双 SDK 基准已进入本页**：Go 与 Python 的复现命令、T-37 数字和
+  T-34/T-36 对照均在上表；真实链路抽样见
+  [T-37 报告](t37-wt-live.md)。
