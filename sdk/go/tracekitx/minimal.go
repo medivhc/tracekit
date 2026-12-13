@@ -12,8 +12,9 @@ var ErrClosed = tracekit.ErrClosed
 //	defer rt.Close()
 //	rt.Info("queue.enqueue", tracekitx.Int("len", 42))
 //
-// It configures a process root span, default ring capacity and NDJSON
-// persistence. Use Init/InitFromEnv when you need explicit tuning.
+// It configures a process root span and the default ring capacity. A non-empty
+// dir enables NDJSON persistence; "" or "-" keeps events in memory only. Use
+// Init/InitFromEnv when you need explicit tuning.
 func New(service, dir string) (*Runtime, error) {
 	return Init(Config{Service: service, Dir: dir})
 }

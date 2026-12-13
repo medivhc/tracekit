@@ -195,7 +195,7 @@ func ParseID(s string) (uint64, error) {
 	}
 	v, err := strconv.ParseUint(s, base, 64)
 	if err != nil {
-		return 0, fmt.Errorf("invalid id %q: %w", s, err)
+		return 0, fmt.Errorf("tracekit: parse id %q: want decimal or 0x-prefixed hex: %w", s, err)
 	}
 	return v, nil
 }
@@ -218,7 +218,7 @@ func ParseTime(s string) (time.Time, error) {
 		}
 		return time.Unix(v, 0), nil
 	}
-	return time.Time{}, fmt.Errorf("invalid time %q", s)
+	return time.Time{}, fmt.Errorf("tracekit: parse time %q: want RFC3339, 2006-01-02, Unix seconds or Unix nanoseconds", s)
 }
 
 func (f *QueryFilter) match(ev Event) bool {

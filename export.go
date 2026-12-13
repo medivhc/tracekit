@@ -19,9 +19,12 @@ import (
 // Export formats accepted by EventEncoder, Export and ExportFile. The aliases
 // match "tracekit query --format".
 const (
-	ExportJSONL     = "jsonl"
+	// ExportJSONL writes one JSON event per line.
+	ExportJSONL = "jsonl"
+	// ExportJSONArray writes one JSON array of events.
 	ExportJSONArray = "json-array"
-	ExportCSV       = "csv"
+	// ExportCSV writes EventCSVHeader columns; kv becomes compact JSON.
+	ExportCSV = "csv"
 )
 
 // EventCSVHeader is the stable default CSV schema. Arbitrary kv fields cannot

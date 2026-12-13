@@ -6,6 +6,16 @@
 // segment files (the default Backend) or into any custom Sink configured
 // through Config.Backend. Events that cannot be kept (ring full and not
 // consumed, or a slot contended by a reader) are counted in Stats().Dropped.
+//
+// # Errors
+//
+// Init validates Config before opening a Backend and returns errors prefixed
+// with "tracekit: init:" that name the offending field and the accepted
+// range. Backend failures (including the default NDJSON directory) are wrapped
+// with the path or backend type, so os.IsNotExist / os.IsPermission keep
+// working. After Close, Flush returns ErrClosed. Export and query errors carry
+// the "tracekit: export:" / "tracekit: query:" prefix, and parse helpers name
+// the input value they rejected.
 package tracekit
 
 import (
@@ -21,11 +31,17 @@ var ErrClosed = errors.New("tracekit: closed")
 type Level uint8
 
 const (
+	// LevelTrace is the most verbose level, for per-iteration diagnostics.
 	LevelTrace Level = iota
+	// LevelDebug is for development diagnostics that are usually filtered out.
 	LevelDebug
+	// LevelInfo is the default level for lifecycle and business events.
 	LevelInfo
+	// LevelWarn marks recoverable degradation and rejected input.
 	LevelWarn
+	// LevelError marks failed operations that need operator attention.
 	LevelError
+	// LevelFatal marks unrecoverable process-level failures.
 	LevelFatal
 )
 
@@ -46,8 +62,12 @@ func (l Level) String() string {
 	return "unknown"
 }
 
-// ParseLevel parses a level name (case-insensitive aliases are handled by the
-// CLI, not here).
+// ParseLevel parses an exact lowercase level name. It also accepts the
+// aliases "warning" (warn), "err" (error), and "critical"/"crit" (fatal).
+// Matching is case-sensitive; the CLI lowercases input before calling it.
+// Unknown names return (LevelTrace, false).
+//
+//	level, ok := tracekit.ParseLevel("warn") // level == LevelWarn, ok == true
 func ParseLevel(s string) (Level, bool) {
 	for i, name := range levelNames {
 		if name == s {
@@ -69,11 +89,17 @@ func ParseLevel(s string) (Level, bool) {
 type FieldKind uint8
 
 const (
+	// KindString stores the value in Field.Str; it is the zero value.
 	KindString FieldKind = iota
+	// KindInt stores a signed 64-bit value in Field.Int.
 	KindInt
+	// KindUint stores an unsigned 64-bit value in Field.Int.
 	KindUint
+	// KindBool stores 0 or 1 in Field.Int.
 	KindBool
+	// KindFloat stores math.Float64bits in Field.Int.
 	KindFloat
+	// KindDuration stores integer nanoseconds in Field.Int.
 	KindDuration
 )
 

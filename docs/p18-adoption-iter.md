@@ -148,7 +148,7 @@ py reader dir=file: QueryError dir '/tmp/.../tracekit-1.ndjson' is a file; pass 
 | --- | --- | --- | --- |
 | Go 核心 `tracekit.Query(Dir=missing)` | `0 events, nil` | 返回 `tracekit: query: dir "...": no such file`，或明确文档化为“空目录语义” | 会改变核心查询行为；CLI 已报错，需与 Python 一起统一 |
 | Python `Reader(dir=missing)` | `0 events` | 与上一条同步；显式 `files` 缺失仍抛 `FileNotFoundError` | 跨语言契约当前明确写的是“目录不存在返回空” |
-| Go `tracekit.Init` / `tracekitx.Init` 的 `Dir=<file>` | `mkdir ...: not a directory`（SDK 前置 `tracekitx: initialize:`） | 包一层 `tracekit: create segment dir "...": ...`，直接指出是目录参数 | 属于核心 `ensureDir` 文案，影响面比 SDK 大 |
+| Go `tracekit.Init` / `tracekitx.Init` 的 `Dir=<file>` | `tracekit: create segment dir "...": mkdir ...: not a directory`（T-38 已落地） | 包一层 `tracekit: create segment dir "...": ...`，直接指出是目录参数 | ~~属于核心 `ensureDir` 文案，影响面比 SDK 大~~；T-38 已按建议改为带目录参数的核心文案 |
 | Python `decode_line(bad_json)` 直接调用 | `QueryError: invalid JSON: ...`，无文件/行号 | 增加可选 `source`/`line` 参数；`Reader` 已自动补 `<path>:<line>` | 直接调用是低层 API，先保持兼容 |
 | Python `*_TRACE_LEVEL=loud` | `invalid X_TRACE_LEVEL 'loud'` | 补 `(want trace|debug|info|warn|error|fatal)`，与 Go 对齐 | 纯文案，可与其他 Python 配置错误一起做 |
 | `EmitError` 的 160B 截断 | 静默截断，事件本身不标记 | 增加 `trunc_error=true` 或 `Stats.Truncated` 计数 | 涉及 wire schema/统计口径，需单独评审 |
