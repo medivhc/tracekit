@@ -22,13 +22,17 @@ func runIndex(args []string, stdout, stderr io.Writer) error {
 	var dir string
 	var files stringList
 	var out string
+	var indexPath string
 	var asJSON bool
 	var force bool
+	var check bool
 	fs.StringVar(&dir, "dir", "", "segment directory")
 	fs.Var(&files, "file", "segment file or directory (repeatable/comma-separated)")
 	fs.StringVar(&out, "out", "", "index path (default <dir>/.tracekit-index.json)")
+	fs.StringVar(&indexPath, "index", "", `cache to check, or "auto" (default <dir>/.tracekit-index.json)`)
 	fs.BoolVar(&asJSON, "json", false, "print the completed index as JSON")
 	fs.BoolVar(&force, "force", false, "replace an --out file that is not a tracekit index")
+	fs.BoolVar(&check, "check", false, "check whether the cache is fresh instead of rebuilding")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			writeIndexHelp(stdout)
@@ -43,6 +47,9 @@ func runIndex(args []string, stdout, stderr io.Writer) error {
 	}
 	if err := validateQuerySources(f); err != nil {
 		return err
+	}
+	if check {
+		return runIndexCheck(f, indexPath, asJSON, stdout)
 	}
 	idx, err := tracekit.BuildSegmentIndex(f)
 	if err != nil {
@@ -79,6 +86,60 @@ func runIndex(args []string, stdout, stderr io.Writer) error {
 	return nil
 }
 
+// runIndexCheck reports whether the cache still matches the selected segments.
+// It is read-only and exits non-zero when a rebuild would change an entry, so
+// "tracekit index --check" works as a CI gate.
+func runIndexCheck(f tracekit.QueryFilter, path string, asJSON bool, stdout io.Writer) error {
+	if path == "" || path == "auto" {
+		path = defaultIndexPath(f)
+	}
+	idx, err := tracekit.LoadSegmentIndex(path)
+	if err != nil {
+		return err
+	}
+	check, err := idx.Check(f)
+	if err != nil {
+		return err
+	}
+	if asJSON {
+		payload := struct {
+			Index     string                `json:"index"`
+			Fresh     int                   `json:"fresh"`
+			Stale     int                   `json:"stale"`
+			Missing   int                   `json:"missing"`
+			Untracked int                   `json:"untracked"`
+			OK        bool                  `json:"ok"`
+			Entries   []tracekit.IndexEntry `json:"entries"`
+		}{
+			Index:     path,
+			Fresh:     check.Fresh,
+			Stale:     check.Stale,
+			Missing:   check.Missing,
+			Untracked: check.Untracked,
+			OK:        check.OK(),
+			Entries:   check.Entries,
+		}
+		if err := json.NewEncoder(stdout).Encode(payload); err != nil {
+			return err
+		}
+	} else {
+		fmt.Fprintf(stdout,
+			"tracekit index check: %d fresh, %d stale, %d missing, %d untracked -> %s\n",
+			check.Fresh, check.Stale, check.Missing, check.Untracked, path)
+		for _, entry := range check.Entries {
+			if entry.Status == tracekit.IndexFresh {
+				continue
+			}
+			fmt.Fprintf(stdout, "  %s %s: %s\n", entry.Status, entry.Path, entry.Reason)
+		}
+	}
+	if !check.OK() {
+		return fmt.Errorf("index needs rebuild: %d stale, %d missing, %d untracked",
+			check.Stale, check.Missing, check.Untracked)
+	}
+	return nil
+}
+
 func defaultIndexPath(f tracekit.QueryFilter) string {
 	if f.Dir != "" {
 		return tracekit.DefaultSegmentIndexPath(f.Dir)
@@ -96,12 +157,16 @@ func writeIndexHelp(w io.Writer) {
 Usage:
   tracekit index --dir DIR [--out PATH] [--json] [--force]
   tracekit index --file SEGMENT [--out PATH] [--json] [--force]
+  tracekit index --dir DIR --check [--index PATH] [--json]
 
 Flags:
   --dir DIR     read every *.ndjson segment in DIR (name order)
   --file FILE   segment file or directory; repeatable/comma-separated
   --out PATH    index path (default <dir>/.tracekit-index.json)
-  --json        print the completed index as one JSON object
+  --index PATH  cache to check, or "auto" (default <dir>/.tracekit-index.json)
+  --check       report fresh/stale/missing/untracked entries instead of rebuilding;
+                exits non-zero when a rebuild would change the cache
+  --json        print the completed index, or the check result, as one JSON object
   --force       replace an --out file that is not a tracekit index
 
 The index stores per-segment size/mtime, time bounds, event/level counts and

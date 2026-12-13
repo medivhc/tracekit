@@ -831,12 +831,15 @@ class ScanStats:
     """Counters for one scan pass, mirroring Go ``tracekit.ScanStats``.
 
     ``files`` is counted after an optional :class:`SegmentIndex` removed
-    skippable files. ``lines`` counts complete non-empty physical lines;
-    ``bad_lines`` counts malformed/oversized lines and ``skipped`` counts the
-    subset silently ignored because ``skip_bad`` was set.
+    skippable files; ``index_skipped`` counts the removed files, so
+    ``files + index_skipped`` is the number of discovered segments. ``lines``
+    counts complete non-empty physical lines; ``bad_lines`` counts
+    malformed/oversized lines and ``skipped`` counts the subset silently
+    ignored because ``skip_bad`` was set.
     """
 
     files: int = 0
+    index_skipped: int = 0
     lines: int = 0
     bad_lines: int = 0
     skipped: int = 0
@@ -919,10 +922,13 @@ def scan(f: "Union[QueryFilter, str, os.PathLike[str], Sequence[Any], None]" = N
 def _scan(f: QueryFilter, stats: "Optional[ExportStats]" = None) -> Iterator[Event]:
     matched = 0
     files = select_files(f)
+    discovered = len(files)
     if f.index is not None:
         files = f.index.filter_files(f, files)
     if stats is not None:
         stats.files = len(files)
+        if hasattr(stats, "index_skipped"):
+            stats.index_skipped = discovered - len(files)
     for path in files:
         for line_no, raw, too_long in _read_lines(path):
             if too_long:
@@ -1385,6 +1391,14 @@ class Reader:
         from ._index import load_segment_index
 
         return load_segment_index(path)
+
+    def check_index(self, index: Any, **kwargs: Any) -> Any:
+        """Check ``index`` against this reader's selection.
+
+        Mirrors Go ``Runtime.CheckIndex``: returns an ``IndexCheck`` and never
+        modifies the cache or the segments.
+        """
+        return index.check(self.filter(**kwargs))
 
     def export_file(
         self,

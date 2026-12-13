@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -345,4 +346,155 @@ func (idx *SegmentIndex) filterFiles(f QueryFilter, files []string) []string {
 		}
 	}
 	return out
+}
+
+// IndexEntryStatus classifies one cache entry or discovered segment during an
+// index health check.
+type IndexEntryStatus string
+
+const (
+	// IndexFresh means the cached size and mtime still match the segment.
+	IndexFresh IndexEntryStatus = "fresh"
+	// IndexStale means the segment changed since the cache was written.
+	IndexStale IndexEntryStatus = "stale"
+	// IndexMissing means a cached segment no longer exists on disk.
+	IndexMissing IndexEntryStatus = "missing"
+	// IndexUntracked means a discovered segment has no cache entry yet.
+	IndexUntracked IndexEntryStatus = "untracked"
+)
+
+// IndexEntry is one result of SegmentIndex.Check. Reason is empty for fresh
+// entries and names the exact mismatch otherwise.
+type IndexEntry struct {
+	Path   string           `json:"path"`
+	Status IndexEntryStatus `json:"status"`
+	Reason string           `json:"reason,omitempty"`
+}
+
+// IndexCheck summarizes whether a cache still matches the selected segments.
+// It is a diagnostic: queries remain correct with a stale, missing or partial
+// index because they fall back to scanning. OK reports whether a rebuild would
+// change any entry.
+type IndexCheck struct {
+	Fresh     int          `json:"fresh"`
+	Stale     int          `json:"stale"`
+	Missing   int          `json:"missing"`
+	Untracked int          `json:"untracked"`
+	Entries   []IndexEntry `json:"entries"`
+}
+
+// OK reports whether every selected segment is fresh and the cache has no
+// leftover entries in the checked directory.
+func (c IndexCheck) OK() bool {
+	return c.Stale == 0 && c.Missing == 0 && c.Untracked == 0
+}
+
+// Check compares the cache against the files selected by f. It never modifies
+// the index or the segments. Files outside the selected directories are not
+// examined, so one cache may cover several directories safely.
+func (idx *SegmentIndex) Check(f QueryFilter) (IndexCheck, error) {
+	var out IndexCheck
+	if f.Dir == "" && len(f.Files) == 0 {
+		return out, errors.New("tracekit: index check: provide Dir or Files")
+	}
+	if idx == nil {
+		idx = &SegmentIndex{}
+	}
+	files, err := Files(f)
+	if err != nil {
+		return out, err
+	}
+
+	scope := make(map[string]struct{})
+	if f.Dir != "" {
+		abs, err := filepath.Abs(f.Dir)
+		if err != nil {
+			return out, err
+		}
+		scope[filepath.Clean(abs)] = struct{}{}
+	}
+	for _, name := range f.Files {
+		info, err := os.Stat(name)
+		if err != nil {
+			return out, err
+		}
+		dir := name
+		if !info.IsDir() {
+			dir = filepath.Dir(name)
+		}
+		abs, err := filepath.Abs(dir)
+		if err != nil {
+			return out, err
+		}
+		scope[filepath.Clean(abs)] = struct{}{}
+	}
+
+	seen := make(map[string]struct{}, len(files))
+	for _, name := range files {
+		abs, err := filepath.Abs(name)
+		if err != nil {
+			return out, err
+		}
+		abs = filepath.Clean(abs)
+		seen[abs] = struct{}{}
+		info, ok := idx.Segments[abs]
+		if idx == nil || !ok {
+			out.Untracked++
+			out.Entries = append(out.Entries, IndexEntry{
+				Path:   abs,
+				Status: IndexUntracked,
+				Reason: "no cache entry",
+			})
+			continue
+		}
+		st, err := os.Stat(abs)
+		if err != nil {
+			// Discovery just listed the file, so this is a race, not a
+			// missing entry; treat it as stale so a rebuild is requested.
+			out.Stale++
+			out.Entries = append(out.Entries, IndexEntry{
+				Path:   abs,
+				Status: IndexStale,
+				Reason: err.Error(),
+			})
+			continue
+		}
+		entry := IndexEntry{Path: abs, Status: IndexFresh}
+		switch {
+		case st.Size() != info.Size:
+			entry.Status = IndexStale
+			entry.Reason = fmt.Sprintf("size %d != cached %d", st.Size(), info.Size)
+		case st.ModTime().UnixNano() != info.ModTimeNS:
+			entry.Status = IndexStale
+			entry.Reason = fmt.Sprintf("mtime_ns %d != cached %d",
+				st.ModTime().UnixNano(), info.ModTimeNS)
+		}
+		if entry.Status == IndexFresh {
+			out.Fresh++
+		} else {
+			out.Stale++
+		}
+		out.Entries = append(out.Entries, entry)
+	}
+
+	if idx != nil {
+		for key := range idx.Segments {
+			if _, ok := seen[key]; ok {
+				continue
+			}
+			if _, ok := scope[filepath.Dir(key)]; !ok {
+				continue
+			}
+			out.Missing++
+			out.Entries = append(out.Entries, IndexEntry{
+				Path:   key,
+				Status: IndexMissing,
+				Reason: "cached segment no longer exists",
+			})
+		}
+	}
+	sort.Slice(out.Entries, func(i, j int) bool {
+		return out.Entries[i].Path < out.Entries[j].Path
+	})
+	return out, nil
 }
