@@ -47,6 +47,10 @@
 ## SDK
 
 - [SDK 接入 5 步（Go/Python）](sdk-quickstart.md)：初始化、span、五项目关键事件、关闭与常见错误，附 5 条新用户接入 FAQ。
+- [SDK 使用指南（Go/Python）](sdk/README.md)：选型、5 分钟路径、共通概念与配置变量。
+- [Go `tracekitx` 完整指南](sdk/go.md)：安装、初始化、span/HTTP 埋点、查询与 CSV/JSON 导出、FAQ。
+- [Python `tracekit_embed` 完整指南](sdk/python.md)：安装、contextvars、错误 helper、Reader/聚合/CSV 导出、FAQ。
+- [SDK 可运行示例](sdk/examples/README.md)：Go/Python quickstart 与 CLI 读取/导出命令。
 
 ### Go
 

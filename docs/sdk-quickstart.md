@@ -4,6 +4,7 @@
 > 包：`medivhc/tracekit/sdk/go/tracekitx` · `sdk/python/tracekit_embed`
 > 关联：[SDK 总览](../sdk/README.md)、[Go API 契约](sdk-api-v0.3.md)、
 > [Go 接入模板与错误语义](sdk-integration.md)、[Python 读写设计](t12-sdk.md)
+> 完整使用指南：[Go tracekitx](sdk/go.md) · [Python tracekit_embed](sdk/python.md)
 > 可运行对照：[Go 示例](../example/sdk-quickstart/main.go)、
 > [Python 示例](../sdk/python/examples/quickstart.py)
 
