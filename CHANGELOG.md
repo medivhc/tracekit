@@ -7,6 +7,16 @@ All notable changes to tracekit are documented here. The format follows
 The event schema version (`Event.Version`, JSON `v`) is independent of the module
 version and remains `1`.
 
+## [Unreleased]
+
+### Fixed
+
+- 热路径预算测试（P-fix-hotpath）：`TestEmitHotPathBudget` 改用
+  `testing.AllocsPerRun` 采样分配（内部固定 `GOMAXPROCS(1)`），避免把运行时
+  GC/后台 goroutine 的偶发分配误判成 `Emit` 分配；计时改为 5 轮取最优，并在
+  计时窗口暂停自动 GC，消除共享机器上的抖动。`Emit`/`EmitSpan` 仍保持
+  `< 200ns`、0 alloc。
+
 ## [0.3.0] - 2026-12-13
 
 T-01~T-18 已合入能力的发布汇总。NDJSON 线格式仍为 `v:1`，旧段可直接查询；
@@ -311,6 +321,7 @@ Fixed，发布说明见 [`docs/releases/v0.3.0.md`](docs/releases/v0.3.0.md)。
 首个可用版本：ring buffer、span、NDJSON 分段落盘、`query`/`stats` CLI、
 Go/Python SDK、关闭与并发语义加固、基准与 CI。
 
+[Unreleased]: https://github.com/medivhc/tracekit/compare/v0.3.0...HEAD
 [0.3.0]: https://github.com/medivhc/tracekit/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/medivhc/tracekit/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/medivhc/tracekit/releases/tag/v0.1.0
