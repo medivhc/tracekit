@@ -100,7 +100,7 @@ Config(
 | `FieldBudget` | 目录 `limits` 模板：`event_name_bytes`、`kv_bytes`、`levels`、`clip_bytes` |
 | `EventCatalog` | 目录 JSON 的解析结果；`projects` 用于基线 warning |
 | `BudgetIssue` | 单条校验结果：`rule`、`field`、`detail`、`warning` |
-| `default_budget()` | v0.4 默认预算模板 |
+| `default_budget()` | 默认字段预算模板（v0.4 引入） |
 | `load_event_catalog(path)` / `parse_event_catalog(data)` | 读取/解析目录；缺 schema 或 budget 抛 `ValueError` |
 | `encoded_kv_bytes(fields)` | 与 `encode_event` 相同的紧凑 JSON kv 字节数（不含花括号） |
 | `EventCatalog.validate(event, level, *fields, project=None)` | 超限为 error，基线外事件为 warning |
@@ -191,7 +191,7 @@ KVFilter.parse("status>=500")
 | `default_segment_index_path(dir)` | 返回 `<dir>/.tracekit-index.json` |
 | `Reader.build_index` / `Reader.load_index` | 绑定读端的构建/加载快捷方式 |
 | `Reader.check_index` | 诊断缓存新鲜度，返回 `IndexCheck` |
-| `ScanStats` | 单次扫描计数：`files`、`lines`、`bad_lines`、`skipped`、`matched` |
+| `ScanStats` | 单次扫描计数：`files`、`index_skipped`、`lines`、`bad_lines`、`skipped`、`matched` |
 | `EventEncoder(stream, format="jsonl", columns=None)` | 流式编码器；`encode(event)`、`close()` |
 | `ExportStats` | `matched`、`written`、`skipped`、`bytes`、`errors`、`elapsed`；`to_dict()` |
 | `export(stream, f=None, **opts)` / `export(source, dest, **opts)` | 流式导出到任意文本/二进制流或路径；两种调用顺序都兼容 |

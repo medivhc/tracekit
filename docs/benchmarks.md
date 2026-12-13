@@ -192,8 +192,8 @@ done
 
 ## 4. SDK API 稳定性基线
 
-v0.2.0 起固定了 Go SDK 的公开面与行为，v0.3 继续沿用并只做加法，详见
-[`sdk-api-v0.3.md`](sdk-api-v0.3.md)。与性能相关的保证：
+v0.2.0 起固定了 Go SDK 的公开面与行为，v0.3–v0.5 继续沿用并只做加法，详见
+[`sdk-api-v0.5.md`](sdk-api-v0.5.md)。与性能相关的保证：
 
 - `EmitRoot` / `Emit` / `EmitSpan` / `EmitContext` 保持 0 alloc；`EmitError`
   在调用方字段 < 8 时 0 alloc。

@@ -186,7 +186,7 @@ tracer.end(worker)
 ### 5.1 命名与字段约定
 
 - 事件名用点分、低基数：`queue.enqueue`、`http.request.end`、
-  `cert.renew`；不要把用户 ID、错误正文拼进事件名。
+  `acme.issue`；不要把用户 ID、错误正文拼进事件名。
 - 级别：正常路径 `info`，可恢复异常 `warn`，失败 `error`，进程不可继续
   `fatal`；`debug/trace` 只用于排障。
 - 耗时统一用 `Dur`/`dur`，线上是**整数纳秒**，可直接
@@ -205,7 +205,7 @@ tracer.end(worker)
 | [tun-cake](adoption/tun-cake.md) | `tracekitx.Init` + `Child(Root(), "tun-cake.session")` | `queue.enqueue/dequeue`(info)、`queue.drop`(warn)、`flow.new/close`(info)、`session.start/stop`(info) | `flow`、`len`、`reason`、`sojourn`、`tin` |
 | [agent-runtime](adoption/agent-runtime.md) | `InitFromEnv("AGENT")` + 每层 `Start(ctx)` | `session.create`、`tool.call`、`provider.request`(info)、`*.error`(error) | `tool`、`provider`、`err`、`dur` |
 | [fwdstack](adoption/fwdstack.md) | `tracekitx.New/Init` + `EmitRoot` 探针 | `route.add`、`route.lookup_miss`、`udp.deliver`、`udp.write`、`icmp.echo`、`trace.degraded`(warn) | `proto`、`src`、`dst`、`packets`、`bytes` |
-| [certwarden](adoption/certwarden.md) | `InitFromEnv("CERTWARDEN")` + `Middleware` | `cert.renew`、`cert.reload`、`backup.create`、`process.start/stop`、`http.request.*` | `domain`、`ca`、`status`、`dur`、`error` |
+| [certwarden](adoption/certwarden.md) | `InitFromEnv("CERTWARDEN")` + `Middleware` | `acme.issue.*`、`cert.save.*`、`bundle.build.*`、`backup.create.*`、`process.start/stop`、`http.request.*` | `domain`、`ca`、`status`、`dur`、`error` |
 
 ### 5.3 事件调用对照
 
@@ -216,7 +216,7 @@ tracer.end(worker)
 | 阶段耗时 | `rt.EmitContext(ctx, LevelInfo, "pipeline.stage.end", Str("stage","acceptance"), Dur("dur", elapsed))` | `tracer.emit_span(span, Level.INFO, "pipeline.stage.end", Str("stage","acceptance"), Dur("dur", seconds))` |
 | HTTP 完成 | `rt.EmitContext(ctx, LevelInfo, "http.request.end", Str("method","POST"), Int("status",200), Dur("dur", elapsed))` | `tracer.emit_span(span, Level.INFO, "http.request.end", Str("method","POST"), Int("status",200), Dur("dur", seconds))` |
 | 上游失败 | `rt.EmitError(ctx, "ext.call.error", err, Str("target","upstream"))` | `tracer.emit_error("ext.call.error", err, Str("target","upstream"))` |
-| 后台 worker | `rt.EmitSpan(rt.Child(rt.Root(),"worker"), LevelInfo, "cert.renew", Str("domain","edge.example"))` | `tracer.emit_span(tracer.child(tracer.root,"worker"), Level.INFO, "cert.renew", Str("domain","edge.example"))` |
+| 后台 worker | `rt.EmitSpan(rt.Child(rt.Root(),"worker"), LevelInfo, "acme.issue", Str("domain","edge.example"))` | `tracer.emit_span(tracer.child(tracer.root,"worker"), Level.INFO, "acme.issue", Str("domain","edge.example"))` |
 
 ### 5.4 错误事件
 
@@ -502,7 +502,7 @@ func tracedWork(rt *tracekitx.Runtime) (string, error) {
 
 	// Background work uses Child(rt.Root(), ...): same trace, new span.
 	worker := rt.Child(rt.Root(), "worker")
-	rt.EmitSpan(worker, tracekitx.LevelInfo, "cert.renew",
+	rt.EmitSpan(worker, tracekitx.LevelInfo, "acme.issue",
 		tracekitx.Str("domain", "edge.example"),
 		tracekitx.Dur("dur", 12*time.Millisecond))
 	rt.EmitSpan(worker, tracekitx.LevelInfo, "udp.deliver",
@@ -577,7 +577,7 @@ def traced_work(tracer: Tracer) -> None:
 
     # Background work hangs off the process root: same trace, new span.
     worker = tracer.child(tracer.root, "worker")
-    tracer.emit_span(worker, Level.INFO, "cert.renew",
+    tracer.emit_span(worker, Level.INFO, "acme.issue",
                      Str("domain", "edge.example"), Dur("dur", 0.012))
     tracer.emit_span(worker, Level.INFO, "udp.deliver",
                      Str("proto", "udp"), Int("packets", 3))
@@ -633,7 +633,7 @@ dir=./out/py events=16 rejected_after_close=1
 `./out/` 已在 `.gitignore` 中，不会误提交。
 
 两个示例写出同样的 `queue.*`、`pipeline.stage.end`、`http.request.end`、
-`ext.call.error`、`cert.renew`、`udp.deliver`、`tool.call` 事件，可用同一个
+`ext.call.error`、`acme.issue`、`udp.deliver`、`tool.call` 事件，可用同一个
 CLI 查询。
 
 这 9 个业务事件的名称、级别、字段和数值类型固定在

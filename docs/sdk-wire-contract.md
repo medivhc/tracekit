@@ -1,6 +1,6 @@
 # 跨语言 NDJSON 线格式契约
 
-> 适用：tracekit v0.3.x（Go 核心/Go SDK、Python embed SDK、CLI）
+> 适用：tracekit v0.5.x（Go 核心/Go SDK、Python embed SDK、CLI）
 > 本页把三端共享的 NDJSON 线格式、Python 读写错误语义和 `emit_error*` helper
 > 写成可执行清单。p20–p23 的 SDK/CLI 迭代都在这里收口，相关测试可直接复制运行。
 

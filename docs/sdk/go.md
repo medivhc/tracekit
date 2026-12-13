@@ -149,7 +149,7 @@ func handle(ctx context.Context, rt *tracekitx.Runtime) error {
 | `Float` | number | `Float("ratio", 0.95)` |
 | `Dur` | number（整数纳秒） | `Dur("dur", 12*time.Millisecond)` |
 
-事件名用点分、低基数：`queue.enqueue`、`http.request.end`、`cert.renew`。耗时
+事件名用点分、低基数：`queue.enqueue`、`http.request.end`、`acme.issue`。耗时
 统一用 `Dur`/`dur`，这样才能被 `tracekit query --agg p95 --agg-field dur`
 聚合。不要把用户 ID、错误正文或请求体拼进事件名；错误正文放 `error`。
 

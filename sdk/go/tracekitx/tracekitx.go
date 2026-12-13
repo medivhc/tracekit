@@ -20,19 +20,23 @@
 // events are persisted as rotating NDJSON segments readable by the tracekit
 // CLI and by the Python SDK in sdk/python.
 //
-// # API stability (v0.3)
+// # API stability (v0.5)
 //
-// The exported surface is stable for the v0.3.x series: New, Init, InitFromEnv,
+// The exported surface is stable for the v0.5.x series: New, Init, InitFromEnv,
 // Config, Runtime and its methods, the Level/Field/Span/Stats/Event aliases,
 // ErrClosed, ErrInvalidConfig, Version and the field constructors. Changes in
-// v0.3.x are additive and keep the NDJSON schema at v:1. A nil *Runtime and a
+// v0.5.x are additive and keep the NDJSON schema at v:1. A nil *Runtime and a
 // disabled runtime are no-ops; Start always returns a non-nil context; Close is
 // idempotent and rejects later emits with Stats.Rejected. Configuration
 // failures wrap ErrInvalidConfig; query failures wrap "tracekitx: query".
 //
-// The v0.4 line adds typed aggregation (Aggregate, AggregateGroups, AggResult)
+// The v0.4 line added typed aggregation (Aggregate, AggregateGroups, AggResult)
 // and the event field-budget validator (FieldBudget, EventCatalog,
 // DefaultFieldBudget, LoadEventCatalog) without changing the v0.3 surface.
+//
+// The v0.5 line adds segment-index caching and streaming export (BuildIndex,
+// LoadIndex, CheckIndex, Export, ExportFile and their types), again without
+// changing existing signatures.
 //
 // # Errors
 //

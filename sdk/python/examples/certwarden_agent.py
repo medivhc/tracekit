@@ -9,7 +9,7 @@ Run from the repository root:
 Then query with the Go CLI:
 
     go run ./cmd/tracekit stats --dir ./out --by event
-    go run ./cmd/tracekit query --dir ./out --event 'cert.*' --kv 'dur>=1ms'
+    go run ./cmd/tracekit query --dir ./out --event 'acme.*' --kv 'dur>=1ms'
 """
 
 from __future__ import annotations
@@ -22,18 +22,18 @@ from tracekit_embed import Config, Dur, Level, Str, Tracer, VERSION
 
 
 def renew(tracer: Tracer, domain: str, fail: bool) -> None:
-    with tracer.span("cert.renew") as span:
-        tracer.emit_span(span, Level.INFO, "cert.renew.start", Str("domain", domain))
+    with tracer.span("acme.issue") as span:
+        tracer.emit_span(span, Level.INFO, "acme.issue.start", Str("domain", domain))
         started = time.time()
         time.sleep(0.001)
         if fail:
-            tracer.emit_span(span, Level.ERROR, "cert.renew.error",
+            tracer.emit_span(span, Level.ERROR, "acme.issue.error",
                              Str("domain", domain), Str("reason", "acme timeout"))
             return
-        tracer.emit_span(span, Level.INFO, "cert.renew.done",
+        tracer.emit_span(span, Level.INFO, "acme.issue.done",
                          Str("domain", domain),
                          Dur("dur", time.time() - started))
-    tracer.emit(Level.INFO, "cert.reload", Str("domain", domain))
+    tracer.emit(Level.INFO, "cert.save.done", Str("domain", domain))
 
 
 def main(argv=None) -> int:

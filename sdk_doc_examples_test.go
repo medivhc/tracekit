@@ -294,10 +294,10 @@ func TestSDKDocPythonExamples(t *testing.T) {
 	exportSrc := findDocBlock(t, blocks, `format="csv"`)
 
 	t.Run("new shortcut", func(t *testing.T) {
-		run(t, blocks[0], "cert.renew.start", "cert.renew.retry")
+		run(t, blocks[0], "acme.issue.start", "acme.issue.retry")
 	})
 	t.Run("Config span", func(t *testing.T) {
-		run(t, blocks[1], "cert.renew.start", "cert.renew.done", "span.start", "span.end")
+		run(t, blocks[1], "acme.issue.start", "acme.issue.done", "span.start", "span.end")
 	})
 	t.Run("read after write", func(t *testing.T) {
 		stdout := run(t, querySrc, "job.start", "job.done")

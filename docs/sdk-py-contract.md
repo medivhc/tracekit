@@ -1,6 +1,6 @@
 # Python SDK 契约（stats / tail / agg / 异常）
 
-> 适用：`tracekit_embed` v0.3.x（`VERSION = "0.3.0"`），事件 schema 固定为
+> 适用：`tracekit_embed` v0.5.x（`VERSION = "0.5.0"`），事件 schema 固定为
 > `v=1`。本文固定 Python SDK 与 Go CLI 共用的读侧行为，并把每条承诺映射到
 > [`sdk/python/tests/test_py_contract.py`](../sdk/python/tests/test_py_contract.py)
 > 的用例。
@@ -140,7 +140,7 @@ PYTHONPATH=sdk/python TRACEKIT_BIN=/tmp/tracekit \
 
 ## 8. 边界与兼容
 
-- 本文只覆盖 v0.3.x 的读侧行为；NDJSON schema 仍为 `v=1`，v0.2 段无需迁移。
+- 本文覆盖 v0.5.x 的读侧行为（沿用 v0.3 起的契约）；NDJSON schema 仍为 `v=1`，v0.2 段无需迁移。
 - `tail` 由 Go CLI 提供，Python 侧不复制跟随/信号处理逻辑；契约由写段/读段
   的跨端测试保证。
 - 契约测试固定业务事件数量与生命周期事件数量；若生命周期事件发生变化，

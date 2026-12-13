@@ -113,7 +113,7 @@ func tracedWork(rt *tracekitx.Runtime) (string, error) {
 
 	// Background work uses Child(rt.Root(), ...): same trace, new span.
 	worker := rt.Child(rt.Root(), "worker")
-	rt.EmitSpan(worker, tracekitx.LevelInfo, "cert.renew",
+	rt.EmitSpan(worker, tracekitx.LevelInfo, "acme.issue",
 		tracekitx.Str("domain", "edge.example"),
 		tracekitx.Dur("dur", 12*time.Millisecond))
 	rt.EmitSpan(worker, tracekitx.LevelInfo, "udp.deliver",
