@@ -11,6 +11,13 @@ version and remains `1`.
 
 ### Added
 
+- 五项目 `wt-tracekit` 接入健康巡检（T-38）：新增
+  [`docs/t38-par-adopt.md`](docs/t38-par-adopt.md)，对 platoon、tun-cake、
+  agent-runtime、fwdstack、certwarden 的 `wt-tracekit` 分支做只读巡检：
+  分支本地/远端同步、是否合入项目 `main`、tracekit 依赖新鲜度与 ≥3 类关键
+  事件。5/5 类别达标（3/3/5/4/4），但按“同步 + 已合并 + 依赖 0.4.0”严格口径
+  0/5 为最新；agent-runtime 分支未合并且依赖 `../tracekit` 不可复现，风险最高。
+  报告不改下游仓库，不改动其工作树。
 - 五项目真实链路抽样与双 SDK 基准（T-37）：新增
   [`scripts/wt-live-smoke.sh`](scripts/wt-live-smoke.sh)，对 platoon
   pytest 闭环、tun-cake `--run` daemon、agent-runtime `serve`/healthz、
