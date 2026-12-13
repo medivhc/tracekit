@@ -107,10 +107,12 @@ finally:
     tracer.close()
 ```
 
-以上两段由仓库根目录的
+以上两段，以及「读取与查询」「生命周期」两节新增的写后读与子 span 示例，
+都由仓库根目录的
 [`sdk_doc_examples_test.go`](../../sdk_doc_examples_test.go) 直接提取并实跑
 （`go test . -run TestSDKDocPythonExamples`）：会检查 `cert.renew.start`、
-`cert.renew.done` 与 span 事件确实写入 `./out`。README 代码块顺序或导入名
+`cert.renew.done`、`job.start`、`job.done`、`job.dequeue` 与 span 事件确实
+写入 `./out`，并验证聚合样本与 trace/parent 关联。README 代码块顺序或导入名
 变化会让测试失败，避免示例漂移。
 
 与 Go SDK 对应的级别快捷方法：`trace/debug/info/warn/error/fatal`。
@@ -161,6 +163,28 @@ tracer.emit_error_root("process.error", exc)               # 进程根 span
 [`sdk/python/examples/quickstart.py`](examples/quickstart.py)。
 
 ## 读取与查询
+
+先写入确定性事件，关闭后立即用 `Reader` 读回并聚合：
+
+```python
+from tracekit_embed import Config, Dur, Reader, Str, Tracer
+
+tracer = Tracer(Config(dir="./out", service="query-demo"))
+try:
+    tracer.info("job.start", Str("queue", "inbound"))
+    tracer.info("job.done", Str("queue", "inbound"), Dur("dur", 0.25))
+finally:
+    tracer.close()
+
+reader = Reader("./out")
+done = reader.query(event="job.done")
+assert len(done) == 1, done
+assert isinstance(done[0].kv["dur"], int)
+
+p95 = reader.aggregate(mode="p95", field="dur", event="job.*")
+assert p95.samples == 1 and p95.value > 0, p95.to_dict()
+print("job.done p95:", p95.value)
+```
 
 `Reader` 流式读取同一批分段，过滤语义与 Go `QueryFilter`/`tracekit query`
 一致，不需要 Go 二进制或子进程：
@@ -313,6 +337,25 @@ Close():
   不写 `name`。
 - `disabled=True` / `TRACE=off` 时所有写入为 no-op，不创建文件。
 - `Config(dir="-")` 等价于仅内存，不触碰磁盘。
+
+用 `child` 建子 span，关闭后仍可从 `Reader` 验证 trace/parent 关联：
+
+```python
+from tracekit_embed import Config, Reader, Str, Tracer
+
+tracer = Tracer(Config(dir="./out", service="span-demo"))
+try:
+    worker = tracer.child(tracer.root, "worker")
+    tracer.emit_span(worker, "info", "job.dequeue", Str("queue", "inbound"))
+    tracer.end(worker)
+finally:
+    tracer.close()
+
+reader = Reader("./out")
+child = reader.query(event="job.dequeue")[0]
+assert child.trace_id == tracer.root.trace_id
+assert child.parent_id == tracer.root.id
+```
 
 ```python
 from tracekit_embed import ErrClosed

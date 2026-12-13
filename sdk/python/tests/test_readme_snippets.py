@@ -79,7 +79,7 @@ class ReadmeSnippetTest(unittest.TestCase):
             self.assertIn("cert.renew.retry", names)
 
     def test_explicit_config_quickstart_runs_as_documented(self) -> None:
-        block = self._single('Tracer(Config(dir="./out", service=')
+        block = self._single('Config(dir="./out", service="certwarden-agent")')
         with tempfile.TemporaryDirectory() as tmp:
             proc = _run_block(block, tmp)
             self.assertEqual(proc.returncode, 0, proc.stderr)
