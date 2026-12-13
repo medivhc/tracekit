@@ -45,6 +45,9 @@ jobs:
       - name: Validate docs links, index and mkdocs nav
         run: go test -run 'TestDocs|TestMkdocs' -count=1 -v .
 
+      - name: Test the docsite performance helper
+        run: python3 -m unittest discover -s scripts/tests -p 'test_docsite_budget.py' -t scripts/tests -v
+
       - name: Build mkdocs site
         run: ./scripts/verify-docsite.sh
 

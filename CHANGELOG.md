@@ -11,13 +11,14 @@ version and remains `1`.
 
 ### Added
 
-- 五项目 `wt-tracekit` 接入健康巡检（T-38）：新增
-  [`docs/t38-par-adopt.md`](docs/t38-par-adopt.md)，对 platoon、tun-cake、
-  agent-runtime、fwdstack、certwarden 的 `wt-tracekit` 分支做只读巡检：
-  分支本地/远端同步、是否合入项目 `main`、tracekit 依赖新鲜度与 ≥3 类关键
-  事件。5/5 类别达标（3/3/5/4/4），但按“同步 + 已合并 + 依赖 0.4.0”严格口径
-  0/5 为最新；agent-runtime 分支未合并且依赖 `../tracekit` 不可复现，风险最高。
-  报告不改下游仓库，不改动其工作树。
+- 文档站构建与体积门槛（T-40）：新增
+  [`scripts/docsite_budget.py`](scripts/docsite_budget.py)，在
+  `mkdocs build --strict` 后统计耗时、生成页数、HTML 总量与最大单页，并按
+  `DOCSITE_MAX_SECONDS`（默认 120s）、`DOCSITE_MIN_PAGES`（80）、
+  `DOCSITE_MAX_SITE_MB`（48）、`DOCSITE_MAX_PAGE_MB`（2）校验；
+  `scripts/verify-docsite.sh` 改走该门槛，Docs workflow 先跑
+  `scripts/tests/test_docsite_budget.py`。实测 85 页 / 6.7 MiB HTML / 最大
+  408 KB / 1.95s，记录在 [`docs/benchmarks.md`](docs/benchmarks.md) §27。
 - 五项目真实链路抽样与双 SDK 基准（T-37）：新增
   [`scripts/wt-live-smoke.sh`](scripts/wt-live-smoke.sh)，对 platoon
   pytest 闭环、tun-cake `--run` daemon、agent-runtime `serve`/healthz、

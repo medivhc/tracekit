@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Validate the mkdocs site configuration and, when mkdocs is installed, build
-# it exactly the way the Docs workflow does.
+# it exactly the way the Docs workflow does. The build is measured against the
+# T-40 performance budget in scripts/docsite_budget.py (time, total HTML and
+# largest page); override the limits with DOCSITE_MAX_SECONDS,
+# DOCSITE_MAX_SITE_MB, DOCSITE_MAX_PAGE_MB and DOCSITE_MIN_PAGES.
 #
 # Usage:
 #   ./scripts/verify-docsite.sh
@@ -79,8 +82,8 @@ print("verify-docsite: mkdocs.yml nav is valid (%d pages, docs_dir=%s)"
 PY
 
 if "$PYTHON" -c 'import mkdocs' >/dev/null 2>&1; then
-  echo "verify-docsite: building with mkdocs"
-  "$PYTHON" -m mkdocs build --strict --clean
+  echo "verify-docsite: building with mkdocs under the performance budget"
+  "$PYTHON" "$ROOT/scripts/docsite_budget.py" --root "$ROOT"
   test -f site/index.html
   echo "verify-docsite: site built at $ROOT/site"
 else

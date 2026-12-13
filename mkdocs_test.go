@@ -103,6 +103,7 @@ func TestMkdocsSiteConfig(t *testing.T) {
 		"upload-pages-artifact",
 		"deploy-pages",
 		"requirements-docs.txt",
+		"test_docsite_budget.py",
 	} {
 		if !strings.Contains(string(workflow), want) {
 			t.Errorf("docs workflow is missing %q", want)
@@ -113,9 +114,24 @@ func TestMkdocsSiteConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read scripts/verify-docsite.sh: %v", err)
 	}
-	for _, want := range []string{"mkdocs build", "--strict", "site/index.html"} {
+	for _, want := range []string{
+		"docsite_budget.py", "site/index.html",
+		"DOCSITE_MAX_SECONDS", "DOCSITE_MAX_PAGE_MB",
+	} {
 		if !strings.Contains(string(script), want) {
 			t.Errorf("verify-docsite.sh is missing %q", want)
+		}
+	}
+
+	budgetScript, err := os.ReadFile(filepath.Join(root, "scripts", "docsite_budget.py"))
+	if err != nil {
+		t.Fatalf("read scripts/docsite_budget.py: %v", err)
+	}
+	for _, want := range []string{
+		`"mkdocs"`, `"build"`, `"--strict"`, `"--clean"`, "measure_site", "check_budget",
+	} {
+		if !strings.Contains(string(budgetScript), want) {
+			t.Errorf("docsite_budget.py is missing %q", want)
 		}
 	}
 }

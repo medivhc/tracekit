@@ -2533,3 +2533,36 @@ T-37 取 6 个轮次的中位。Python 为 3.13.5。
 - **双 SDK 基准已进入本页**：Go 与 Python 的复现命令、T-37 数字和
   T-34/T-36 对照均在上表；真实链路抽样见
   [T-37 报告](t37-wt-live.md)。
+
+## 27. T-40 文档站构建与体积门槛
+
+> 测量：2026-12-14；Linux amd64（i7-12700、32 GB、NVMe）
+> 工具：mkdocs 1.6.1 + mkdocs-material 9.7、Python 3.8.10
+> 命令：`./scripts/verify-docsite.sh`
+
+T-40 之前文档站门禁只要求 `mkdocs build --strict` 产出 `site/index.html`；
+页面变重或构建变慢不会失败。现在 `scripts/docsite_budget.py` 在一次严格构建后
+记录耗时、生成页数、HTML 总量与最大单页，并对照下表预算：
+
+| 指标 | 本轮实测 | 默认预算 | 环境变量 |
+| --- | ---: | ---: | --- |
+| 严格构建耗时 | 1.95 s | 120 s | `DOCSITE_MAX_SECONDS` |
+| 生成 HTML 页数 | 85 | ≥80 | `DOCSITE_MIN_PAGES` |
+| HTML 总量 | 6.7 MiB | 48 MiB | `DOCSITE_MAX_SITE_MB` |
+| 最大单页 | `benchmarks/index.html`（408 KB） | 2 MiB | `DOCSITE_MAX_PAGE_MB` |
+| 源文档数 | 84 篇 | 导航校验另行要求全覆盖 | — |
+
+- 预算是**回归护栏**而不是性能目标：阈值约为实测的 4–25 倍，给正常文档增长
+  留出空间，同时能拦住误拷大图、把整份基准表复制进多个页面或构建产物失控。
+- 构建仍在 CI 的 Docs job 中真实执行（`pip install -r requirements-docs.txt`
+  之后），不是只校验 `mkdocs.yml`；`site/index.html` 的存在性检查保留。
+- `scripts/tests/test_docsite_budget.py` 用临时 HTML 覆盖页数、总量、最大页、
+  环境变量解析与错误退出，Docs job 在构建前先跑这 8 个离线用例。
+- 复现：
+
+```bash
+python3 -m pip install -r requirements-docs.txt
+./scripts/verify-docsite.sh
+# 只测量已有产物、不重新构建：
+python3 scripts/docsite_budget.py --no-build --site site --seconds 1.95
+```
