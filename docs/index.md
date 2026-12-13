@@ -22,6 +22,7 @@
 | 性能基准 | [性能基准](benchmarks.md) | ring 写入、Query QPS、CLI/SDK/桥端到端、固定负载集 ingest/query |
 | v0.4 规划 | [v0.4 路线图](v04-roadmap.md) | 兼容 minor 的范围、里程碑、五项目升级顺序与开放问题 |
 | 后续路线图 | [v0.4 之后的路线图](ROADMAP.md) | T-27 迭代方向：SDK 段级索引缓存与流式批量导出 |
+| 缓存与批量导出 | [SDK 段级索引缓存与流式批量导出](sdk-cache-export.md) | `tracekit index`、Go `QueryFilter.Index`、`Runtime.Export/ExportFile` |
 
 ## 快速开始
 
@@ -136,6 +137,9 @@
 - [T-09 聚合与打磨](t09-query-polish.md)：`--agg sum|avg|p95` 与 SDK 错误文案。
 - [T-15 CLI UX](t15-cli-ux.md)：`--format table` 表格输出与常见一行命令速查。
 - [SQLite 历史桥](p5-bridge.md)：`tracekit bridge` 的离线/历史查询路径。
+- [SDK 段级索引缓存与流式批量导出](sdk-cache-export.md)：`tracekit index` 构建
+  可选缓存、Go `QueryFilter.Index` 复用缓存、`Runtime.Export/ExportFile` 流式
+  写出 `jsonl`/`json-array`/`csv`，含 gzip、原子写与 CLI 逐字节一致示例。
 
 ## 性能基准
 

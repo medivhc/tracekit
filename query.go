@@ -59,6 +59,11 @@ type QueryFilter struct {
 	// SkipBad ignores malformed lines instead of failing the whole query. It
 	// is useful for live segments where a writer crashed mid-line.
 	SkipBad bool
+
+	// Index optionally supplies cached segment metadata so Scan can skip files
+	// that cannot match. It is purely an optimization: missing, stale, or
+	// incomplete entries fall back to reading the file. See SegmentIndex.
+	Index *SegmentIndex
 }
 
 // Query reads NDJSON segments and returns matching events in file order.

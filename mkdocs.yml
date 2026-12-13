@@ -130,6 +130,7 @@ nav:
           - stats/tail/agg 速查: query-stats-tail-agg.md
           - 聚合查询实战配方: query-aggregation-examples.md
           - 聚合与导出教程: aggregation-export-tutorial.md
+          - SDK 缓存与批量导出: sdk-cache-export.md
           - 输出稳定性: query-output-stability.md
       - 查询实现与历史:
           - SQLite 历史桥: p5-bridge.md

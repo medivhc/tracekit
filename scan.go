@@ -35,30 +35,53 @@ func MatchEvent(f QueryFilter, ev Event) bool {
 	return f.match(ev)
 }
 
+// ScanStats reports what one scan pass examined. Files is counted after the
+// optional SegmentIndex has removed skippable files. Lines counts complete,
+// non-empty physical lines; BadLines counts malformed or oversized lines;
+// Skipped counts bad lines that SkipBad silently ignored.
+type ScanStats struct {
+	Files    int
+	Lines    int64
+	BadLines int64
+	Skipped  int64
+	Matched  int64
+}
+
 // Scan streams every event selected by f to fn in file order. Scanning stops
 // at the first error returned by fn, a malformed line (unless SkipBad is set),
 // or an I/O error. QueryFilter.Limit is honored across files.
 func Scan(f QueryFilter, fn func(Event) error) error {
+	_, err := ScanWithStats(f, fn)
+	return err
+}
+
+// ScanWithStats is Scan plus counters. It is used by Export and by callers
+// that need to report skipped corrupt lines. A nil callback is a no-op.
+func ScanWithStats(f QueryFilter, fn func(Event) error) (ScanStats, error) {
+	var stats ScanStats
 	if fn == nil {
-		return nil
+		return stats, nil
 	}
 	files, err := collectFiles(f.Files, f.Dir)
 	if err != nil {
-		return err
+		return stats, err
 	}
-	matched := 0
+	if f.Index != nil {
+		files = f.Index.filterFiles(f, files)
+	}
+	stats.Files = len(files)
 	for _, name := range files {
-		if err := scanFile(name, &f, fn, &matched); err != nil {
-			return err
+		if err := scanFile(name, &f, fn, &stats); err != nil {
+			return stats, err
 		}
-		if f.Limit > 0 && matched >= f.Limit {
+		if f.Limit > 0 && stats.Matched >= int64(f.Limit) {
 			break
 		}
 	}
-	return nil
+	return stats, nil
 }
 
-func scanFile(name string, f *QueryFilter, fn func(Event) error, matched *int) error {
+func scanFile(name string, f *QueryFilter, fn func(Event) error, stats *ScanStats) error {
 	fh, err := os.Open(name)
 	if err != nil {
 		return err
@@ -74,22 +97,13 @@ func scanFile(name string, f *QueryFilter, fn func(Event) error, matched *int) e
 				return nil
 			}
 			if errors.Is(err, tkwire.ErrLineTooLong) {
+				stats.BadLines++
 				if !f.SkipBad {
 					return fmt.Errorf("%s:%d: %w (%d bytes)", name, line+1, err, tkwire.MaxLineBytes)
 				}
-				// Drain the remainder of the oversized line and carry on.
-				for {
-					_, e := r.ReadSlice('\n')
-					if e == nil {
-						break
-					}
-					if e == bufio.ErrBufferFull {
-						continue
-					}
-					if e == io.EOF {
-						return nil
-					}
-					return e
+				stats.Skipped++
+				if err := drainLine(r); err != nil {
+					return err
 				}
 				line++
 				continue
@@ -106,9 +120,12 @@ func scanFile(name string, f *QueryFilter, fn func(Event) error, matched *int) e
 		if len(raw) == 0 {
 			continue
 		}
+		stats.Lines++
 		ev, err := DecodeLine(raw)
 		if err != nil {
+			stats.BadLines++
 			if f.SkipBad {
+				stats.Skipped++
 				continue
 			}
 			return fmt.Errorf("%s:%d: %w", name, line, err)
@@ -119,8 +136,8 @@ func scanFile(name string, f *QueryFilter, fn func(Event) error, matched *int) e
 		if err := fn(ev); err != nil {
 			return err
 		}
-		*matched++
-		if f.Limit > 0 && *matched >= f.Limit {
+		stats.Matched++
+		if f.Limit > 0 && stats.Matched >= int64(f.Limit) {
 			return nil
 		}
 	}

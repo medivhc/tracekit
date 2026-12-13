@@ -53,6 +53,32 @@ class BenchJSONContractTest(unittest.TestCase):
         self.assertIn("== emit ==", proc.stderr)
         self.assertIn("bench_smoke: ok", proc.stderr)
 
+    def test_top_level_schema_is_exact(self) -> None:
+        # Pin the whole document, not just the keys the gate reads: adding or
+        # renaming a top-level section is a contract change and must be a
+        # deliberate test update.
+        _, payload = _run_json()
+        self.assertEqual(
+            set(payload),
+            {"ok", "quick", "python", "platform", "emit", "query", "stats"},
+        )
+
+    def test_emit_schema_is_exact(self) -> None:
+        _, payload = _run_json()
+        self.assertEqual(set(payload["emit"]), {"memory", "persist"})
+        self.assertEqual(
+            set(payload["emit"]["memory"]),
+            {
+                "label", "count", "emitted", "written", "write_errors",
+                "dropped", "internal_events", "events_per_second",
+                "median_us_per_event", "min_s", "max_s",
+            },
+        )
+        self.assertEqual(
+            set(payload["emit"]["persist"]),
+            set(payload["emit"]["memory"]),
+        )
+
     def test_summary_and_emit_schema(self) -> None:
         _, payload = _run_json()
         self.assertTrue(payload["ok"], payload)

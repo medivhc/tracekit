@@ -34,6 +34,8 @@ Filters (all selected conditions must match):
                         (for example --levels warn,error); combines with
                         --level as an intersection
   --skip-bad            skip malformed lines instead of failing
+  --index PATH          use a segment cache built by "tracekit index";
+                        "auto" reads <dir>/.tracekit-index.json
 
 Output:
   --limit N             stop after N matches
@@ -86,6 +88,10 @@ Examples:
 
   # export a CSV batch
   tracekit query --dir ./out --level error --format csv > errors.csv
+
+  # build the optional segment cache, then reuse it for repeated queries
+  tracekit index --dir ./out
+  tracekit query --dir ./out --index auto --last 10m --level warn
 
 All conditions are AND; repeat --kv for more fields. Use --skip-bad for live
 or partially written segments. Run 'tracekit query --examples' for more.
