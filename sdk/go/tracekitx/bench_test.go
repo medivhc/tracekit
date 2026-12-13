@@ -6,6 +6,7 @@ import (
 	"io"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"medivhc/tracekit/bench/workload"
 )
@@ -46,6 +47,170 @@ func BenchmarkSDKEmitError(b *testing.B) {
 			Int("code", 504),
 		)
 	}
+}
+
+// sdkQueryCorpus materializes the shared fixed workload and returns a
+// memory-only runtime. The query filter names the corpus directory explicitly,
+// so Init's trace.start event (memory ring only) never enters the result.
+func sdkQueryCorpus(b *testing.B, segmentBytes int64) (workload.Spec, *Runtime) {
+	b.Helper()
+	spec, err := workload.WriteNDJSON(b.TempDir(), workload.DefaultEvents, segmentBytes)
+	if err != nil {
+		b.Fatal(err)
+	}
+	rt, err := Init(Config{Service: "bench"})
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() { rt.Close() })
+	return spec, rt
+}
+
+func sdkQueryBenchmark(b *testing.B, filter QueryFilter, want int, unit string) {
+	spec, rt := sdkQueryCorpus(b, workload.DefaultSegmentBytes)
+	filter.Dir = spec.Dir
+	b.SetBytes(spec.Bytes)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		events, err := rt.Query(filter)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if len(events) != want {
+			b.Fatalf("query returned %d events, want %d", len(events), want)
+		}
+	}
+	b.StopTimer()
+	if unit == "queries" {
+		b.ReportMetric(float64(b.N)/b.Elapsed().Seconds(), "queries/s")
+		return
+	}
+	b.ReportMetric(float64(b.N*want)/b.Elapsed().Seconds(), "matched/s")
+}
+
+// BenchmarkSDKQueryAllFixedWorkload reads every event through Runtime.Query.
+func BenchmarkSDKQueryAllFixedWorkload(b *testing.B) {
+	sdkQueryBenchmark(b, QueryFilter{}, workload.DefaultEvents, "events")
+}
+
+// BenchmarkSDKQueryFilteredFixedWorkload reads the warn+http subset used by the
+// export benchmarks, exercising level and event-name filtering.
+func BenchmarkSDKQueryFilteredFixedWorkload(b *testing.B) {
+	warn := LevelWarn
+	want := 0
+	for i := 0; i < workload.DefaultEvents; i++ {
+		s := workload.At(i)
+		if s.Level >= warn && s.Event == "http.request" {
+			want++
+		}
+	}
+	sdkQueryBenchmark(b, QueryFilter{MinLevel: &warn, Event: "http.request"}, want, "events")
+}
+
+// BenchmarkSDKQueryLimit100FixedWorkload measures the early-exit path.
+func BenchmarkSDKQueryLimit100FixedWorkload(b *testing.B) {
+	sdkQueryBenchmark(b, QueryFilter{Limit: 100}, 100, "queries")
+}
+
+func sdkWindowQueryBenchmark(b *testing.B, indexed bool) {
+	// 256 KiB segments give the corpus enough files for the segment index to
+	// skip most of them, matching the T-32/T-33 window setup.
+	spec, rt := sdkQueryCorpus(b, 256<<10)
+	since := workload.BaseTime.Add(18 * time.Second)
+	want := 0
+	for i := 0; i < workload.DefaultEvents; i++ {
+		if workload.At(i).TimeNS >= since.UnixNano() {
+			want++
+		}
+	}
+	filter := QueryFilter{Dir: spec.Dir, Since: since}
+	if indexed {
+		idx, err := rt.BuildIndex(QueryFilter{Dir: spec.Dir})
+		if err != nil {
+			b.Fatal(err)
+		}
+		filter.Index = idx
+	}
+	b.SetBytes(spec.Bytes)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		events, err := rt.Query(filter)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if len(events) != want {
+			b.Fatalf("query returned %d events, want %d", len(events), want)
+		}
+	}
+	b.StopTimer()
+	b.ReportMetric(float64(b.N*want)/b.Elapsed().Seconds(), "matched/s")
+}
+
+// BenchmarkSDKQueryWindowUnindexedFixedWorkload scans the last 2s window
+// without a segment index.
+func BenchmarkSDKQueryWindowUnindexedFixedWorkload(b *testing.B) {
+	sdkWindowQueryBenchmark(b, false)
+}
+
+// BenchmarkSDKQueryWindowIndexedFixedWorkload reuses an index built through
+// Runtime.BuildIndex, so the SDK wrapper's index plumbing is included.
+func BenchmarkSDKQueryWindowIndexedFixedWorkload(b *testing.B) {
+	sdkWindowQueryBenchmark(b, true)
+}
+
+// BenchmarkSDKAggregateP95FixedWorkload reduces the HTTP subset to p95(dur)
+// through Runtime.Aggregate, the Go counterpart of the Python agg-p95 case.
+func BenchmarkSDKAggregateP95FixedWorkload(b *testing.B) {
+	spec, rt := sdkQueryCorpus(b, workload.DefaultSegmentBytes)
+	f := QueryFilter{Dir: spec.Dir, Event: "http.request"}
+	const want = 12_000
+	b.SetBytes(spec.Bytes)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		res, err := rt.Aggregate(f, AggP95, "dur")
+		if err != nil {
+			b.Fatal(err)
+		}
+		if res.Events != want || res.Samples != want || res.Skipped != 0 {
+			b.Fatalf("aggregate = %+v, want %d samples and no skips", res, want)
+		}
+	}
+	b.StopTimer()
+	b.ReportMetric(float64(b.N*want)/b.Elapsed().Seconds(), "events/s")
+}
+
+func sdkStatsBenchmark(b *testing.B, capacity, occupancy int) {
+	rt, err := Init(Config{Capacity: capacity, Service: "bench"})
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer rt.Close()
+	for i := 0; i < occupancy; i++ {
+		rt.EmitRoot(LevelInfo, "queue.enqueue",
+			Str("queue", "inbound"),
+			Int("len", int64(i)),
+		)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = rt.Stats()
+	}
+}
+
+// BenchmarkSDKStatsEmpty measures Stats on a ring with only the two internal
+// trace.start/span.start events.
+func BenchmarkSDKStatsEmpty(b *testing.B) {
+	sdkStatsBenchmark(b, 4096, 0)
+}
+
+// BenchmarkSDKStatsFull measures Stats at full ring occupancy, where RingLen
+// and the sink segment counters are both populated.
+func BenchmarkSDKStatsFull(b *testing.B) {
+	sdkStatsBenchmark(b, 4096, 4096)
 }
 
 // sdkExportCorpus materializes the shared fixed workload and returns a

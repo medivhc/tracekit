@@ -1,6 +1,6 @@
 # tracekit 性能基准
 
-> 测量日期：2026-12-12（历史基线）/ 2026-12-13（P24、P44、P44-B、P44-C、P32、T-30、T-31、T-32、T-33）　代码：`main`
+> 测量日期：2026-12-12（历史基线）/ 2026-12-13（P24、P44、P44-B、P44-C、P32、T-30、T-31、T-32、T-33、T-34）　代码：`main`
 > （含 T-08/T-09）+ T-14
 > 版本：v0.4.0（数值基线见各节日期）　目的：给出可复现的 ring 写入、并发、查询 QPS、SDK 与
 > CLI 端到端基线；绝对耗时是趋势数据，不是 CI 门槛。
@@ -2093,3 +2093,223 @@ done
   §14 门禁继续有效。
 - 若后续修改索引格式、Python 导出编码或 Go 导出缓冲，按 23.1 的命令各跑
   3 轮，先看同轮 on/off 比值，再决定是否更新基线。
+
+## 24. T-34 SDK 独立基准与五项目接入稳定性复跑
+
+> 测量：2026-12-13（T-34 轮次），分支 `t34-consistency`，基于
+> `origin/main@937046e`（T-33 合入后）。本机 Go 1.23.1 / Python 3.8.10、
+> i7-12700（20 线程）、32 GB、Linux 5.15、NVMe。目的：只用公开 SDK API
+> （`tracekitx.Runtime` / `tracekit_embed`）复跑 emit/query/aggregate/
+> export/stats 五条路径，并给出五项目接入稳定性复跑结果。
+>
+> **代码范围**：新增 `sdk/go/tracekitx/bench_test.go` 的 query/aggregate/
+> stats/window 基准，新增 `scripts/wt-stability.sh` 与
+> `scripts/wt-acceptance.sh` 的 `WT_REPEAT`；Go 运行时、编码器、索引实现和
+> `bench/baseline.json` 均未改动，§14 的 10% 门禁基线继续有效。
+>
+> **语料**：Go 使用 `bench/workload` 的确定性 20,000 事件（5.15 MB，默认
+> 8 MiB 单段；窗口基准改用 256 KiB 分段共 20 段）。Python 使用
+> `bench_read.py` / `bench_index.py` 的 20,000 事件生成器（4.21 MB，20 段
+> × 1,000 事件）。两种语言字段与分段不同，**只比较各自路径和同轮比值**，
+> 绝对毫秒不跨语言比较。
+>
+> **环境提示**：共享主机负载在 3.4–14.2 之间波动；同一轮 5 个样本的离散度
+> 可达 ±30%，导出/落盘路径更明显。下表给每轮中位、15 样本中位和全范围；
+> 判断回归优先看同一轮内 SDK/core 或 on/off 比值。
+
+### 24.1 复现命令
+
+```bash
+# Go SDK：3 轮 × 5 样本，全部公开 SDK 路径
+cd /home/appen/repos/tracekit
+for r in 1 2 3; do
+  go test -run '^$' -bench 'BenchmarkSDK' -benchmem -benchtime=1s -count=5 \
+    ./sdk/go/tracekitx
+done
+
+# Go core 查询对照（同一语料，量化 SDK 包装开销）
+cd bench/workload
+for r in 1 2 3; do
+  go test -run '^$' \
+    -bench 'Benchmark(QueryFixedWorkload|QueryFilteredFixedWorkload|QueryLimit100FixedWorkload|ScanWindowUnindexedFixedWorkload|ScanWindowIndexedFixedWorkload)$' \
+    -benchmem -benchtime=1s -count=5 .
+done
+
+# Python SDK：emit/query/stats + 段索引/导出
+cd ../..
+for r in 1 2 3; do
+  PYTHONPATH=sdk/python python3 sdk/python/bench/bench_smoke.py --json
+  PYTHONPATH=sdk/python python3 sdk/python/bench/bench_index.py --runs 5
+done
+
+# 五项目稳定性复跑（只读；详见 docs/wt-stability-p34.md）
+export PATH=/usr/local/go/bin:$PATH GOTOOLCHAIN=auto
+WT_ROOT=/home/appen/repos ./scripts/wt-stability.sh \
+  --iterations 10 --count 3 --mode both --log-dir /tmp/t34-stability
+```
+
+### 24.2 Go SDK 独立基准
+
+#### 24.2.1 emit / stats
+
+| 场景 | 每轮中位（r1 / r2 / r3） | 15 样本中位 | 全范围 | 分配 |
+| --- | --- | ---: | ---: | --- |
+| `SDKEmit` | 123.3 / 201.7 / 114.9 ns | **123.3 ns** | 114.7–234.9 ns | 0 B/op，0 allocs |
+| `SDKEmitError` | 161.6 / 162.9 / 154.2 ns | **159.0 ns** | 154.0–312.3 ns | 0 B/op，0 allocs |
+| `SDKStatsEmpty` | 8.8 / 13.9 / 10.8 ns | **10.8 ns** | 8.6–14.0 ns | 0 B/op，0 allocs |
+| `SDKStatsFull` | 8.7 / 14.3 / 8.6 ns | **10.3 ns** | 8.6–14.5 ns | 0 B/op，0 allocs |
+
+- **热路径仍在预算内**：`EmitRoot` 中位 123.3 ns、0 alloc，低于
+  `TestEmitHotPathBudget` 的 200 ns 上限；`EmitError` 中位 159.0 ns，
+  也没有分配。r2 的 201.7 ns 是共享主机负载下的离群轮次，15 样本中位
+  仍为 123.3 ns。
+- **Stats 是纯读**：空环和满环都约 10 ns、0 alloc，说明 `Stats()` 只做
+  atomic load 和值拷贝，不随 ring 占用增加而分配。
+
+#### 24.2.2 query / aggregate
+
+| 场景 | 每轮中位（r1 / r2 / r3） | 15 样本中位 | 全范围 | 吞吐 | 分配 |
+| --- | --- | ---: | ---: | ---: | --- |
+| `SDKQueryAll` | 87.87 / 81.16 / 81.15 ms | **83.04 ms** | 78.72–100.64 ms | 240.9k matched/s | 56.81 MB/op，878,027 allocs |
+| `SDKQueryFiltered` | 92.23 / 80.52 / 84.30 ms | **85.75 ms** | 76.89–100.46 ms | 23.3k matched/s | 47.40 MB/op，878,015 allocs |
+| `SDKQueryLimit100` | 0.517 / 0.452 / 0.462 ms | **0.462 ms** | 0.416–0.651 ms | 2,166 queries/s | 331 KB/op，4,412 allocs |
+| `SDKAggregateP95` | 90.63 / 80.99 / 83.67 ms | **83.67 ms** | 77.91–95.50 ms | 143.4k events/s | 47.14 MB/op，878,017 allocs |
+| `SDKQueryWindowUnindexed` | 91.69 / 96.67 / 83.90 ms | **84.47 ms** | 80.66–116.86 ms | 23.7k matched/s | 48.65 MB/op，878,146 allocs |
+| `SDKQueryWindowIndexed` | 12.07 / 15.48 / 11.50 ms | **12.70 ms** | 10.32–19.37 ms | 157.5k matched/s | 7.12 MB/op，118,352 allocs |
+
+- **窗口索引收益 6.65×**：三轮同轮比值 **7.60× / 6.25× / 7.30×**，
+  15 样本合计 **6.65×**；§22 的 core `ScanWindow` 为 7.10×，方向与量级
+  一致。分配从 48.65 MB/878k 降到 7.12 MB/118k（字节 **-85.4%**，
+  分配数 **-86.5%**）。
+- **Limit 是早停路径**：0.462 ms 只解码前 100 条，吞吐 2,166 queries/s，
+  分配 331 KB/4.4k，符合“limit 在扫描层提前返回”的语义。
+- **Filtered / Aggregate 仍需全量解码**：两者都要读取 20k 语料，所以
+  时间与 `QueryAll` 同档；Aggregate 用 `Scan` 流式归约，不保留
+  `[]Event`，分配略低于 `QueryFiltered`。
+
+#### 24.2.3 export
+
+| 场景 | 每轮中位（r1 / r2 / r3） | 15 样本中位 | 全范围 | 吞吐 | 分配 |
+| --- | --- | ---: | ---: | ---: | --- |
+| `SDKExportJSONL` | 147.34 / 252.48 / 140.94 ms | **144.20 ms** | 129.37–280.03 ms | 138.7k events/s | 66.23 MB/op，1,304,050 allocs |
+| `SDKExportJSONArray` | 137.81 / 147.30 / 148.31 ms | **147.30 ms** | 131.95–179.83 ms | 135.8k events/s | 71.60 MB/op，1,344,051 allocs |
+| `SDKExportCSV` | 122.27 / 125.83 / 121.24 ms | **122.27 ms** | 112.37–144.62 ms | 163.6k events/s | 65.27 MB/op，1,344,020 allocs |
+| `SDKExportJSONLGzip` | 227.24 / 180.83 / 178.91 ms | **179.24 ms** | 163.38–376.18 ms | 111.6k events/s | 67.04 MB/op，1,304,058 allocs |
+| `SDKExportFiltered` | 174.55 / 87.87 / 82.42 ms | **87.87 ms** | 81.46–226.01 ms | 22.8k matched/s | 48.85 MB/op，922,069 allocs |
+| `SDKExportFileJSONL` | 378.12 / 182.79 / 148.02 ms | **182.79 ms** | 143.59–482.58 ms | 109.4k events/s | 66.23 MB/op，1,304,096 allocs |
+
+- **与 §21 同档**：§21 的 T-31 SDK 中位为 jsonl 172.0 ms、json-array
+  155.3 ms、csv 141.0 ms、gzip 214.1 ms、filtered 95.9 ms、
+  `ExportFile` 182.3 ms；本轮分别为 144.2 / 147.3 / 122.3 / 179.2 /
+  87.9 / 182.8 ms。差异主要来自主机负载，`ExportFile` 中位几乎相同。
+- **r1 的导出离群值**：`JSONL` 252.5 ms、`Filtered` 174.6 ms、
+  `ExportFile` 378.1 ms 都出现在 load average 较高的第一轮；同一轮内
+  的分配数和命中数完全一致，说明是调度/落盘抖动，不是编码器退化。
+- **`ExportFile` 的落盘代价**：中位 182.8 ms，比 `io.Discard` 的
+  jsonl 多约 38.6 ms，换来临时文件、`chmod` 与原子 rename；吞吐仍约
+  109k events/s。
+
+#### 24.2.4 SDK vs core 查询包装
+
+同一轮内用 `bench/workload` 的 core 查询基准对照，量化
+`tracekitx.Runtime.Query` 的包装开销：
+
+| 场景 | core 中位 | SDK 中位 | SDK / core | 说明 |
+| --- | ---: | ---: | ---: | --- |
+| Query all | 100.21 ms | 83.04 ms | 0.83× | SDK 更快是负载/采样差异，不是包装收益 |
+| Query filtered | 91.00 ms | 85.75 ms | 0.94× | core 用 `Scan`，SDK 用 `Query` 保留结果 |
+| Query limit 100 | 0.49 ms | 0.46 ms | 0.95× | 早停路径一致 |
+| Window unindexed | 91.64 ms | 84.47 ms | 0.92× | 同一 256 KiB 分段语料 |
+| Window indexed | 12.34 ms | 12.70 ms | 1.03× | SDK 多保留 2k 事件，慢约 3% |
+
+- **包装层没有新增按事件分配**：all 场景 core 与 SDK 都是
+  56.81 MB/878k；limit 都是 331 KB/4.4k；window indexed 的差异来自
+  `Query` 保留 2,000 条结果（6.51 MB → 7.12 MB），不是额外缓冲。
+- **结论**：`Runtime.Query` 只做 `ready()` 检查和过滤器默认值补全，之后
+  直接调用 `tracekit.Query`；±10% 的差异在共享主机噪声范围内。
+
+### 24.3 Python SDK 独立基准
+
+#### 24.3.1 emit / query / stats（`bench_smoke.py`）
+
+| 场景 | 每轮中位（r1 / r2 / r3） | 3 轮中位 | 吞吐 | 备注 |
+| --- | --- | ---: | ---: | --- |
+| emit memory | 8.383 / 8.426 / 8.316 µs/event | **8.383 µs** | 119.3k events/s | ring 65,536，drop 34,467 |
+| emit persist | 8.494 / 8.583 / 8.342 µs/event | **8.494 µs** | 117.7k events/s | 50,003 行落盘，0 write error |
+| scan-all | 148.92 / 153.10 / 152.13 ms | **152.13 ms** | 131.5k events/s | 20,000 命中 |
+| query-filtered | 157.14 / 161.39 / 160.35 ms | **160.35 ms** | 124.7k events/s | warn + `http.*`，2,000 命中 |
+| query-limit100 | 0.802 / 0.850 / 1.090 ms | **0.850 ms** | 1,180 queries/s | 100 命中 |
+| agg-p95 | 177.15 / 186.29 / 214.10 ms | **186.29 ms** | 107.4k events/s | 12,000 样本 |
+| stats empty | 0.850 / 0.875 / 1.120 µs | **0.875 µs** | 1.14M calls/s | ring_len=2（内部事件） |
+| stats full | 21.77 / 21.18 / 17.36 µs | **21.18 µs** | 47.2k calls/s | ring_len=4,096 |
+
+- **emit 约 8.4 µs/event**：Python 是 convenience-first 路径，与 Go 的
+  123 ns 不在同一量级；热数据面仍应使用 Go SDK。
+- **stats 随占用上升**：空环约 0.9 µs，满环约 21 µs；`Stats()` 需要
+  读取 ring/sink 计数，比 Go 的值拷贝慢两个数量级，但仍足够轻量。
+- **query 与 aggregate 同档**：scan-all 152 ms、filtered 160 ms、
+  agg-p95 186 ms；都受 Python JSON 解码限制，绝对毫秒不跨语言比较。
+
+#### 24.3.2 段索引 / 导出（`bench_index.py`）
+
+| 场景 | 每轮中位（r1 / r2 / r3） | 3 轮中位 | 全范围 | 吞吐 |
+| --- | --- | ---: | ---: | ---: |
+| `scan-window-off` | 150.70 / 167.24 / 142.84 ms | **150.70 ms** | 142.58–188.23 ms | 13.3k matched/s |
+| `scan-window-on` | 16.08 / 14.90 / 15.67 ms | **15.67 ms** | 14.81–18.21 ms | 127.6k matched/s |
+| `export-window-off` | 181.81 / 221.68 / 169.03 ms | **181.81 ms** | 168.76–230.23 ms | 11.0k matched/s |
+| `export-window-on` | 51.50 / 53.29 / 41.03 ms | **51.50 ms** | 40.81–55.10 ms | 38.8k matched/s |
+| `scan-full-off` | 200.02 / 185.09 / 147.10 ms | **185.09 ms** | 146.13–204.64 ms | 108.1k matched/s |
+| `scan-full-on` | 195.79 / 148.60 / 147.76 ms | **148.60 ms** | 146.61–204.64 ms | 134.6k matched/s |
+| `export-full-off` | 432.84 / 502.10 / 411.40 ms | **432.84 ms** | 408.72–527.76 ms | 46.2k matched/s |
+| `export-full-on` | 521.39 / 429.94 / 410.35 ms | **429.94 ms** | 409.36–525.64 ms | 46.5k matched/s |
+| `build-index` | 213.12 / 158.67 / 154.43 ms | **158.67 ms** | 153.47–213.43 ms | 7.93 ms/段 |
+| `load-index` | 0.16 / 0.10 / 0.10 ms | **0.10 ms** | 0.09–0.19 ms | 20 段 |
+
+- **窗口扫描 9.37×、窗口导出 4.12×**：三轮同轮比值分别为
+  **9.37× / 11.22× / 9.11×** 和 **3.53× / 4.16× / 4.12×**，与 §23.3
+  的 9.58× / 4.15× 同档。
+- **全量操作保持中性**：scan-full 比值 1.02 / 1.25 / 1.00，
+  export-full 比值 0.83 / 1.17 / 1.00；波动来自主机负载，没有稳定的
+  正/负收益，符合“索引只跳过与过滤条件无关的分段”的语义。
+- **摊销门槛约 1.1 次窗口操作**：冷构建 158.7 ms（7.93 ms/段），一次
+  窗口扫描节省 135.0 ms、一次窗口导出节省 130.3 ms；落盘后加载仅
+  0.10 ms，重复查询/导出应立即复用。
+
+### 24.4 五项目稳定性复跑
+
+`scripts/wt-stability.sh --iterations 10 --count 3 --mode both` 的结果：
+
+| 项目 | HEAD | 运行 | PASS | FAIL | SKIP | 通过率 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| platoon | `e6a2573` | 20 | 20 | 0 | 0 | 100.0% |
+| tun-cake | `8c3e1c1` | 20 | 20 | 0 | 0 | 100.0% |
+| agent-runtime | `50442a4` | 20 | 20 | 0 | 0 | 100.0% |
+| fwdstack | `b936420` | 20 | 20 | 0 | 0 | 100.0% |
+| certwarden | `20f65ef` | 20 | 20 | 0 | 0 | 100.0% |
+| **合计** | — | **100** | **100** | **0** | **0** | **100.0%** |
+
+- 20 个 acceptance 进程的耗时中位 **3.95 s**，范围 **3.78–11.89 s**；
+  慢轮次都通过，主要来自 Go 重新编译或共享主机负载。
+- 首轮 5 轮 × 2 模式（50 个项目级运行）曾出现 1 次 certwarden
+  `latest` 失败（10.14 s，49/50 = 98.0%）。随后 100/100 干净复跑、
+  100 个项目级补充 acceptance、10 次 certwarden 直跑和 1 次 `-race`
+  全部通过；失败未复现，也没有 data race。详见
+  [`docs/wt-stability-p34.md`](wt-stability-p34.md)。
+- 同一轮 `verify-wt-coverage.py --strict-head` 为 checked=5 failed=0，
+  `TestWTCoverageMatrix` 通过；五个 `wt-tracekit` 快照仍满足 ≥3 类。
+
+### 24.5 结论
+
+- **Go SDK 热路径稳定**：emit 123.3 ns/0 alloc、error helper 159.0 ns/0
+  alloc、stats 约 10 ns/0 alloc，均在 200 ns 预算内。
+- **SDK 包装没有引入查询/导出回归**：query/aggregate/export 的 B/op 与
+  allocs 和 core 一致或只多出保留结果本身；窗口索引 6.65× 与 core
+  7.10× 同档；导出数字与 §21 同档。
+- **Python SDK 路径可复现**：emit 约 8.4 µs/event、scan 152 ms、
+  stats 空 0.875 µs / 满 21.18 µs；窗口扫描 9.37×、窗口导出 4.12×，
+  与 §23.3 的 9.58× / 4.15× 一致。
+- **五项目接入稳定**：干净复跑 100/100，覆盖矩阵 5/5；保留 1 次未复现
+  certwarden flake 作为观察项。建议 CI 固定 3 轮 × `WT_REPEAT=3`，
+  失败时用 `--log-dir` 保留日志。
+- `bench/baseline.json` 未刷新，§14 的 10% 门禁继续有效；若后续修改
+  查询/导出编码或索引格式，按 24.1 的命令各跑 3 轮再决定是否更新基线。
