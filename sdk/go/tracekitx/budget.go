@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"medivhc/tracekit"
+	"medivhc/tracekit/internal/diag"
 )
 
 // FieldBudget is the field-budget template published in
@@ -66,7 +67,7 @@ func (i BudgetIssue) String() string {
 	if i.Field == "" {
 		return fmt.Sprintf("%s: %s: %s", severity, i.Rule, i.Detail)
 	}
-	return fmt.Sprintf("%s: %s %s: %s", severity, i.Rule, errValue(i.Field), i.Detail)
+	return fmt.Sprintf("%s: %s %s: %s", severity, i.Rule, diag.Quote(i.Field), i.Detail)
 }
 
 // EventCatalog is the machine-readable acceptance vocabulary from
@@ -162,7 +163,7 @@ func (b FieldBudget) Validate(event string, level Level, kv ...Field) []BudgetIs
 			issues = append(issues, BudgetIssue{
 				Rule:   "clip_bytes",
 				Field:  f.Key,
-				Detail: fmt.Sprintf("%s is %d bytes, clip budget is %d", errValue(f.Key), len(f.Str), limit),
+				Detail: fmt.Sprintf("%s is %d bytes, clip budget is %d", diag.Quote(f.Key), len(f.Str), limit),
 			})
 		}
 	}

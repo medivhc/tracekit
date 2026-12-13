@@ -7,9 +7,12 @@ package tkwire
 
 import (
 	"bufio"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"strconv"
+	"strings"
 )
 
 // MaxLineBytes bounds one NDJSON line. Events are capped at a few hundred
@@ -28,6 +31,45 @@ func FormatID(id uint64) string {
 		return "0"
 	}
 	return "0x" + strconv.FormatUint(id, 16)
+}
+
+// FormatValue renders a decoded kv value the way the event text and logfmt
+// views do: bare for scalars, quoted only when ambiguous, compact JSON for
+// composite values. It matches the Python SDK's group-key rendering.
+func FormatValue(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return "null"
+	case string:
+		return QuoteValue(x)
+	case bool:
+		return strconv.FormatBool(x)
+	case json.Number:
+		return x.String()
+	case float64:
+		return strconv.FormatFloat(x, 'g', -1, 64)
+	case float32:
+		return strconv.FormatFloat(float64(x), 'g', -1, 64)
+	case int64:
+		return strconv.FormatInt(x, 10)
+	case uint64:
+		return strconv.FormatUint(x, 10)
+	default:
+		if b, err := json.Marshal(x); err == nil {
+			return string(b)
+		}
+		return fmt.Sprint(x)
+	}
+}
+
+// QuoteValue keeps simple values bare (queue=inbound) and quotes anything
+// containing whitespace or separators so the line stays parseable by eye and
+// by shell tools.
+func QuoteValue(s string) string {
+	if s == "" || strings.ContainsAny(s, " \t\r\n\"'=\\") {
+		return strconv.Quote(s)
+	}
+	return s
 }
 
 // TrimLine removes trailing newlines and carriage returns. Lines produced by

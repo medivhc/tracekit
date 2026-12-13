@@ -3,6 +3,7 @@ package tkwire
 import (
 	"bufio"
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"strings"
@@ -23,6 +24,53 @@ func TestFormatID(t *testing.T) {
 	for _, tc := range cases {
 		if got := FormatID(tc.id); got != tc.want {
 			t.Errorf("FormatID(%d) = %q, want %q", tc.id, got, tc.want)
+		}
+	}
+}
+
+func TestFormatValue(t *testing.T) {
+	cases := []struct {
+		name string
+		in   any
+		want string
+	}{
+		{"nil", nil, "null"},
+		{"true", true, "true"},
+		{"false", false, "false"},
+		{"plain", "plain", "plain"},
+		{"space", "with space", `"with space"`},
+		{"empty", "", `""`},
+		{"quote", `a"b`, `"a\"b"`},
+		{"json number", json.Number("12.50"), "12.50"},
+		{"float", 1.5, "1.5"},
+		{"float32", float32(2.5), "2.5"},
+		{"int64", int64(42), "42"},
+		{"uint64", uint64(9), "9"},
+		{"fallback", []string{"a", "b"}, `["a","b"]`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := FormatValue(tc.in); got != tc.want {
+				t.Fatalf("FormatValue(%#v) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestQuoteValue(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"/a", "/a"},
+		{"a b", `"a b"`},
+		{"", `""`},
+		{"a=b", `"a=b"`},
+		{"a\tb", `"a\tb"`},
+	}
+	for _, tc := range cases {
+		if got := QuoteValue(tc.in); got != tc.want {
+			t.Fatalf("QuoteValue(%q) = %q, want %q", tc.in, got, tc.want)
 		}
 	}
 }

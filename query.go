@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"medivhc/tracekit/internal/diag"
 	"medivhc/tracekit/internal/tkwire"
 )
 
@@ -224,7 +225,7 @@ func ParseID(s string) (uint64, error) {
 		if errors.Is(err, strconv.ErrRange) {
 			reason = strconv.ErrRange
 		}
-		return 0, fmt.Errorf("tracekit: parse id %s: want decimal or 0x-prefixed hex: %w", quoteDiagnostic(s), reason)
+		return 0, fmt.Errorf("tracekit: parse id %s: want decimal or 0x-prefixed hex: %w", diag.Quote(s), reason)
 	}
 	return v, nil
 }
@@ -248,7 +249,7 @@ func ParseTime(s string) (time.Time, error) {
 		}
 		return time.Unix(v, 0), nil
 	}
-	return time.Time{}, fmt.Errorf("tracekit: parse time %s: want RFC3339, 2006-01-02, Unix seconds or Unix nanoseconds", quoteDiagnostic(s))
+	return time.Time{}, fmt.Errorf("tracekit: parse time %s: want RFC3339, 2006-01-02, Unix seconds or Unix nanoseconds", diag.Quote(s))
 }
 
 func (f *QueryFilter) match(ev Event) bool {

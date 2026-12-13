@@ -1,11 +1,9 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -121,7 +119,7 @@ func sortedKVTokens(kv map[string]any) []string {
 	sort.Strings(keys)
 	tokens := make([]string, len(keys))
 	for i, k := range keys {
-		tokens[i] = k + "=" + formatKVValue(kv[k])
+		tokens[i] = k + "=" + tkwire.FormatValue(kv[k])
 	}
 	return tokens
 }
@@ -134,7 +132,7 @@ func writeEventLogfmt(w io.Writer, ev *tracekit.Event) error {
 	b.WriteString(" level=")
 	b.WriteString(ev.Level.String())
 	b.WriteString(" event=")
-	b.WriteString(quoteIfAmbiguous(ev.Name))
+	b.WriteString(tkwire.QuoteValue(ev.Name))
 	b.WriteString(" trace=")
 	b.WriteString(tkwire.FormatID(ev.TraceID))
 	b.WriteString(" span=")
@@ -154,9 +152,9 @@ func writeEventLogfmt(w io.Writer, ev *tracekit.Event) error {
 		sort.Strings(keys)
 		for _, k := range keys {
 			b.WriteByte(' ')
-			b.WriteString(quoteIfAmbiguous(k))
+			b.WriteString(tkwire.QuoteValue(k))
 			b.WriteByte('=')
-			b.WriteString(formatKVValue(ev.KV[k]))
+			b.WriteString(tkwire.FormatValue(ev.KV[k]))
 		}
 	}
 	b.WriteByte('\n')
@@ -167,37 +165,3 @@ func writeEventLogfmt(w io.Writer, ev *tracekit.Event) error {
 // eventCSVHeader aliases the shared SDK schema. CLI and SDK exports must stay
 // byte-identical, so the canonical list lives in the core package.
 var eventCSVHeader = tracekit.EventCSVHeader
-
-func formatKVValue(v any) string {
-	switch x := v.(type) {
-	case nil:
-		return "null"
-	case string:
-		return quoteIfAmbiguous(x)
-	case bool:
-		return strconv.FormatBool(x)
-	case json.Number:
-		return x.String()
-	case float64:
-		return strconv.FormatFloat(x, 'g', -1, 64)
-	case int64:
-		return strconv.FormatInt(x, 10)
-	case uint64:
-		return strconv.FormatUint(x, 10)
-	default:
-		if b, err := json.Marshal(x); err == nil {
-			return string(b)
-		}
-		return fmt.Sprint(x)
-	}
-}
-
-// quoteIfAmbiguous keeps simple values bare (path=/a, queue=inbound) and quotes
-// anything containing separators or whitespace so the line stays parseable by
-// eye and by shell tools.
-func quoteIfAmbiguous(s string) string {
-	if s == "" || strings.ContainsAny(s, " \t\r\n\"'=\\") {
-		return strconv.Quote(s)
-	}
-	return s
-}

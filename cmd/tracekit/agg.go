@@ -5,14 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"math"
 	"sort"
 	"strconv"
 	"strings"
 	"text/tabwriter"
-	"time"
 
 	"medivhc/tracekit"
+	"medivhc/tracekit/internal/agg"
 	"medivhc/tracekit/internal/tkwire"
 )
 
@@ -61,25 +60,10 @@ func normalizeGroupBy(group string) (string, error) {
 	return "", fmt.Errorf("--group-by: unknown %s (want level|event|trace|span|parent|kv:KEY)", quoteDiag(group))
 }
 
+// groupKey renders the group of ev for --group-by. The shared implementation
+// keeps CLI group keys byte-identical to the Go SDK and Python SDK.
 func groupKey(ev tracekit.Event, groupBy string) string {
-	switch groupBy {
-	case "level":
-		return ev.Level.String()
-	case "event":
-		return ev.Name
-	case "trace":
-		return tkwire.FormatID(ev.TraceID)
-	case "span":
-		return tkwire.FormatID(ev.SpanID)
-	case "parent":
-		return tkwire.FormatID(ev.ParentID)
-	}
-	key := strings.TrimPrefix(groupBy, "kv:")
-	raw, ok := ev.KV[key]
-	if !ok {
-		return "(missing)"
-	}
-	return formatKVValue(raw)
+	return agg.GroupKey(ev, groupBy)
 }
 
 type aggAccumulator struct {
@@ -183,59 +167,13 @@ func aggregateQuery(f tracekit.QueryFilter, stdin io.Reader, useStdin bool,
 // numericValue accepts the JSON number types produced by DecodeLine plus a
 // string that is either a number or a Go duration ("5ms"). Durations are
 // written as integer nanoseconds by tracekit, so both spellings aggregate.
+// The CLI keeps non-finite values; the SDK rejects them separately.
 func numericValue(v any) (float64, bool) {
-	switch x := v.(type) {
-	case json.Number:
-		f, err := x.Float64()
-		return f, err == nil
-	case float64:
-		return x, true
-	case float32:
-		return float64(x), true
-	case int:
-		return float64(x), true
-	case int8:
-		return float64(x), true
-	case int16:
-		return float64(x), true
-	case int32:
-		return float64(x), true
-	case int64:
-		return float64(x), true
-	case uint:
-		return float64(x), true
-	case uint8:
-		return float64(x), true
-	case uint16:
-		return float64(x), true
-	case uint32:
-		return float64(x), true
-	case uint64:
-		return float64(x), true
-	case string:
-		if f, err := strconv.ParseFloat(x, 64); err == nil {
-			return f, true
-		}
-		if d, err := time.ParseDuration(x); err == nil {
-			return float64(d), true
-		}
-	}
-	return 0, false
+	return agg.NumericValue(v)
 }
 
 func nearestRank(values []float64, percentile float64) float64 {
-	if len(values) == 0 {
-		return 0
-	}
-	sort.Float64s(values)
-	rank := int(math.Ceil(percentile * float64(len(values))))
-	if rank < 1 {
-		rank = 1
-	}
-	if rank > len(values) {
-		rank = len(values)
-	}
-	return values[rank-1]
+	return agg.NearestRank(values, percentile)
 }
 
 var aggCSVHeader = []string{
@@ -307,14 +245,14 @@ func aggFieldLabel(res aggResult) string {
 	if res.Field == "" {
 		return "-"
 	}
-	return quoteIfAmbiguous(res.Field)
+	return tkwire.QuoteValue(res.Field)
 }
 
 func aggGroupSuffix(res aggResult) string {
 	if res.GroupBy == "" {
 		return ""
 	}
-	return " group=" + quoteIfAmbiguous(res.GroupBy) + ":" + quoteIfAmbiguous(res.Group)
+	return " group=" + tkwire.QuoteValue(res.GroupBy) + ":" + tkwire.QuoteValue(res.Group)
 }
 
 func aggText(res aggResult) string {
@@ -332,12 +270,12 @@ func aggLogfmt(res aggResult) string {
 	value := strconv.FormatFloat(res.Value, 'f', -1, 64)
 	parts := []string{"agg=" + res.Agg}
 	if res.Field != "" {
-		parts = append(parts, "field="+quoteIfAmbiguous(res.Field))
+		parts = append(parts, "field="+tkwire.QuoteValue(res.Field))
 	}
 	if res.GroupBy != "" {
 		parts = append(parts,
-			"group_by="+quoteIfAmbiguous(res.GroupBy),
-			"group="+quoteIfAmbiguous(res.Group))
+			"group_by="+tkwire.QuoteValue(res.GroupBy),
+			"group="+tkwire.QuoteValue(res.Group))
 	}
 	parts = append(parts,
 		"value="+value,

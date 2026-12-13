@@ -181,9 +181,9 @@ PYTHONPATH=sdk/python python3 sdk/python/examples/threaded_workers.py --dir ./ou
 | emit 级别/事件名/字段非法 | 类型/参数校验错误 | `ValueError` / `TypeError` |
 
 T-41 的错误值预算继续生效：错误消息里回显的用户输入最多 120 个 UTF-8 字节，
-超出部分以 `...` 标记；文件路径和段内容保持完整。Go 侧常量是
-[`maxErrorValueBytes`](../sdk/go/tracekitx/diag.go)，Python 侧是
-[`MAX_ERROR_VALUE_BYTES`](../sdk/python/tracekit_embed/_errors.py)。
+超出部分以 `...` 标记；文件路径和段内容保持完整。Go 侧共享常量是
+[`diag.MaxValueBytes`](../internal/diag/diag.go)（core、CLI 与 Go SDK 同用），
+Python 侧是 [`MAX_ERROR_VALUE_BYTES`](../sdk/python/tracekit_embed/_errors.py)。
 
 ## 5. 回归测试与复现命令
 

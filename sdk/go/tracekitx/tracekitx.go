@@ -72,6 +72,8 @@ import (
 	"time"
 
 	"medivhc/tracekit"
+	"medivhc/tracekit/internal/diag"
+	"medivhc/tracekit/internal/tkwire"
 )
 
 // Span, Level, Field, Stats and Event alias tracekit's value types so callers
@@ -269,7 +271,7 @@ func InitFromEnv(prefix, service string) (*Runtime, error) {
 		level, ok := tracekit.ParseLevel(strings.ToLower(raw))
 		if !ok {
 			return nil, fmt.Errorf("%w: %s_TRACE_LEVEL=%s (want trace|debug|info|warn|error|fatal)",
-				ErrInvalidConfig, prefix, errValue(raw))
+				ErrInvalidConfig, prefix, diag.Quote(raw))
 		}
 		cfg.MinLevel = level
 	}
@@ -277,7 +279,7 @@ func InitFromEnv(prefix, service string) (*Runtime, error) {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 0 {
 			return nil, fmt.Errorf("%w: %s_TRACE_CAPACITY=%s (want a non-negative integer)",
-				ErrInvalidConfig, prefix, errValue(raw))
+				ErrInvalidConfig, prefix, diag.Quote(raw))
 		}
 		cfg.Capacity = n
 	}
@@ -285,7 +287,7 @@ func InitFromEnv(prefix, service string) (*Runtime, error) {
 		n, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || n < 0 {
 			return nil, fmt.Errorf("%w: %s_TRACE_SEGMENT_BYTES=%s (want a non-negative integer)",
-				ErrInvalidConfig, prefix, errValue(raw))
+				ErrInvalidConfig, prefix, diag.Quote(raw))
 		}
 		cfg.SegmentBytes = n
 	}
@@ -293,7 +295,7 @@ func InitFromEnv(prefix, service string) (*Runtime, error) {
 		d, err := time.ParseDuration(raw)
 		if err != nil || d <= 0 {
 			return nil, fmt.Errorf("%w: %s_TRACE_FLUSH=%s (want a positive duration such as 100ms)",
-				ErrInvalidConfig, prefix, errValue(raw))
+				ErrInvalidConfig, prefix, diag.Quote(raw))
 		}
 		cfg.FlushInterval = d
 	}
@@ -503,7 +505,7 @@ func TraceID(ctx context.Context) string {
 	if !ok || span.TraceID == 0 {
 		return ""
 	}
-	return "0x" + strconv.FormatUint(span.TraceID, 16)
+	return tkwire.FormatID(span.TraceID)
 }
 
 // Middleware traces HTTP requests with http.request.start/end/panic events,
@@ -636,10 +638,8 @@ func (r *Runtime) Query(f tracekit.QueryFilter) ([]Event, error) {
 	// QueryFilter.Dir means a segment directory. Passing a single *.ndjson
 	// file used to glob "<file>/*.ndjson" and return zero events with no
 	// explanation; point the caller at Files instead.
-	if f.Dir != "" {
-		if info, err := os.Stat(f.Dir); err == nil && !info.IsDir() {
-			return nil, fmt.Errorf("tracekitx: query: dir %q is a file; use Files for a single segment", f.Dir)
-		}
+	if err := checkFilterDir("query", f); err != nil {
+		return nil, err
 	}
 	events, err := r.tracer.Query(f)
 	if err != nil {
@@ -706,14 +706,5 @@ func (r *Runtime) Close() error {
 // cut lands inside one. The result is not marked; callers use it for
 // diagnostic fields such as paths and error text.
 func Clip(s string, n int) string {
-	if n <= 0 {
-		return ""
-	}
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && n < len(s) && s[n]&0xC0 == 0x80 {
-		n--
-	}
-	return s[:n]
+	return diag.Clip(s, n)
 }

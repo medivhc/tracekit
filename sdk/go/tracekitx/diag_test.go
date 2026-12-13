@@ -6,23 +6,6 @@ import (
 	"testing"
 )
 
-func TestErrValueKeepsShortValuesExact(t *testing.T) {
-	if got, want := errValue("loud"), `"loud"`; got != want {
-		t.Fatalf("errValue(loud) = %s, want %s", got, want)
-	}
-}
-
-func TestErrValueClipsLongValues(t *testing.T) {
-	long := strings.Repeat("v", 4096)
-	got := errValue(long)
-	if len(got) > maxErrorValueBytes+2 {
-		t.Fatalf("errValue is %d bytes, want <= %d", len(got), maxErrorValueBytes+2)
-	}
-	if !strings.HasSuffix(got, `..."`) {
-		t.Fatalf("errValue %q does not mark the cut with ...", got)
-	}
-}
-
 func TestInitFromEnvClipsLongLevel(t *testing.T) {
 	const prefix = "T41"
 	t.Setenv(prefix+"_TRACE_LEVEL", strings.Repeat("x", 4096))

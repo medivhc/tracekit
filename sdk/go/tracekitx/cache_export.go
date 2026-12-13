@@ -3,7 +3,6 @@ package tracekitx
 import (
 	"fmt"
 	"io"
-	"os"
 
 	"medivhc/tracekit"
 )
@@ -75,7 +74,7 @@ func LoadSegmentIndex(path string) (*SegmentIndex, error) {
 // Dir/Files filter) and returns metadata for the selected files. It does not
 // write the cache; call SegmentIndex.Save or use "tracekit index" for that.
 func (r *Runtime) BuildIndex(f tracekit.QueryFilter) (*SegmentIndex, error) {
-	f = r.aggregateFilter(f)
+	f = r.withDefaultDir(f)
 	idx, err := tracekit.BuildSegmentIndex(f)
 	if err != nil {
 		return nil, fmt.Errorf("tracekitx: build index: %w", err)
@@ -94,14 +93,10 @@ func (r *Runtime) LoadIndex(path string) (*SegmentIndex, error) {
 // the segments; a non-nil error means the filter or filesystem could not be
 // read, not that the cache needs a rebuild. Use IndexCheck.OK for that.
 func (r *Runtime) CheckIndex(idx *SegmentIndex, f tracekit.QueryFilter) (IndexCheck, error) {
-	if f.Dir != "" {
-		if info, err := os.Stat(f.Dir); err == nil && !info.IsDir() {
-			return IndexCheck{}, fmt.Errorf("tracekitx: check index: dir %q is a file; use Files for a single segment", f.Dir)
-		}
+	if err := checkFilterDir("check index", f); err != nil {
+		return IndexCheck{}, err
 	}
-	if f.Dir == "" && len(f.Files) == 0 {
-		f.Dir = r.Dir()
-	}
+	f = r.withDefaultDir(f)
 	check, err := idx.Check(f)
 	if err != nil {
 		return IndexCheck{}, fmt.Errorf("tracekitx: check index: %w", err)
@@ -145,13 +140,8 @@ func (r *Runtime) ExportFile(path string, f tracekit.QueryFilter, opts ExportOpt
 }
 
 func (r *Runtime) exportFilter(f tracekit.QueryFilter) (tracekit.QueryFilter, error) {
-	if f.Dir != "" {
-		if info, err := os.Stat(f.Dir); err == nil && !info.IsDir() {
-			return f, fmt.Errorf("tracekitx: export: dir %q is a file; use Files for a single segment", f.Dir)
-		}
+	if err := checkFilterDir("export", f); err != nil {
+		return f, err
 	}
-	if f.Dir == "" && len(f.Files) == 0 {
-		f.Dir = r.Dir()
-	}
-	return f, nil
+	return r.withDefaultDir(f), nil
 }

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"medivhc/tracekit"
+	"medivhc/tracekit/internal/tkwire"
 )
 
 // TestNearestRankEdgeCases pins the percentile helper used by p95. For fewer
@@ -99,8 +100,8 @@ func TestFormatAggValueTable(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := formatAggValue(tc.input); got != tc.want {
-				t.Fatalf("formatAggValue(%#v) = %q, want %q", tc.input, got, tc.want)
+			if got := tkwire.FormatValue(tc.input); got != tc.want {
+				t.Fatalf("tkwire.FormatValue(%#v) = %q, want %q", tc.input, got, tc.want)
 			}
 		})
 	}

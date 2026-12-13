@@ -61,9 +61,9 @@ CI/发布前的机器可读门禁。
 
 | 语言/入口 | 实现 | 覆盖值 |
 | --- | --- | --- |
-| Go 核心 | `quoteDiagnostic`（`diag.go`） | `ParseID`/`ParseTime` 输入、导出格式、CSV 列 |
-| Go SDK | `errValue`（`sdk/go/tracekitx/diag.go`） | `*_TRACE_LEVEL/CAPACITY/SEGMENT_BYTES/FLUSH`、`agg`、`group_by`、字段预算的 key |
-| Go CLI | `quoteDiag`（`cmd/tracekit/diag.go`） | `--event` glob、`--level`/`--levels`、`--kv`、`--last`/相对时间、`--agg`/`--group-by`、`--format`/`--by`/`--project`、未知子命令 |
+| Go 核心 | `diag.Quote`（`internal/diag/diag.go`） | `ParseID`/`ParseTime` 输入、导出格式、CSV 列 |
+| Go SDK | `diag.Quote`（`internal/diag/diag.go`） | `*_TRACE_LEVEL/CAPACITY/SEGMENT_BYTES/FLUSH`、`agg`、`group_by`、字段预算的 key |
+| Go CLI | `quoteDiag`（`cmd/tracekit/diag.go`，委托 `internal/diag`） | `--event` glob、`--level`/`--levels`、`--kv`、`--last`/相对时间、`--agg`/`--group-by`、`--format`/`--by`/`--project`、未知子命令 |
 | Python | `error_value`（`_errors.py`） | id、duration、time、level、导出格式/CSV 列、`agg`/`group_by`、`Config.from_env` |
 
 示例：
