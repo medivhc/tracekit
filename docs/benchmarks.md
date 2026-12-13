@@ -1,6 +1,6 @@
 # tracekit 性能基准
 
-> 测量日期：2026-12-12（历史基线）/ 2026-12-13（P24、P44、P44-B、P44-C、P32、T-30、T-31、T-32、T-33、T-34）　代码：`main`
+> 测量日期：2026-12-12（历史基线）/ 2026-12-13 至 2026-12-14（P24、P44、P44-B、P44-C、P32、T-30、T-31、T-32、T-33、T-34、T-36）　代码：`main`
 > （含 T-08/T-09）+ T-14
 > 版本：v0.4.0（数值基线见各节日期）　目的：给出可复现的 ring 写入、并发、查询 QPS、SDK 与
 > CLI 端到端基线；绝对耗时是趋势数据，不是 CI 门槛。
@@ -2313,3 +2313,106 @@ WT_ROOT=/home/appen/repos ./scripts/wt-stability.sh \
   失败时用 `--log-dir` 保留日志。
 - `bench/baseline.json` 未刷新，§14 的 10% 门禁继续有效；若后续修改
   查询/导出编码或索引格式，按 24.1 的命令各跑 3 轮再决定是否更新基线。
+
+## 25. T-36 回归复核：T-34 基准入档与 Go/Python SDK 稳定性
+
+> 测量：2026-12-13 至 2026-12-14（T-36 轮次），分支
+> `t36-wt-regression`，基于 `origin/main@4032c95`（T-34/T-35 已合入）。
+> 目的：确认 T-34 §24 的数字已经进入本页，并用同一公开 SDK 入口复跑一次；
+> 同时记录 Go/Python SDK 的重复测试稳定性。
+>
+> T-34 的原始数据、完整表格和五项目稳定性在 §24；本节只给 T-36 的对照
+> 中位与比值。两轮都只改 `sdk/go/tracekitx/bench_test.go` 的基准和文档，
+> 未改运行时、编码器或索引格式，`bench/baseline.json` 未刷新。
+>
+> **环境提示**：共享主机 load average 在 3.4–11.3 之间波动；Go 基准轮次
+> 约 6.1–7.6，Python 对照轮次约 3.8–5.0。绝对毫秒仅作趋势，回归判断优先看
+> 同轮比值和分配数。
+
+### 25.1 复现命令
+
+```bash
+# Go SDK：3 轮 × 5 样本（与 §24 相同的公开入口）
+for r in 1 2 3; do
+  go test -run '^$' -bench \
+    'BenchmarkSDK(Emit|EmitError|QueryAllFixedWorkload|QueryFilteredFixedWorkload|QueryLimit100FixedWorkload|AggregateP95FixedWorkload|QueryWindowUnindexedFixedWorkload|QueryWindowIndexedFixedWorkload|ExportJSONLFixedWorkload|ExportFilteredFixedWorkload|StatsEmpty|StatsFull)$' \
+    -benchmem -benchtime=1s -count=5 ./sdk/go/tracekitx
+done
+
+# Python SDK：3 轮
+for r in 1 2 3; do
+  PYTHONPATH=sdk/python python3 sdk/python/bench/bench_smoke.py --json
+  PYTHONPATH=sdk/python python3 sdk/python/bench/bench_index.py --runs 5
+done
+
+# SDK 测试稳定性：10 轮 × (Go / Go race / Python)
+./scripts/sdk-stability.sh --iterations 10 --count 3 --json
+```
+
+### 25.2 Go SDK：T-34 与 T-36 中位对照
+
+| 场景 | T-34 §24 | T-36 | 变化 | 分配（两轮一致） |
+| --- | ---: | ---: | ---: | --- |
+| `SDKEmit` | 123.3 ns | 115.9 ns | -6.0% | 0 B/op，0 allocs |
+| `SDKEmitError` | 159.0 ns | 158.1 ns | -0.6% | 0 B/op，0 allocs |
+| `SDKQueryAll` | 83.04 ms | 87.20 ms | +5.0% | 56.81 MB/op，878k allocs |
+| `SDKQueryFiltered` | 85.75 ms | 85.99 ms | +0.3% | 47.40 MB/op，878k allocs |
+| `SDKQueryLimit100` | 0.462 ms | 0.431 ms | -6.8% | 331 KB/op，4.4k allocs |
+| `SDKAggregateP95` | 83.67 ms | 81.24 ms | -2.9% | 47.14 MB/op，878k allocs |
+| `SDKWindowUnindexed` | 84.47 ms | 84.94 ms | +0.6% | 48.65 MB/op，878k allocs |
+| `SDKWindowIndexed` | 12.70 ms | 11.55 ms | -9.1% | 7.12 MB/op，118k allocs |
+| `SDKExportJSONL` | 144.20 ms | 145.85 ms | +1.1% | 66.23 MB/op，1.30M allocs |
+| `SDKExportFiltered` | 87.87 ms | 93.54 ms | +6.5% | 48.85 MB/op，922k allocs |
+| `SDKStatsEmpty` | 10.8 ns | 8.69 ns | -19.5% | 0 B/op，0 allocs |
+| `SDKStatsFull` | 10.3 ns | 8.66 ns | -15.9% | 0 B/op，0 allocs |
+
+- **窗口索引 7.35×**（84.94 / 11.55 ms），T-34 为 6.65×、T-33 core 为
+  7.10×；分配数完全相同（7,120,172 B/op、118,352 allocs）。
+- **热路径仍远低于 200 ns 预算**：Emit 115.9 ns、EmitError 158.1 ns，
+  均 0 alloc；Stats 约 8.7 ns、0 alloc。
+- 查询/导出的 ±10% 波动来自宿主调度与落盘；`ExportFiltered` +6.5% 没有
+  伴随分配变化，不构成编码器回归。
+
+### 25.3 Python SDK：T-34 与 T-36 中位对照
+
+| 场景 | T-34 §24 | T-36 | 变化 |
+| --- | ---: | ---: | ---: |
+| emit memory | 8.383 µs/event | 8.127 µs | -3.1% |
+| emit persist | 8.494 µs/event | 8.258 µs | -2.8% |
+| scan-all | 152.13 ms | 152.54 ms | +0.3% |
+| query-filtered | 160.35 ms | 164.20 ms | +2.4% |
+| query-limit100 | 0.850 ms | 0.840 ms | -1.2% |
+| agg-p95 | 186.29 ms | 178.94 ms | -3.9% |
+| stats empty | 0.875 µs | 0.862 µs | -1.5% |
+| stats full | 21.18 µs | 17.49 µs | -17.4% |
+| scan-window off/on | 150.70 / 15.67 ms | 154.81 / 15.52 ms | **9.98×**（T-34 9.37×） |
+| export-window off/on | 181.81 / 51.50 ms | 174.68 / 42.71 ms | **4.09×**（T-34 4.12×） |
+| build-index | 158.67 ms | 161.74 ms | +1.9% |
+| load-index | 0.10 ms | 0.10 ms | 持平 |
+
+- Python 的窗口扫描保持 **约 10×**、窗口导出保持 **约 4×**；全量
+  scan/export 的 on/off 比值为 **0.99× / 1.01×**，索引仍然只对窗口路径
+  有稳定收益。
+- `stats full` 从 21.18 µs 降到 17.49 µs，仍在同一数量级；Python 是
+  convenience-first 路径，不与 Go 的 ~9 ns 跨语言比较。
+
+### 25.4 SDK 测试稳定性
+
+| 套件 | 运行 | PASS | FAIL | 通过率 | 耗时中位 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `go-sdk`（`-count=3`） | 10 | 10 | 0 | 100.0% | 0.60 s |
+| `go-sdk-race`（`-race -count=1`） | 10 | 10 | 0 | 100.0% | 1.58 s |
+| `python-sdk`（全量 unittest） | 10 | 10 | 0 | 100.0% | 8.79 s |
+
+30 次独立进程运行全部通过；巡检期间 load average 约 9.3–10.1，Python
+最慢一轮 18.68 s 仍通过，没有 flake、超时或 data race。详见
+[T-36 W-T 回归与 SDK 稳定性](t36-wt-regression.md)。
+
+### 25.5 结论
+
+- **T-34 数字仍可复现**：Go emit/stats 更低，query/export 在 ±10% 内；
+  窗口索引 7.35× 与 T-34 6.65×、T-33 core 7.10× 同档。
+- **Python 路径没有漂移**：扫描 9.98×、导出 4.09×，与 §23/§24 的
+  9.58× / 4.15× / 9.37× / 4.12× 一致。
+- **SDK 测试稳定**：Go、Go race、Python 各 10 轮 100% 通过。
+- **基线不变**：`bench/baseline.json` 未刷新，§14 的 10% 门禁继续有效。

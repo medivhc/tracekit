@@ -1,8 +1,8 @@
 # T-31 · 五项目 wt-tracekit 事件覆盖抽查
 
-> 审计时间：2026-12-13（T-31 初查；T-35 发布前复核见 §7）
+> 审计时间：2026-12-13（T-31 初查；T-35 发布前复核见 §7；T-36 回归见 §8）
 > tracekit 基线：`origin/main@38e51b8`（T-30 与 T-31 bench 均已合入）；T-35
-> 复核基线为 `origin/main@169bea8`
+> 复核基线为 `origin/main@169bea8`；T-36 回归基线为 `origin/main@4032c95`
 > 下游快照：各项目 `wt-tracekit` 分支 HEAD（见 §1）；已合入 main 的项目另列
 > `main` 当前状态
 > 环境：Linux amd64；Go 1.23.1，certwarden 通过 `GOTOOLCHAIN=auto` 使用
@@ -533,3 +533,45 @@ go test -run TestWTCoverageMatrix -count=1 .
 五仓 `main` 前沿的临时对照命令见 §6.4；正式快照仍以矩阵和
 `verify-wt-coverage.py` 为准。`main` 继续前进后，只需刷新矩阵的
 `main_head`，分支快照的 `head`/`catalog.missing` 不应随手改动。
+
+## 8. T-36 接入验收回归：当前 main 的 ≥3 类与关键事件
+
+> 回归时间：2026-12-13（T-36）
+> tracekit 基线：`origin/main@4032c95`（T-34/T-35 均已合入）
+> 下游审计对象：五仓 `main` 分支（只读 `git show`），不是工作区 HEAD；
+> certwarden 工作区当时在 `p47-contract-snapshot`，主分支仍按 `main` 审计
+> 新增脚本：[`scripts/verify-wt-regression.py`](../scripts/verify-wt-regression.py)
+> 完整报告：[T-36 W-T 回归与 SDK 稳定性](t36-wt-regression.md)
+
+### 8.1 当前 main 前沿
+
+| 项目 | `main` | 类别（A–E） | 类别数 | 目录命中 | 快照事件漂移 |
+| --- | --- | --- | ---: | ---: | --- |
+| platoon | `34ef417` | A/B/E | 3 | 7/7 | 无 |
+| tun-cake | `09faafc` | A/C/E | 3 | 7/7 | 无 |
+| agent-runtime | `c659f62` | A/B/C/D/E | 5 | 6/6 | `process.stop`、`session.end`、`provider.first_delta` |
+| fwdstack | `48d1e5a` | A/B/D/E | 4 | 7/7 | 无 |
+| certwarden | `ba4fb06` | A/B/D/E | 4 | 7/7 | 无 |
+
+- **≥3 类：5/5 通过。** 与 T-35 §7 相比类别集合没有变化。
+- **目录命中：全部达到基线。** tun-cake、fwdstack、certwarden 的 `main`
+  仍为 7/7；agent-runtime 按 6/6 计；platoon 7/7。
+- **agent-runtime 有 3 个快照事件不在当前 main。** 这 3 个事件属于
+  `wt-tracekit` 快照的历史叫法，`main` 已改用 `process.start`、
+  `session.*`、`provider.request/response` 等事件；类别覆盖和目录命中
+  不受影响，默认只作为 drift 警告，`--strict-drift` 可把它升级为失败。
+- **矩阵同步**：`testdata/wt-coverage.json` 的 `main_head` 已刷新到上表
+  五仓 `main`；分支快照的 `head` 和 `catalog.missing` 未改。
+
+### 8.2 回归命令
+
+```bash
+cd /home/appen/repos/tracekit-t36-wt-regression
+python3 scripts/verify-wt-regression.py --ref main
+python3 scripts/verify-wt-regression.py --ref main --strict-drift
+python3 scripts/verify-wt-coverage.py --strict-head
+go test -run TestWTCoverageMatrix -count=1 .
+```
+
+默认回归只要求 **≥3 类 + 目录事件齐全**；`--strict-drift` 用于需要
+“快照事件一个都不能少”的发布门槛。

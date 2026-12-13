@@ -11,6 +11,17 @@ version and remains `1`.
 
 ### Added
 
+- 五项目 W-T 回归与双 SDK 稳定性巡检（T-36）：新增
+  [`scripts/verify-wt-regression.py`](scripts/verify-wt-regression.py)，
+  对五仓当前 `main` 校验关键事件与 ≥3 类 A–E 覆盖，支持 `--ref`、
+  `--strict-drift` 与 `--json`；公共只读逻辑抽到
+  [`scripts/wt_coverage_lib.py`](scripts/wt_coverage_lib.py)。新增
+  [`scripts/sdk-stability.sh`](scripts/sdk-stability.sh)，按轮重复
+  Go SDK、Go `-race` 与 Python SDK 测试。新增
+  [`docs/t36-wt-regression.md`](docs/t36-wt-regression.md)，记录
+  acceptance 30/30、SDK 30/30 与 T-34 基准复核；`docs/benchmarks.md`
+  新增 §25 对照表，`testdata/wt-coverage.json` 的 `main_head` 刷新到
+  T-36 五仓 `main`。
 - SDK 独立基准（T-34）：`sdk/go/tracekitx/bench_test.go` 新增
   `BenchmarkSDKQuery{All,Filtered,Limit100,WindowUnindexed,WindowIndexed}FixedWorkload`、
   `BenchmarkSDKAggregateP95FixedWorkload` 与
