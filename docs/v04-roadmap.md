@@ -114,8 +114,6 @@ API 不删签名、不改默认语义；新增能力只做加法。T-18 只完�
    ✅ T-23 已落地 [`event-catalog.md`](event-catalog.md) 与
    [`testdata/event-catalog.json`](../testdata/event-catalog.json)，以五项目验收
    事件为基线，并用 `TestEventCatalog` 固定与验收快照/字段预算的一致性。
-   ✅ T-24 在 Go `tracekitx` 与 Python `tracekit_embed` 增加字段预算校验入口，
-   在 Emit 前对照 `limits` 报告超限与基线外事件。
 4. Go 门禁是否需要在 CI 中增加机器校准因子，还是保持“重试 + 最优”并接受
    跨机器绝对阈值？
 
