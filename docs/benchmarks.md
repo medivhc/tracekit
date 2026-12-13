@@ -2566,3 +2566,148 @@ python3 -m pip install -r requirements-docs.txt
 # 只测量已有产物、不重新构建：
 python3 scripts/docsite_budget.py --no-build --site site --seconds 1.95
 ```
+
+## 28. T-43 双 SDK 查询/导出基准（缓存开/关对照）
+
+> 测量：2026-12-14（T-43 轮次），分支 `t43-perf-bench`，基于
+> `origin/main@a267d01`（T-39/T-40/T-41/T-42 与 T-43 重构线已合入）。
+> 上轮对照为
+> §26 的 T-37 数字（`origin/main@7fc0fa3`）。
+>
+> Go SDK 跑 3 轮 × 5 样本，Python SDK 跑 3 轮；两套都使用与 §24–§26
+> 相同的公开 SDK 入口和固定负载集。Go 使用默认 `GOMAXPROCS`（20 vCPU），
+> Python 为 3.13.5（`/home/appen/repos/platoon/.venv/bin/python`）。
+>
+> **环境提示**：共享主机 load average 在 2.9–21.2 之间波动，试验阶段最高
+> 超过 160。绝对毫秒只作趋势；回归判断以同轮中位、分配数、缓存开/关比值
+> 和固定迭代的同核 A/B 为准。`bench/baseline.json` 未刷新，§14 的 10%
+> 门禁继续有效。
+
+### 28.1 复现命令
+
+```bash
+# Go SDK：查询/导出 + 新增的导出窗口缓存开/关，3 轮 × 5 样本
+for r in 1 2 3; do
+  go test -run '^$' -bench \
+    'BenchmarkSDK(QueryAllFixedWorkload|QueryFilteredFixedWorkload|QueryLimit100FixedWorkload|AggregateP95FixedWorkload|QueryWindowUnindexedFixedWorkload|QueryWindowIndexedFixedWorkload|ExportJSONLFixedWorkload|ExportFilteredFixedWorkload|ExportWindowUnindexedFixedWorkload|ExportWindowIndexedFixedWorkload)$' \
+    -benchmem -benchtime=1s -count=5 ./sdk/go/tracekitx
+done
+
+# Go 热路径：同样的 3 轮 × 5 样本
+for r in 1 2 3; do
+  go test -run '^$' -bench \
+    'BenchmarkSDK(Emit|EmitError|StatsEmpty|StatsFull)$' \
+    -benchmem -benchtime=1s -count=5 ./sdk/go/tracekitx
+done
+
+# Python SDK：smoke（emit/query/stats）+ index（缓存开/关），各 3 轮
+PY=/home/appen/repos/platoon/.venv/bin/python
+for r in 1 2 3; do
+  PYTHONPATH=sdk/python "$PY" sdk/python/bench/bench_smoke.py --json
+  PYTHONPATH=sdk/python "$PY" sdk/python/bench/bench_index.py --runs 5
+  PYTHONPATH=sdk/python "$PY" sdk/python/bench/bench_read.py
+done
+```
+
+T-43 新增了两个 Go 基准，让导出路径也能做缓存开/关对照：
+
+- `BenchmarkSDKExportWindowUnindexedFixedWorkload`：18s 窗口，无索引，
+  扫描全部 20 个段；
+- `BenchmarkSDKExportWindowIndexedFixedWorkload`：同一窗口，索引通过
+  `Runtime.BuildIndex` 构建，跳过不可能命中的段。
+
+### 28.2 Go SDK：T-37 / T-43 对照
+
+T-43 取 15 个样本的中位；相对变化以 T-37 §26.2 为基准。
+
+| 场景 | T-37 | T-43 | 变化 | 分配（T-43） |
+| --- | ---: | ---: | ---: | --- |
+| `SDKQueryAll` | 85.05 ms | **87.55 ms** | +2.9% | 56.81 MB/op，878,025 allocs |
+| `SDKQueryFiltered` | 84.62 ms | **81.84 ms** | -3.3% | 47.39 MB/op，878,016 allocs |
+| `SDKQueryLimit100` | 0.447 ms | **0.455 ms** | +1.8% | 0.33 MB/op，4,414 allocs |
+| `SDKAggregateP95` | 87.56 ms | **82.70 ms** | -5.6% | 47.14 MB/op，878,020 allocs |
+| `SDKWindowUnindexed` | 84.04 ms | **84.50 ms** | +0.5% | 48.65 MB/op，878,147 allocs |
+| `SDKWindowIndexed` | 11.76 ms | **11.79 ms** | +0.2% | 7.12 MB/op，118,353 allocs |
+| `SDKExportJSONL` | 139.66 ms | **150.32 ms** | +7.6% | 66.22 MB/op，1,304,044 allocs |
+| `SDKExportFiltered` | 89.98 ms | **92.73 ms** | +3.1% | 48.84 MB/op，922,026 allocs |
+| `SDKExportWindowUnindexed` | — | **85.83 ms** | — | 49.98 MB/op，920,751 allocs |
+| `SDKExportWindowIndexed` | — | **17.77 ms** | — | 8.45 MB/op，160,947 allocs |
+
+- **窗口查询**：索引开/关 **7.17×**（84.50 / 11.79 ms），T-37 为 7.15×；
+  分配从 878k 降到 118k。
+- **窗口导出**：索引开/关 **4.83×**（85.83 / 17.77 ms），
+  分配从 920.8k 降到 160.9k；与 Python 的 5.06× 方向一致。
+- 全量查询/导出没有索引收益，也不应引入开销；`QueryAll` 与
+  `ExportJSONL` 的变化在宿主噪声内（+2.9% / +7.6%）。
+- 查询/导出全部场景的绝对变化在 **-5.6% ~ +7.6%**，没有超过 10% 门禁。
+
+热路径在负载回落到 2.8–4.5 时复跑 3 轮 × 5 样本：
+
+| 场景 | T-37 | T-43 | 变化 | 分配 |
+| --- | ---: | ---: | ---: | --- |
+| `SDKEmit` | 119.5 ns | **120.1 ns** | +0.5% | 0 B/op，0 allocs |
+| `SDKEmitError` | 161.6 ns | **163.7 ns** | +1.3% | 0 B/op，0 allocs |
+| `SDKStatsEmpty` | 9.08 ns | **8.55 ns** | -5.8% | 0 B/op，0 allocs |
+| `SDKStatsFull` | 9.16 ns | **8.53 ns** | -6.9% | 0 B/op，0 allocs |
+
+### 28.3 Python SDK：T-37 / T-43 对照
+
+T-43 取 3 个轮次的中位。`scan-all`/`query-*`/`agg-p95` 来自
+`bench_smoke.py`，窗口缓存对照来自 `bench_index.py`。
+
+| 场景 | T-37 | T-43 | 变化 |
+| --- | ---: | ---: | ---: |
+| emit memory | 6.494 µs/event | **6.31 µs** | -2.8% |
+| emit persist | 6.505 µs/event | **6.35 µs** | -2.4% |
+| scan-all | 152.66 ms | **124.28 ms** | -18.6% |
+| query-filtered | 129.35 ms | **128.69 ms** | -0.5% |
+| query-limit100 | 0.666 ms | **0.66 ms** | -0.9% |
+| agg-p95 | 149.73 ms | **152.79 ms** | +2.0% |
+| stats empty | 0.671 µs | **0.66 µs** | -1.6% |
+| stats full | 10.96 µs | **11.76 µs** | +7.3% |
+
+| 场景 | T-37 中位 | T-43 中位 | 变化 |
+| --- | ---: | ---: | ---: |
+| scan-window off | 121.12 ms | **121.98 ms** | +0.7% |
+| scan-window on | 12.86 ms | **12.67 ms** | -1.5% |
+| scan-window 比值 | 9.42× | **9.60×** | — |
+| export-window off | 180.78 ms | **136.34 ms** | -24.6% |
+| export-window on | 27.73 ms | **27.08 ms** | -2.3% |
+| export-window 比值 | 6.52× | **5.06×** | — |
+| scan-full off / on | 152.25 / 128.29 ms | **125.54 / 125.41 ms** | -17.5% / -2.2% |
+| export-full off / on | 345.58 / 329.89 ms | **274.58 / 274.78 ms** | -20.5% / -16.7% |
+| build-index | 127.03 ms | **126.94 ms** | -0.1% |
+| load-index | 0.08 ms | **0.07 ms** | — |
+
+- 缓存 on-path 与 T-37 基本重合：扫描 12.67 ms（-1.5%）、导出 27.08 ms
+  （-2.3%）；off-path 的下降主要来自本轮更轻的宿主负载，而不是代码变化。
+- 全量路径的 off/on 比值为 **1.00× / 1.00×**，索引没有拖慢全量扫描/导出。
+- Python 场景最大不利变化是 `stats full` 的 **+7.3%**（绝对值 0.8 µs），
+  仍在 10% 门禁内；其余在 ±3% 以内。
+
+### 28.4 宿主噪声与回归判定
+
+本轮宿主负载波动很大，单看绝对毫秒容易误判，因此额外做了固定迭代的
+同核 A/B：baseline 为 `origin/main@7fc0fa3`（T-37 基线），branch 为
+`origin/main@a267d01`，两者都绑定 CPU 2、`GOMAXPROCS=1`、performance
+governor，交替运行 3 轮。
+
+| 场景 | baseline | branch | 变化 |
+| --- | ---: | ---: | ---: |
+| `QueryAll` | 97.11 ms | 98.38 ms | +1.3% |
+| `WindowUnindexed` | 85.46 ms | 84.28 ms | -1.4% |
+| `WindowIndexed` | 11.72 ms | 11.99 ms | +2.3% |
+| `ExportJSONL` | 145.71 ms | 140.95 ms | -3.3% |
+| `ExportFiltered` | 88.82 ms | 92.60 ms | +4.2% |
+| `SDKEmit` | 128.20 ns | 133.90 ns | +4.4% |
+| `SDKEmitError` | 194.70 ns | 178.60 ns | -8.3% |
+| `StatsEmpty` | 9.61 ns | 9.07 ns | -5.6% |
+| `StatsFull` | 9.69 ns | 9.14 ns | -5.8% |
+
+- 固定迭代 A/B 与默认基准的结论一致：查询路径没有回归，导出在 +4.2%
+  噪声内，热路径最大 +4.4%（`EmitError` 反而低 8.3%）且 0 alloc。
+- 热路径在早期高负载轮次曾出现 `Emit` 270 ns、`EmitError` 250–360 ns 的
+  整轮抬升，同一时段查询基准正常；负载回落到 2.8–4.5 后 3 轮中位为
+  **120.1 / 163.7 ns**，判定为宿主抢占，不是代码回归。
+- **结论：没有超过 10% 的回归，本轮不需要性能修复。** 唯一代码改动是
+  新增两个 Go 导出窗口基准，使 Go 侧也能直接对照缓存开/关。

@@ -22,7 +22,6 @@ from dataclasses import dataclass
 from datetime import timedelta
 from types import TracebackType
 from typing import (
-    TYPE_CHECKING,
     Any,
     Deque,
     Dict,
@@ -35,7 +34,17 @@ from typing import (
 )
 
 from ._errors import ErrClosed, ErrInvalidConfig, error_value
-from ._read import AggMode
+
+# AggResult/Event/ExportStats/Reader are imported at runtime (not only under
+# TYPE_CHECKING) so typing.get_type_hints() resolves Tracer return annotations
+# on Python 3.11+.
+from ._read import (  # noqa: F401
+    AggMode,
+    AggResult,
+    Event,
+    ExportStats,
+    Reader,
+)
 from ._schema import (
     Bool,
     Dur,
@@ -50,9 +59,6 @@ from ._schema import (
     now_ns,
     try_parse_level,
 )
-
-if TYPE_CHECKING:  # pragma: no cover - imports for type checkers only
-    from ._read import AggResult, Event, ExportStats, Reader
 
 DEFAULT_CAPACITY = 65536
 DEFAULT_SEGMENT_BYTES = 8 << 20

@@ -45,6 +45,13 @@ class ErrorValueTest(unittest.TestCase):
         rendered.encode("utf-8")  # must not raise
         self.assertIn("...", rendered)
 
+    def test_huge_int_stays_bounded(self) -> None:
+        # Python 3.11+ caps int<->str conversions; error_value must not let
+        # that builtin ValueError replace the caller-facing diagnostic.
+        rendered = error_value(10 ** 5000)
+        self.assertLessEqual(len(rendered.encode("utf-8")), MAX_ERROR_VALUE_BYTES + 2)
+        self.assertIn("...", rendered)
+
 
 class ReadErrorsTest(unittest.TestCase):
     def assert_bounded(self, call, *args, **kwargs) -> str:

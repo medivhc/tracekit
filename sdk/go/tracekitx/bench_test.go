@@ -160,6 +160,53 @@ func BenchmarkSDKQueryWindowIndexedFixedWorkload(b *testing.B) {
 	sdkWindowQueryBenchmark(b, true)
 }
 
+func sdkWindowExportBenchmark(b *testing.B, indexed bool) {
+	spec, rt := sdkQueryCorpus(b, 256<<10)
+	since := workload.BaseTime.Add(18 * time.Second)
+	want := 0
+	for i := 0; i < workload.DefaultEvents; i++ {
+		if workload.At(i).TimeNS >= since.UnixNano() {
+			want++
+		}
+	}
+	filter := QueryFilter{Dir: spec.Dir, Since: since}
+	if indexed {
+		idx, err := rt.BuildIndex(QueryFilter{Dir: spec.Dir})
+		if err != nil {
+			b.Fatal(err)
+		}
+		filter.Index = idx
+	}
+	b.SetBytes(spec.Bytes)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		stats, err := rt.Export(io.Discard, filter, ExportOptions{})
+		if err != nil {
+			b.Fatal(err)
+		}
+		if int(stats.Written) != want {
+			b.Fatalf("exported %d events, want %d", stats.Written, want)
+		}
+	}
+	b.StopTimer()
+	b.ReportMetric(float64(b.N*want)/b.Elapsed().Seconds(), "matched/s")
+}
+
+// BenchmarkSDKExportWindowUnindexedFixedWorkload exports the last 2s window
+// without a segment index, so every segment is scanned and the time filter
+// rejects most events.
+func BenchmarkSDKExportWindowUnindexedFixedWorkload(b *testing.B) {
+	sdkWindowExportBenchmark(b, false)
+}
+
+// BenchmarkSDKExportWindowIndexedFixedWorkload exports the same window with a
+// segment index built through Runtime.BuildIndex, letting the cache skip the
+// segments that cannot contain the window.
+func BenchmarkSDKExportWindowIndexedFixedWorkload(b *testing.B) {
+	sdkWindowExportBenchmark(b, true)
+}
+
 // BenchmarkSDKAggregateP95FixedWorkload reduces the HTTP subset to p95(dur)
 // through Runtime.Aggregate, the Go counterpart of the Python agg-p95 case.
 func BenchmarkSDKAggregateP95FixedWorkload(b *testing.B) {
