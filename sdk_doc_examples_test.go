@@ -1,0 +1,250 @@
+package tracekit_test
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// sdkDocFences extracts fenced code blocks of one language from a Markdown
+// file. The SDK READMEs keep their first two examples complete and copyable;
+// the order check below turns a reorder into a review signal instead of
+// silently testing a different snippet.
+var sdkDocFences = regexp.MustCompile("(?s)```(go|python)\n(.*?)\n```")
+
+// normalizeMarkdown makes README extraction independent of the checkout's
+// line-ending policy. Windows runners check out text files with CRLF, which
+// previously made "```go\r\n" unmatchable and reported zero examples. A UTF-8
+// BOM (written by some editors) is dropped for the same reason.
+func normalizeMarkdown(body []byte) string {
+	text := strings.TrimPrefix(string(body), "\ufeff")
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	return strings.ReplaceAll(text, "\r", "\n")
+}
+
+// extractDocFences returns every fenced block of lang in document order.
+func extractDocFences(body []byte, lang string) []string {
+	text := normalizeMarkdown(body)
+	var blocks []string
+	for _, match := range sdkDocFences.FindAllStringSubmatch(text, -1) {
+		if match[1] == lang {
+			blocks = append(blocks, match[2])
+		}
+	}
+	return blocks
+}
+
+func docFences(t *testing.T, rel, lang string) []string {
+	t.Helper()
+	body, err := os.ReadFile(filepath.Join(repoRoot(t), filepath.FromSlash(rel)))
+	if err != nil {
+		t.Fatalf("read %s: %v", rel, err)
+	}
+	blocks := extractDocFences(body, lang)
+	if len(blocks) < 2 {
+		t.Fatalf("%s has %d %s examples, want at least 2", rel, len(blocks), lang)
+	}
+	return blocks
+}
+
+// TestDocFencesAcceptsPlatformLineEndings pins the regression that broke the
+// first CI run: a CRLF checkout (Windows) must yield the same examples as LF.
+func TestDocFencesAcceptsPlatformLineEndings(t *testing.T) {
+	const lf = "```go\npackage main\n```\n\n```python\nprint(1)\n```\n"
+	const crlf = "```go\r\npackage main\r\n```\r\n\r\n```python\r\nprint(1)\r\n```\r\n"
+
+	for name, body := range map[string]string{
+		"lf":       lf,
+		"crlf":     crlf,
+		"crlf+bom": "\ufeff" + crlf,
+		"bare-cr":  strings.ReplaceAll(lf, "\n", "\r"),
+	} {
+		body := body
+		t.Run(name, func(t *testing.T) {
+			goBlocks := extractDocFences([]byte(body), "go")
+			if len(goBlocks) != 1 || goBlocks[0] != "package main" {
+				t.Fatalf("go blocks = %q, want [package main]", goBlocks)
+			}
+			pyBlocks := extractDocFences([]byte(body), "python")
+			if len(pyBlocks) != 1 || pyBlocks[0] != "print(1)" {
+				t.Fatalf("python blocks = %q, want [print(1)]", pyBlocks)
+			}
+		})
+	}
+}
+
+// sdkDocEvent is the minimum wire shape a documented example must persist.
+type sdkDocEvent struct {
+	Version int            `json:"v"`
+	TSNS    int64          `json:"ts_ns"`
+	Level   string         `json:"level"`
+	Event   string         `json:"event"`
+	Trace   string         `json:"trace"`
+	Span    string         `json:"span"`
+	KV      map[string]any `json:"kv"`
+}
+
+// readDocEvents decodes every *.ndjson event under dir and checks the common
+// schema. It returns the event names so each example can assert its documented
+// business events, not just "some file was written".
+func readDocEvents(t *testing.T, dir string) map[string]bool {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(dir, "*.ndjson"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) == 0 {
+		t.Fatalf("no *.ndjson segments under %s", dir)
+	}
+	names := make(map[string]bool)
+	total := 0
+	for _, name := range files {
+		raw, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+			if strings.TrimSpace(line) == "" {
+				continue
+			}
+			var ev sdkDocEvent
+			if err := json.Unmarshal([]byte(line), &ev); err != nil {
+				t.Fatalf("%s: decode %q: %v", name, line, err)
+			}
+			if ev.Version != 1 || ev.TSNS <= 0 || ev.Level == "" || ev.Event == "" || ev.KV == nil {
+				t.Fatalf("%s: incomplete event: %+v", name, ev)
+			}
+			names[ev.Event] = true
+			total++
+		}
+	}
+	if total < 4 {
+		t.Fatalf("%s persisted %d events, want at least 4", dir, total)
+	}
+	return names
+}
+
+func requireEvents(t *testing.T, names map[string]bool, want ...string) {
+	t.Helper()
+	for _, name := range want {
+		if !names[name] {
+			t.Errorf("persisted events missing %q; got %v", name, names)
+		}
+	}
+}
+
+// goDocPrograms wraps the two fenced snippets from the Go SDK README into
+// programs. The first block is already a main body; the second is a statement
+// sequence that the README shows under "需要细调时". Both are copied verbatim
+// apart from the package/import prelude, so stale identifiers fail to compile.
+func goDocPrograms(t *testing.T, blocks []string) []string {
+	t.Helper()
+	if !strings.Contains(blocks[0], "tracekitx.New(") {
+		t.Fatalf("first Go example no longer uses tracekitx.New:\n%s", blocks[0])
+	}
+	if !strings.Contains(blocks[1], "InitFromEnv(") {
+		t.Fatalf("second Go example no longer uses InitFromEnv:\n%s", blocks[1])
+	}
+	first := "package main\n\nimport (\n\t\"log\"\n\n\t\"medivhc/tracekit/sdk/go/tracekitx\"\n)\n\n" +
+		strings.Replace(blocks[0], "import \"medivhc/tracekit/sdk/go/tracekitx\"", "", 1) + "\n"
+	second := "package main\n\nimport (\n\t\"context\"\n\t\"log\"\n\t\"time\"\n\n\t\"medivhc/tracekit/sdk/go/tracekitx\"\n)\n\nfunc main() {\n" +
+		blocks[1] + "\n}\n"
+	return []string{first, second}
+}
+
+func runGoDocExample(t *testing.T, src string, fromEnv bool) string {
+	t.Helper()
+	work, err := os.MkdirTemp(repoRoot(t), ".sdk-doc-go-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(work) })
+	if err := os.WriteFile(filepath.Join(work, "main.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	outDir := filepath.Join(work, "out")
+	cmd := exec.Command("go", "run", "./main.go")
+	cmd.Dir = work
+	if fromEnv {
+		cmd.Env = append(os.Environ(), "MYAPP_TRACE_DIR="+outDir)
+	}
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	if out, err := cmd.Output(); err != nil {
+		t.Fatalf("go run documented example: %v\nstdout:\n%s\nstderr:\n%s", err, out, stderr.String())
+	}
+	return outDir
+}
+
+// TestSDKDocGoExamples runs both Go SDK README examples end to end and checks
+// the events they promise. The quickstart already covers the 5-step Go
+// program; this fills the gap for the smaller README snippets users copy
+// directly.
+func TestSDKDocGoExamples(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping go run of documented SDK examples in -short mode")
+	}
+	blocks := docFences(t, "sdk/go/tracekitx/README.md", "go")
+	programs := goDocPrograms(t, blocks)
+
+	t.Run("minimal New", func(t *testing.T) {
+		names := readDocEvents(t, runGoDocExample(t, programs[0], false))
+		requireEvents(t, names, "queue.enqueue", "queue.retry")
+	})
+
+	t.Run("InitFromEnv span", func(t *testing.T) {
+		names := readDocEvents(t, runGoDocExample(t, programs[1], true))
+		requireEvents(t, names, "queue.enqueue", "span.start", "span.end")
+	})
+}
+
+// TestSDKDocPythonExamples runs the first two Python README examples: the
+// two-argument new() shortcut and the explicit Config/span lifecycle. Both are
+// copied from the README into a temp directory, so relative ./out writes stay
+// isolated.
+func TestSDKDocPythonExamples(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping python execution of documented SDK examples in -short mode")
+	}
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 not available")
+	}
+	blocks := docFences(t, "sdk/python/README.md", "python")
+	if !strings.Contains(blocks[0], "new(") {
+		t.Fatalf("first Python example no longer uses new():\n%s", blocks[0])
+	}
+	if !strings.Contains(blocks[1], "Config(") {
+		t.Fatalf("second Python example no longer uses Config(...):\n%s", blocks[1])
+	}
+
+	run := func(t *testing.T, src string, want ...string) {
+		t.Helper()
+		work := t.TempDir()
+		script := filepath.Join(work, "example.py")
+		if err := os.WriteFile(script, []byte(src+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(python, script)
+		cmd.Dir = work
+		cmd.Env = append(os.Environ(),
+			"PYTHONPATH="+filepath.Join(repoRoot(t), "sdk", "python"))
+		var stderr strings.Builder
+		cmd.Stderr = &stderr
+		if out, err := cmd.Output(); err != nil {
+			t.Fatalf("python documented example: %v\nstdout:\n%s\nstderr:\n%s", err, out, stderr.String())
+		}
+		requireEvents(t, readDocEvents(t, filepath.Join(work, "out")), want...)
+	}
+
+	t.Run("new shortcut", func(t *testing.T) {
+		run(t, blocks[0], "cert.renew.start", "cert.renew.retry")
+	})
+	t.Run("Config span", func(t *testing.T) {
+		run(t, blocks[1], "cert.renew.start", "cert.renew.done", "span.start", "span.end")
+	})
+}

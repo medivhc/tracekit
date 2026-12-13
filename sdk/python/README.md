@@ -107,6 +107,12 @@ finally:
     tracer.close()
 ```
 
+以上两段由仓库根目录的
+[`sdk_doc_examples_test.go`](../../sdk_doc_examples_test.go) 直接提取并实跑
+（`go test . -run TestSDKDocPythonExamples`）：会检查 `cert.renew.start`、
+`cert.renew.done` 与 span 事件确实写入 `./out`。README 代码块顺序或导入名
+变化会让测试失败，避免示例漂移。
+
 与 Go SDK 对应的级别快捷方法：`trace/debug/info/warn/error/fatal`。
 `child(parent, name)` + `end(span)` 对应 Go 的 `Child`/`End`；`span(name)`
 是带 `contextvars` 传播的上下文管理器。无父 span 时 `span()` 与 Go
