@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "version": "v0.3.2",
+  "version": "v0.4.0",
   "measured_at": "2026-12-13",
   "threshold": 0.10,
-  "note": "Baselines come from docs/benchmarks.md §12 (Go hot path) and §13/§13.6 (Python SDK). A current metric may be at most threshold worse than the value here; throughput metrics use higher-is-better. Refresh only after a reviewed, intentional performance change.",
+  "note": "Baselines come from docs/benchmarks.md §12 (Go hot path) and §13/§13.6 (Python SDK). A current metric may be at most threshold worse than the value here; throughput metrics use higher-is-better. The numbers were last measured for v0.3.2 and carried into v0.4.0 unchanged; refresh only after a reviewed, intentional performance change.",
   "go": {
     "emit_ns": 116.2,
     "emit_span_ns": 119.3,

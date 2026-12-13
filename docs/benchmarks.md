@@ -2,7 +2,7 @@
 
 > 测量日期：2026-12-12（历史基线）/ 2026-12-13（P24、P44、P44-B）　代码：`main`
 > （含 T-08/T-09）+ T-14
-> 版本：v0.3.2（数值基线见各节日期）　目的：给出可复现的 ring 写入、并发、查询 QPS、SDK 与
+> 版本：v0.4.0（数值基线见各节日期）　目的：给出可复现的 ring 写入、并发、查询 QPS、SDK 与
 > CLI 端到端基线；绝对耗时是趋势数据，不是 CI 门槛。
 >
 > §1–§4 沿用 T-05 基线（另一 worker 环境）；§5 的 CLI 数据由 T-09 在本机
@@ -862,9 +862,28 @@ emit 后调用；若调用方关心的是计数而不是快照内容，轮询间
 - 本轮不改变任何运行时实现；数字用于 v0.3.2 发布前的基线复核，不是 CI
   门槛。`stats()` 的“空 ring”实际含 2 条内部事件，本节按观测值记录。
 
+### 13.7 T-22 `--json` 契约核对
+
+v0.4.0 发布前把 `bench_smoke.py --json` 当作对外 API 固定下来，
+`sdk/python/tests/test_bench_json_contract.py` 用 `--quick --json` 子进程校验：
+
+- stdout 恰好一个 JSON 文档（`{` … `}`），进度行（`== emit ==`、
+  `bench_smoke: ok`）只出现在 stderr；
+- 顶层 `python`/`platform`/`quick`/`emit`/`query`/`stats` 键存在，
+  `emit.memory|persist` 的计数与吞吐字段为数值，persist 的 `write_errors=0`；
+- `query.cases` 固定为 `scan-all`/`query-filtered`/`query-limit100`/`agg-p95-dur`，
+  每项含 `hits`/`median_ms`/`throughput`/`unit`；
+- `stats.cases` 固定为 `empty`/`full`，`occupancy` 与容量一致，
+  `ring_len`/`emitted` 非负；
+- stdout 不含 `NaN`/`Infinity` 非标准 token，`query.corpus.sha256` 为字符串。
+
+同一轮把 `bench/baseline.json` 的 `version` 对齐到 `v0.4.0`；数值未重测，仍取
+v0.3.2 的 §12/§13 结果，10% 阈值与指标键不变。
+
 ## 14. 基准回归门禁（劣化 >10% 阻断合并）
 
-> 基线：2026-12-13（v0.3.2），Go 数字取 §12、Python 数字取 §13.2–§13.4 的
+> 基线：2026-12-13（数值取自 v0.3.2 复测；`version` 字段在 v0.4.0 定稿），
+> Go 数字取 §12、Python 数字取 §13.2–§13.4 的
 > 区间下沿；机器与口径同 §12/§13。门禁只守“明显劣化”，不追求逐 ns 稳定。
 
 `bench/baseline.json` 是唯一基线，Go 与 Python 共用同一个 `threshold`
@@ -1134,9 +1153,9 @@ Python 门禁（`bench_smoke.py --json --runs 3`，单次采样，吞吐会随�
 - 新增始终运行的 `TestBenchBaselineContract`：校验 `bench/baseline.json` 的
   schema、`sdk/VERSION`、10% 阈值、Go/Python 全部指标键，以及
   `bench/README.md` 是否仍记录这些键。删除指标或忘记升版本会直接失败。
-- **不刷新基线**：§12/§13 的数字继续有效，`bench/baseline.json` 的
-  `version` 仍为 v0.3.2；v0.4 发布前按 §14 的流程重新复测，只有有意的性能
-  改动才更新数值。
+- **不刷新基线数值**：§12/§13 的数字继续有效，v0.4.0 发布物定稿（T-22）
+  只把 `bench/baseline.json` 的 `version` 对齐到 v0.4.0，数值沿用 v0.3.2
+  的复测结果；只有有意的性能改动才更新数字，并按 §14 的流程重新复测。
 
 ## 17. P44-B 复测：rebase 到 t16/t18/t19 之后
 
@@ -1154,7 +1173,7 @@ Python 门禁（`bench_smoke.py --json --runs 3`，单次采样，吞吐会随�
 >
 > **与 §15 的差异**：本轮不修改运行时或指标集合。`bench_gate_test.go` 的变化
 > 来自 t16——每个 Go 指标最多 3 次尝试、每次 3 轮取最优，并新增始终运行的
-> `TestBenchBaselineContract`；`bench/baseline.json` 仍是 v0.3.2、10% 阈值。
+> `TestBenchBaselineContract`；`bench/baseline.json` 的版本字段在 T-22 对齐到 v0.4.0（数值仍为 v0.3.2 复测值）、10% 阈值。
 > `scripts/bench-gate.sh` 与 Python 门禁参数未变。
 
 ### 17.1 复现命令

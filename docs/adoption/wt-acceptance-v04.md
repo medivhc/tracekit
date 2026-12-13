@@ -6,6 +6,7 @@
 > 环境：Linux amd64；Go 1.23.1（certwarden 使用其声明的 toolchain）；
 > platoon `.venv` Python 3.13.5
 > 机器可读快照：[`testdata/wt-acceptance-v04.json`](../../testdata/wt-acceptance-v04.json)
+> v0.4.0 发布前复核：见 §7（2026-12-13，T-22）
 
 本文是 v0.4 的**接入验收起点**：先确认五个项目当前接的是什么版本、哪些行为
 已经被测试固定，再把升级到 v0.4.0 的真实成本按项目拆开。结论先行：
@@ -191,3 +192,23 @@ WT_ROOT=/home/appen/repos ./scripts/wt-acceptance.sh --pinned
    会校验五个项目、字段、事件名和文档引用）；
 3. 在 `docs/v04-roadmap.md` 的里程碑/风险表里更新关闭状态；
 4. 若升级了 tracekit 版本，保留本页作为历史快照，另建新版本验收页。
+
+## 7. v0.4.0 发布前复核（T-22）
+
+2026-12-13 在 `t22-v04-finalize`（基于 `d1b8f77`）上把版本源切到 **0.4.0**
+后，重新执行：
+
+```bash
+WT_ROOT=/home/appen/repos ./scripts/wt-acceptance.sh --latest
+# wt-acceptance: tracekit 0.4.0 at d1b8f77
+# PASS platoon / tun-cake / agent-runtime / fwdstack / certwarden
+# pass=5 fail=0 skip=0
+```
+
+五个项目仍保持各自 pin，`--latest` 只用临时 `go.work`/`PYTHONPATH` 指向本仓库，
+未修改下游工作区。复核同时修掉了脚本里写死的 `go.work` 版本：现在从各项目
+`go.mod` 读取 `go`/`toolchain` 指令，certwarden 已升级到 `go 1.26.0`，只写
+`1.25.0` 会直接报 “module requires go >= 1.26.0”。
+
+快照 `tracekit.version` 随之更新为 `0.4.0`；五个项目的 `pin`、`HEAD` 与
+`latest_compat_result` 未变，v0.4.0 的兼容结论仍是 **5/5 通过**。

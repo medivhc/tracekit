@@ -70,17 +70,22 @@ project_pin() {
 }
 
 go_work_for() {
-  local name="$1" dir="$2" work
+  local name="$1" dir="$2" work gover toolchain
   work="$TMP/$name/go.work"
   mkdir -p "$TMP/$name"
-  cat >"$work" <<EOF
-go 1.25.0
-toolchain go1.25.5
-use (
-	$ROOT
-	$dir
-)
-EOF
+  # Follow the downstream go.mod: pinning a fixed version here breaks as soon
+  # as a project bumps its Go directive (certwarden needed go >= 1.26.0 while
+  # this script still wrote 1.25.0).
+  gover="$(awk '$1 == "go" {print $2; exit}' "$dir/go.mod" 2>/dev/null)"
+  toolchain="$(awk '$1 == "toolchain" {print $2; exit}' "$dir/go.mod" 2>/dev/null)"
+  [ -n "$gover" ] || gover="1.21.0"
+  {
+    printf 'go %s\n' "$gover"
+    if [ -n "$toolchain" ]; then
+      printf 'toolchain %s\n' "$toolchain"
+    fi
+    printf 'use (\n\t%s\n\t%s\n)\n' "$ROOT" "$dir"
+  } >"$work"
   printf '%s' "$work"
 }
 

@@ -1,7 +1,7 @@
 # tracekit 文档导航
 
-> 当前版本：**v0.3.2**（[`sdk/VERSION`](../sdk/VERSION) 是唯一版本源；
-> 发布说明见 [v0.3.2](releases/v0.3.2.md)）。
+> 当前版本：**v0.4.0**（[`sdk/VERSION`](../sdk/VERSION) 是唯一版本源；
+> 发布说明见 [v0.4.0](releases/v0.4.0.md)）。
 >
 > 本页是 `docs/` 的静态入口，按“先上手、再接入、后排障”的顺序组织。
 > 所有链接都使用仓库内相对路径：`go test ./...` 中的
@@ -62,7 +62,7 @@
 
 ### Go
 
-- [Go SDK v0.3 API 契约](sdk-api-v0.3.md)：稳定公开面、生命周期、错误语义与兼容策略。
+- [Go SDK v0.4 API 契约](sdk-api-v0.4.md)：稳定公开面、生命周期、错误语义与兼容策略。
 - [Go SDK 接入示例](sdk-integration.md)：最小服务、HTTP/worker span、关闭与排障。
 - [sdk/go/tracekitx README](../sdk/go/tracekitx/README.md)：包级快速参考。
 - [SDK 总览](../sdk/README.md)：Go/Python 的共同线格式与接入约定。
@@ -99,8 +99,9 @@
   `QueryFilter`/`KVFilter`、`Event`/`AggResult`、编解码与异常体系。
 - [CLI `tracekit`](api-reference/cli.md)：`query`/`stats`/`tail`/`bridge` 的
   参数、输出格式、聚合语义、退出码与常见错误。
-- [当前 Go SDK v0.3 API 契约](sdk-api-v0.3.md)：稳定公开面与错误包装的行为细节。
-- [历史 Go SDK v0.2 API 契约](sdk-api-v0.2.md)：上一 minor 的稳定公开面，保留供旧版本对照。
+- [当前 Go SDK v0.4 API 契约](sdk-api-v0.4.md)：稳定公开面与错误包装的行为细节。
+- [历史 Go SDK v0.3 API 契约](sdk-api-v0.3.md)：上一 minor 的稳定公开面，保留供旧版本对照。
+- [历史 Go SDK v0.2 API 契约](sdk-api-v0.2.md)：更早的稳定公开面，保留供旧版本对照。
 - [跨语言 NDJSON 线格式契约](sdk-wire-contract.md)：字段顺序/类型与加法兼容。
 
 ## 查询语法
@@ -119,6 +120,8 @@
   测试守卫预期输出。
 - [聚合与导出示例](../example/query-agg/README.md)：可运行的 `count`/`--group-by`
   与 CSV/JSON 数组导出 quickstart。
+- [Go SDK 聚合示例](../example/sdk-aggregate/README.md)：`Aggregate`/
+  `AggregateGroups` 的标量/分组/top-N/`-json` 用法，与 Python 读取同一数据集。
 - [查询输出稳定性](query-output-stability.md)：扫描/并列排序、CSV/JSON 固定
   字段顺序、stdin 等价与三次运行逐字节验证；配套
   [`example/query-stability`](../example/query-stability/README.md)。
@@ -147,7 +150,7 @@
 - [v0.4 规划与落地起步](v04-roadmap.md)：兼容 minor 的目标、工作流、里程碑、风险与非目标。
 - [设计文档 DESIGN](DESIGN.md)：事件模型、ring buffer、落盘与查询实现。
 - [发布流程](releasing.md)：版本号、tag、产物与回归清单。
-- [v0.3.2 发布说明](releases/v0.3.2.md)：当前补丁版本的公开面、安装与升级影响。
+- [v0.4.0 发布说明](releases/v0.4.0.md)：当前 minor 的新增能力、安装与升级影响。
 - [v0.3.1 发布说明](releases/v0.3.1.md)：上一补丁版本的公开面与兼容承诺。
 - [v0.3.0 发布说明](releases/v0.3.0.md)：v0.3 系列首个版本的公开面与兼容承诺。
 - [v0.2.0 发布说明（历史）](releases/v0.2.0.md)：上一版本的公开面与兼容承诺。

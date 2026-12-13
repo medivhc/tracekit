@@ -1,15 +1,15 @@
 # tracekit
 
-[![version](https://img.shields.io/badge/version-0.3.2-blue.svg)](https://github.com/medivhc/tracekit/releases/tag/v0.3.2)
+[![version](https://img.shields.io/badge/version-0.4.0-blue.svg)](https://github.com/medivhc/tracekit/releases/tag/v0.4.0)
 
 **舰队统一高性能 trace/日志库（Go）。** 所有项目（platoon/tun-cake/agent-runtime/fwdstack/certwarden）共用的问题定位设施。
 
-> 当前版本：**v0.3.2**（`tracekit version`）。生态接入见
+> 当前版本：**v0.4.0**（`tracekit version`）。生态接入见
 > [`docs/integration-guide-v2.md`](docs/integration-guide-v2.md)；
 > 5 个舰队项目的 10 分钟接入指南见
 > [`docs/adoption/`](docs/adoption/README.md)，变更见
 > [`CHANGELOG.md`](CHANGELOG.md)，发布说明见
-> [`docs/releases/v0.3.2.md`](docs/releases/v0.3.2.md)。
+> [`docs/releases/v0.4.0.md`](docs/releases/v0.4.0.md)。
 >
 > 全部文档入口见 [`docs/index.md`](docs/index.md)；按公开面拆分的
 > [`docs/api-reference.md`](docs/api-reference.md) 列出核心 Go 包、Go/Python SDK
@@ -23,7 +23,7 @@
 
 ### CLI
 
-从 [v0.3.2 Release](https://github.com/medivhc/tracekit/releases/tag/v0.3.2)
+从 [v0.4.0 Release](https://github.com/medivhc/tracekit/releases/tag/v0.4.0)
 下载对应平台的 `tracekit` 二进制和 `SHA256SUMS`，或从源码构建：
 
 ```bash
@@ -31,7 +31,7 @@ go build -o ./bin/tracekit ./cmd/tracekit
 ./bin/tracekit version
 ```
 
-当前不能用 `go install github.com/medivhc/tracekit/cmd/tracekit@v0.3.2`：
+当前不能用 `go install github.com/medivhc/tracekit/cmd/tracekit@v0.4.0`：
 模块声明路径是 `medivhc/tracekit`，与仓库 URL 不同。发布流水线会为
 Linux/macOS/Windows（amd64/arm64）构建二进制，避免用户受本地工具链影响。
 
@@ -39,17 +39,17 @@ Linux/macOS/Windows（amd64/arm64）构建二进制，避免用户受本地工�
 
 ```go
 // go.mod
-require medivhc/tracekit v0.3.2
-replace medivhc/tracekit => github.com/medivhc/tracekit v0.3.2
+require medivhc/tracekit v0.4.0
+replace medivhc/tracekit => github.com/medivhc/tracekit v0.4.0
 ```
 
-`replace` 是模块声明路径与仓库 URL 不一致时的标准用法；v0.3.2 的 Go SDK
+`replace` 是模块声明路径与仓库 URL 不一致时的标准用法；v0.4.0 的 Go SDK
 （`medivhc/tracekit/sdk/go/tracekitx`）随同一 module 发布。
 
 ### Python SDK
 
 ```bash
-pip install "git+https://github.com/medivhc/tracekit@v0.3.2#subdirectory=sdk/python"
+pip install "git+https://github.com/medivhc/tracekit@v0.4.0#subdirectory=sdk/python"
 
 # 或直接从仓库使用，无需安装
 PYTHONPATH=/path/to/tracekit/sdk/python python3 your_service.py
@@ -320,6 +320,7 @@ print(agg_results_to_csv(reader.aggregate_groups(
 | [`sdk/python/examples/aggregate_report.py`](sdk/python/examples/aggregate_report.py) | Python 分组聚合报表与 CSV 导出 |
 | [`sdk/python/examples/trace_timeline.py`](sdk/python/examples/trace_timeline.py) | Python 单 trace 层级时间线 |
 | [`example/sdk-quickstart`](example/sdk-quickstart) | Go/Python 5 步接入示例，与 `docs/sdk-quickstart.md` 逐字一致 |
+| [`example/sdk-aggregate`](example/sdk-aggregate) | Go SDK 类型化聚合示例：`count`/`sum`/`avg`/`p95`、`top`、`skipped`、`-json`；与 Python 示例共用同一数据集 |
 | [`example/query-agg`](example/query-agg) | 聚合/导出 quickstart：`count`、`--group-by`、CSV 与 JSON 数组；分步教程见 [`docs/aggregation-export-tutorial.md`](docs/aggregation-export-tutorial.md) |
 | [`example/query-stability`](example/query-stability) | 固定数据/并列值/缺字段的输出稳定性示例：三次运行逐字节一致，stdin 与 `--dir` 等价 |
 
@@ -327,8 +328,8 @@ print(agg_results_to_csv(reader.aggregate_groups(
 速查、常见错误）；SDK 设计见 [`sdk/README.md`](sdk/README.md)、
 [`docs/t03-sdk.md`](docs/t03-sdk.md)、
 [`docs/t04-sdk-robust.md`](docs/t04-sdk-robust.md) 与
-[`docs/t12-sdk.md`](docs/t12-sdk.md)；Go SDK 的 v0.3 公开面与兼容策略见
-[`docs/sdk-api-v0.3.md`](docs/sdk-api-v0.3.md)，可直接复制的接入模板与错误语义
+[`docs/t12-sdk.md`](docs/t12-sdk.md)；Go SDK 的 v0.4 公开面与兼容策略见
+[`docs/sdk-api-v0.4.md`](docs/sdk-api-v0.4.md)，可直接复制的接入模板与错误语义
 见 [`docs/sdk-integration.md`](docs/sdk-integration.md)。全部导出符号与参数见
 [`docs/api-reference.md`](docs/api-reference.md)（核心包、Go/Python SDK、CLI）。
 Go/Python/CLI 的版本号
@@ -484,7 +485,9 @@ P7 SDK 生态迭代见 [docs/p7-ecosystem.md](docs/p7-ecosystem.md)，T-07 审�
 v0.3.1 发布回归与 CLI/query 冒烟证据见
 [docs/release/v031-regression.md](docs/release/v031-regression.md)；v0.3.2
 发布说明与 Python 基准复核见
-[docs/releases/v0.3.2.md](docs/releases/v0.3.2.md)；
+[docs/releases/v0.3.2.md](docs/releases/v0.3.2.md)；v0.4.0
+发布说明与新增聚合能力见
+[docs/releases/v0.4.0.md](docs/releases/v0.4.0.md)；
 v0.3.0 发布回归见 [docs/release/v03-regression.md](docs/release/v03-regression.md)；
 v0.2.0 发布回归、bridge 长跑与 SDK/CLI 契约见
 [docs/t11-release-regression.md](docs/t11-release-regression.md)；
@@ -515,8 +518,8 @@ if err := rt.Close(); err != nil { slog.Error("tracekit close", "err", err) }
 
 ## 接入约定（舰队统一）
 
-- 每个项目 `internal/` 用 `require medivhc/tracekit v0.3.2` +
-  `replace medivhc/tracekit => github.com/medivhc/tracekit v0.3.2` 引入（模块
+- 每个项目 `internal/` 用 `require medivhc/tracekit v0.4.0` +
+  `replace medivhc/tracekit => github.com/medivhc/tracekit v0.4.0` 引入（模块
   路径与仓库 URL 不同，不能直接 `go get` 该模块路径）
 - 关键事件点：模块边界（入队/出队/丢弃/重试）、错误路径、状态迁移、外部调用耗时
 - 项目 CI 必须 `go vet` + tracekit 事件覆盖 smoke test

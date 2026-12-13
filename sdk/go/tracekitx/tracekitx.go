@@ -30,7 +30,7 @@
 // idempotent and rejects later emits with Stats.Rejected. Configuration
 // failures wrap ErrInvalidConfig; query failures wrap "tracekitx: query".
 //
-// See docs/sdk-api-v0.3.md for the full contract.
+// See docs/sdk-api-v0.4.md for the full contract.
 package tracekitx
 
 import (

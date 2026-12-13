@@ -228,7 +228,7 @@ func assertVersionMatch(t *testing.T, body string, re *regexp.Regexp, what strin
 }
 
 // sdkContractDoc returns the per-minor Go SDK contract path for version, for
-// example 0.3.0 -> docs/sdk-api-v0.3.md. Keeping the path derived from
+// example 0.4.0 -> docs/sdk-api-v0.4.md. Keeping the path derived from
 // sdk/VERSION makes the metadata test survive the next minor bump.
 func sdkContractDoc(t *testing.T, version string) string {
 	t.Helper()

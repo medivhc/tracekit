@@ -7,10 +7,22 @@ All notable changes to tracekit are documented here. The format follows
 The event schema version (`Event.Version`, JSON `v`) is independent of the module
 version and remains `1`.
 
-## [Unreleased]
+## [0.4.0] - 2026-12-13
+
+v0.4 是 v0.3.2 之后的兼容 minor：NDJSON schema 仍为 `v:1`，Go/Python SDK
+只做加法，新增类型化聚合与聚合/基准输出守卫。发布说明见
+[`docs/releases/v0.4.0.md`](docs/releases/v0.4.0.md)。
 
 ### Added
 
+- v0.4 发布物定稿（T-22）：`sdk/VERSION`、Go/Python 版本源、CHANGELOG、
+  README 版本徽章与安装片段统一到 `0.4.0`；新增
+  [`docs/releases/v0.4.0.md`](docs/releases/v0.4.0.md) 与
+  [`docs/sdk-api-v0.4.md`](docs/sdk-api-v0.4.md)，API 参考、SDK 指南、文档站
+  导航与 `bench/baseline.json` 版本字段同步；`TestV04ReleaseArtifacts` 在
+  0.4.x 上强制发布说明、v0.4 契约与带日期小节同时存在。新增 Go SDK 聚合
+  示例 `example/sdk-aggregate`，并加端到端测试验证示例可运行、Go/Python
+  对同一分段的聚合结果一致。
 - v0.4 发布物检查（T-21）：新增 `TestV04ReleaseArtifacts`，校验
   `sdk/VERSION` 与 `version.go`、Python `VERSION`/`pyproject.toml` 一致，
   CHANGELOG 的 Unreleased/最新发布顺序与 v0.4 记录，README 的 shields.io
@@ -525,7 +537,8 @@ Fixed，发布说明见 [`docs/releases/v0.3.0.md`](docs/releases/v0.3.0.md)。
 首个可用版本：ring buffer、span、NDJSON 分段落盘、`query`/`stats` CLI、
 Go/Python SDK、关闭与并发语义加固、基准与 CI。
 
-[Unreleased]: https://github.com/medivhc/tracekit/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/medivhc/tracekit/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/medivhc/tracekit/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/medivhc/tracekit/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/medivhc/tracekit/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/medivhc/tracekit/compare/v0.2.0...v0.3.0
