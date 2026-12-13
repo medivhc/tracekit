@@ -82,10 +82,55 @@ func TestReleaseMetadata(t *testing.T) {
 	})
 
 	t.Run("sdk api contract", func(t *testing.T) {
-		body := readRepoFile(t, "docs/sdk-api-v0.3.md")
+		body := readRepoFile(t, sdkContractDoc(t, canonical))
 		assertVersionMatch(t, body,
 			regexp.MustCompile("当前 `Version = \"([^\"]+)\"`"),
 			"contract version")
+	})
+
+	t.Run("api reference docs", func(t *testing.T) {
+		minor := "v" + strings.Join(strings.Split(canonical, ".")[:2], ".")
+		contract := filepath.ToSlash(sdkContractDoc(t, canonical))
+		pages := []string{
+			"docs/api-reference.md",
+			"docs/api-reference/core.md",
+			"docs/api-reference/go-sdk.md",
+			"docs/api-reference/python.md",
+			"docs/api-reference/cli.md",
+		}
+		minorRE := regexp.MustCompile(`v([0-9]+\.[0-9]+)\.x`)
+		versionRE := regexp.MustCompile(`\b([0-9]+\.[0-9]+\.[0-9]+)\b`)
+		for _, name := range pages {
+			body := readRepoFile(t, name)
+			if !strings.Contains(body, canonical) {
+				t.Errorf("%s does not mention canonical version %q", name, canonical)
+			}
+			if !strings.Contains(body, minor+".x") {
+				t.Errorf("%s does not state the current minor %s.x", name, minor)
+			}
+			for _, match := range minorRE.FindAllStringSubmatch(body, -1) {
+				if "v"+match[1] != minor {
+					t.Errorf("%s mentions stale minor v%s.x, want %s.x", name, match[1], minor)
+				}
+			}
+			for _, match := range versionRE.FindAllStringSubmatch(body, -1) {
+				if match[1] != canonical {
+					t.Errorf("%s mentions stale version %q, want %q", name, match[1], canonical)
+				}
+			}
+		}
+		for _, name := range []string{"docs/api-reference.md", "docs/api-reference/go-sdk.md"} {
+			if body := readRepoFile(t, name); !strings.Contains(body, "sdk-api-"+minor+".md") {
+				t.Errorf("%s does not link the current contract %s", name, contract)
+			}
+		}
+		if body := readRepoFile(t, "docs/index.md"); !strings.Contains(body, "](sdk-api-"+minor+".md)") {
+			t.Errorf("docs/index.md does not link the current contract %s", contract)
+		}
+		releasing := readRepoFile(t, "docs/releasing.md")
+		if !strings.Contains(releasing, "docs/sdk-api-vX.Y.md") {
+			t.Error("docs/releasing.md must describe the per-minor contract path as docs/sdk-api-vX.Y.md")
+		}
 	})
 
 	t.Run("release notes", func(t *testing.T) {
@@ -163,6 +208,18 @@ func assertVersionMatch(t *testing.T, body string, re *regexp.Regexp, what strin
 	if match[1] != tracekit.Version {
 		t.Fatalf("%s = %q, want %q", what, match[1], tracekit.Version)
 	}
+}
+
+// sdkContractDoc returns the per-minor Go SDK contract path for version, for
+// example 0.3.0 -> docs/sdk-api-v0.3.md. Keeping the path derived from
+// sdk/VERSION makes the metadata test survive the next minor bump.
+func sdkContractDoc(t *testing.T, version string) string {
+	t.Helper()
+	parts := strings.Split(version, ".")
+	if len(parts) < 2 {
+		t.Fatalf("version %q does not have at least major.minor", version)
+	}
+	return filepath.Join("docs", "sdk-api-v"+parts[0]+"."+parts[1]+".md")
 }
 
 func readRepoFile(t *testing.T, name string) string {

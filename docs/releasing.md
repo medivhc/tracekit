@@ -17,7 +17,8 @@
 | `sdk/python/pyproject.toml` | `[project].version` |
 | `CHANGELOG.md` | 最上方 `## [X.Y.Z] - YYYY-MM-DD` |
 | `README.md` | `当前版本：**vX.Y.Z**` |
-| `docs/sdk-api-v0.3.md` | `当前 Version = "X.Y.Z"` |
+| `docs/sdk-api-vX.Y.md` | 当前 minor 契约 `当前 Version = "X.Y.Z"` |
+| `docs/api-reference.md` + `docs/api-reference/*.md` | 当前版本、当前契约链接与 API 面 |
 | `docs/releases/vX.Y.Z.md` | 本版本发布说明 |
 
 Go module 路径是 `medivhc/tracekit`，仓库 URL 是
@@ -34,7 +35,8 @@ replace medivhc/tracekit => github.com/medivhc/tracekit vX.Y.Z
 
 1. 从最新 `main` 建分支：`git switch -c t10-release-vX.Y.Z origin/main`。
 2. 更新上表所有版本位置，并把 `CHANGELOG.md` 的 `[Unreleased]`（如有）
-   收口为带日期的版本小节。
+   收口为带日期的版本小节；API 参考页的“当前版本”和当前契约链接必须指向
+   新 minor。
 3. 新增 `docs/releases/vX.Y.Z.md`，至少包含亮点、安装、升级影响、验证命令。
 4. 跑完整校验：
 
@@ -43,6 +45,8 @@ replace medivhc/tracekit => github.com/medivhc/tracekit vX.Y.Z
    go vet ./...
    go test -count=1 ./...
    go test -race -count=1 ./...
+
+   go test . -run 'TestReleaseMetadata|TestDocs' -count=1 -v
 
    go build -o /tmp/tracekit ./cmd/tracekit
    PYTHONPATH=sdk/python TRACEKIT_BIN=/tmp/tracekit \
@@ -121,5 +125,5 @@ python3 -m venv .venv
 - 若 Release 资产构建失败，修 CI/文档后用新 patch tag 重发；不要用
   `git tag -f` 覆盖已被下游引用的版本。
 - 破坏性 Go API 变更必须进入下一个 minor，并按
-  [`docs/sdk-api-v0.3.md`](sdk-api-v0.3.md) 的弃用策略保留至少一个 minor。
+  `docs/sdk-api-vX.Y.md` 的弃用策略保留至少一个 minor。
 - NDJSON 字段或语义变更必须提升事件 schema `v`，不能静默修改。

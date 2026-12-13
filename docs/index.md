@@ -87,7 +87,8 @@
   `QueryFilter`/`KVFilter`、`Event`/`AggResult`、编解码与异常体系。
 - [CLI `tracekit`](api-reference/cli.md)：`query`/`stats`/`tail`/`bridge` 的
   参数、输出格式、聚合语义、退出码与常见错误。
-- [Go SDK v0.2 API 契约](sdk-api-v0.2.md)：稳定公开面与错误包装的行为细节。
+- [当前 Go SDK v0.3 API 契约](sdk-api-v0.3.md)：稳定公开面与错误包装的行为细节。
+- [历史 Go SDK v0.2 API 契约](sdk-api-v0.2.md)：上一 minor 的稳定公开面，保留供旧版本对照。
 - [跨语言 NDJSON 线格式契约](sdk-wire-contract.md)：字段顺序/类型与加法兼容。
 
 ## 查询语法
@@ -149,6 +150,8 @@
   CLI 四类 API 参考页与查询示例索引，补齐索引导航与断链检查。
 - [P30 查询输出稳定性](query-output-stability.md)：固定数据/并列值/缺字段的
   端到端示例，验证扫描顺序、并列排序与重复运行逐字节一致。
+- [W-41 v0.3 文档与发布元数据同步](api-reference.md)：API 参考页对齐
+  `sdk/VERSION`，当前契约指向 v0.3，并新增文档版本漂移守卫。
 - [T-07 集成审计](integration-audit-t07.md)：原始五项目审计的过程与结论。
 - [集成审计整改回访](integration-audit-followup.md)：T-07 整改项在 v0.2.0 后的复核。
 - [T-14 v0.2 发布准备](t14-release-v02.md)：版本/发布元数据对齐、CLI 查询基线

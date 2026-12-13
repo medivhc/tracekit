@@ -1,7 +1,10 @@
 # tracekitx API 契约（v0.2）
 
+> **历史契约**：仅适用于 v0.2.x。当前 v0.3 公开面见
+> [sdk-api-v0.3.md](sdk-api-v0.3.md)。
+>
 > 模块：`medivhc/tracekit` · 包：`medivhc/tracekit/sdk/go/tracekitx`
-> 适用：v0.2.x（当前 `Version = "0.2.0"`）
+> 适用：v0.2.x（当时 `Version = "0.2.0"`）
 > 关联：[Go SDK README](../sdk/go/tracekitx/README.md)、[接入指南 v2](integration-guide-v2.md)
 
 本文固定 Go embed SDK 的公开面与行为语义。v0.2.x 内的变更只做加法；破坏性

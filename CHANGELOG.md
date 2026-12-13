@@ -39,6 +39,13 @@ v0.3.0 之后的补丁发布：新增热路径基准与分配采样防回归、�
   `docs_query_stats_tail_agg_test.go` 执行非流式命令并校验输出，站内链接由
   `TestDocsLinkIntegrity`/`TestDocsIndexCoversAllDocs` 与
   `scripts/verify-docs.sh` 校验。
+- v0.3 文档与发布元数据同步（W-41）：修正 p29 API 参考页残留的 v0.2 版本
+  声明与契约链接，统一指向 `sdk/VERSION` 当前值和 `docs/sdk-api-v0.3.md`；
+  `docs/index.md` 同时保留 v0.2 历史契约入口。`TestReleaseMetadata` 新增
+  `api reference docs` 子测试，从 `sdk/VERSION` 派生当前 minor 契约路径，
+  校验五个 API 参考页的版本/契约一致，并把契约路径改为按 major.minor 推导；
+  `docs/releasing.md` 的发版清单加入 API 参考页与当前契约，避免下次 minor
+  升级再次漂移。
 - 查询输出稳定性（p30-query-stability-iter）：新增
   [`docs/query-output-stability.md`](docs/query-output-stability.md) 与可运行的
   [`example/query-stability`](example/query-stability/README.md)。示例先写
