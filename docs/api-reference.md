@@ -1,6 +1,6 @@
 # tracekit API 参考
 
-> 适用：`sdk/VERSION` 当前为 `0.3.1`；事件 schema 固定为 `v=1`。
+> 适用：`sdk/VERSION` 当前为 `0.3.2`；事件 schema 固定为 `v=1`。
 > 本页是 API 参考的入口，按公开面拆成四页：核心 Go 包、Go embed SDK、
 > Python SDK、CLI。各页给出符号、签名与参数；行为契约、兼容承诺和错误语义
 > 以对应专项文档为准。
@@ -25,7 +25,7 @@
 
 ## 版本与兼容
 
-- 模块版本以 [`sdk/VERSION`](../sdk/VERSION) 为唯一来源，当前为 `0.3.1`；
+- 模块版本以 [`sdk/VERSION`](../sdk/VERSION) 为唯一来源，当前为 `0.3.2`；
   Go 的 `tracekit.Version`、`tracekitx.Version`、Python 的
   `tracekit_embed.VERSION` 与 CLI `tracekit version` 都由它派生。
 - 事件 schema 版本 `Event.Version`（JSON `v`）独立于模块版本，固定为 `1`。

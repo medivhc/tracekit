@@ -4,7 +4,7 @@
 > 目标：一次签发一条 trace；每个 HTTP 请求自动带 `X-Trace-ID`；4xx/5xx 和
 > panic 自动分级。
 > 状态：`wt-tracekit`（`7e1e28a`）已合入 main；依赖 pin 在 **v0.1.0**，
-> 建议升 v0.3.1。
+> 建议升 v0.3.2。
 
 ## 1. 先看结论
 
@@ -21,11 +21,11 @@ certwarden 的接入点是**一个 Runtime + 一个 HTTP middleware**：
 
 ```go
 // go.mod（当前是 v0.1.0，建议升级）
-require medivhc/tracekit v0.3.1
-replace medivhc/tracekit => github.com/medivhc/tracekit v0.3.1
+require medivhc/tracekit v0.3.2
+replace medivhc/tracekit => github.com/medivhc/tracekit v0.3.2
 ```
 
-v0.3.1 的 `tracekitx` 与项目内 `internal/tracing` 语义一致，可以逐包替换。
+v0.3.2 的 `tracekitx` 与项目内 `internal/tracing` 语义一致，可以逐包替换。
 
 ## 3. 快速接入片段（可复制可跑）
 
@@ -224,5 +224,5 @@ tracekit stats --dir ./out --by event --top 20
 ## 10. 状态与后续
 
 - `wt-tracekit` 已合入 main；ACME/证书仓库/备份/HTTP 均已接线。
-- 依赖仍是 v0.1.0，建议升 v0.3.1 以复用 `tracekitx` 的稳定错误语义。
+- 依赖仍是 v0.1.0，建议升 v0.3.2 以复用 `tracekitx` 的稳定错误语义。
 - 新增事件时同步更新 `internal/tracing`、包内测试与本文事件表。

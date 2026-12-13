@@ -1,7 +1,7 @@
 # tracekitx — Go embed SDK
 
 `medivhc/tracekit` 的 Go 接入层，沉淀 fwdstack / certwarden 的
-`internal/trace`、`internal/tracing` 模式。当前版本 **v0.3.1**。
+`internal/trace`、`internal/tracing` 模式。当前版本 **v0.3.2**。
 
 > API 稳定性契约：见 [`docs/sdk-api-v0.3.md`](../../../docs/sdk-api-v0.3.md)。
 > 对接模板与错误语义：见 [`docs/sdk-integration.md`](../../../docs/sdk-integration.md)。
@@ -19,8 +19,8 @@
 [`example/sdk-quickstart`](../../../example/sdk-quickstart)。
 
 1. **加依赖**：同一 module 内直接 import；外部服务用
-   `require medivhc/tracekit v0.3.1` + `replace medivhc/tracekit =>
-   github.com/medivhc/tracekit v0.3.1`（模块路径与仓库 URL 不同，不能直接
+   `require medivhc/tracekit v0.3.2` + `replace medivhc/tracekit =>
+   github.com/medivhc/tracekit v0.3.2`（模块路径与仓库 URL 不同，不能直接
    `go get` 该模块路径）。
 2. **启动时初始化一次**：`tracekitx.InitFromEnv("MYAPP", "myapp")`，用
    `errors.Is(err, tracekitx.ErrInvalidConfig)` 区分配置错误。
@@ -66,7 +66,7 @@ _ = span
 
 ## v0.3 语义
 
-- `Version` 与 `tracekit.Version` 一致（当前 `0.3.1`）；`New`/`Init`/
+- `Version` 与 `tracekit.Version` 一致（当前 `0.3.2`）；`New`/`Init`/
   `InitFromEnv` 是稳定入口。
 - 任意 `*Runtime` 方法对 nil 指针安全；`InitFromEnv` 的 `off` 返回禁用 runtime。
 - `Start(nil, ...)`、`EmitContext(nil, ...)`、`EndContext(nil)`、`TraceID(nil)`
