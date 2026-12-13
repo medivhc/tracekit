@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"medivhc/tracekit"
+	"medivhc/tracekit/internal/tktext"
 	"medivhc/tracekit/internal/tkwire"
 )
 
@@ -194,10 +195,7 @@ func formatKVValue(v any) string {
 
 // quoteIfAmbiguous keeps simple values bare (path=/a, queue=inbound) and quotes
 // anything containing separators or whitespace so the line stays parseable by
-// eye and by shell tools.
+// eye and by shell tools. The rule is shared with the SDK's group-key renderer.
 func quoteIfAmbiguous(s string) string {
-	if s == "" || strings.ContainsAny(s, " \t\r\n\"'=\\") {
-		return strconv.Quote(s)
-	}
-	return s
+	return tktext.BareOrQuoted(s)
 }

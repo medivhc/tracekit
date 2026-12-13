@@ -72,6 +72,8 @@ import (
 	"time"
 
 	"medivhc/tracekit"
+	"medivhc/tracekit/internal/tktext"
+	"medivhc/tracekit/internal/tkwire"
 )
 
 // Span, Level, Field, Stats and Event alias tracekit's value types so callers
@@ -453,6 +455,16 @@ func (r *Runtime) EmitContext(ctx context.Context, level Level, event string, kv
 	r.EmitRoot(level, event, kv...)
 }
 
+// Clip budgets for the diagnostic fields the SDK writes itself. They are the
+// single source of truth for EmitError and Middleware, and DefaultFieldBudget
+// publishes the same values to catalog validators.
+const (
+	clipErrorBytes  = 160
+	clipPathBytes   = 120
+	clipRemoteBytes = 80
+	clipPanicBytes  = 160
+)
+
 // EmitError records an error-level event and adds a clipped "error" field.
 // When the message was clipped, it also appends "trunc_error"=true so callers
 // can distinguish a short diagnostic from a truncated one. A nil error still
@@ -465,9 +477,9 @@ func (r *Runtime) EmitError(ctx context.Context, event string, err error, kv ...
 		return
 	}
 	message := err.Error()
-	extra := [2]Field{Str("error", Clip(message, 160))}
+	extra := [2]Field{Str("error", Clip(message, clipErrorBytes))}
 	n := 1
-	if len(message) > 160 && !hasField(kv, "trunc_error") {
+	if len(message) > clipErrorBytes && !hasField(kv, "trunc_error") {
 		extra[1] = Bool("trunc_error", true)
 		n = 2
 	}
@@ -503,7 +515,7 @@ func TraceID(ctx context.Context) string {
 	if !ok || span.TraceID == 0 {
 		return ""
 	}
-	return "0x" + strconv.FormatUint(span.TraceID, 16)
+	return tkwire.FormatID(span.TraceID)
 }
 
 // Middleware traces HTTP requests with http.request.start/end/panic events,
@@ -526,18 +538,18 @@ func (r *Runtime) Middleware(next http.Handler) http.Handler {
 		rec := &responseRecorder{ResponseWriter: w}
 		start := time.Now()
 		method := req.Method
-		path := Clip(req.URL.Path, 120)
+		path := Clip(req.URL.Path, clipPathBytes)
 		r.EmitContext(ctx, LevelInfo, "http.request.start",
 			Str("method", method),
 			Str("path", path),
-			Str("remote", Clip(req.RemoteAddr, 80)),
+			Str("remote", Clip(req.RemoteAddr, clipRemoteBytes)),
 		)
 		defer func() {
 			if recovered := recover(); recovered != nil {
 				r.EmitContext(ctx, LevelError, "http.request.panic",
 					Str("method", method),
 					Str("path", path),
-					Str("panic", Clip(fmt.Sprint(recovered), 160)),
+					Str("panic", Clip(fmt.Sprint(recovered), clipPanicBytes)),
 				)
 				panic(recovered)
 			}
@@ -635,11 +647,10 @@ func (r *Runtime) Query(f tracekit.QueryFilter) ([]Event, error) {
 	}
 	// QueryFilter.Dir means a segment directory. Passing a single *.ndjson
 	// file used to glob "<file>/*.ndjson" and return zero events with no
-	// explanation; point the caller at Files instead.
-	if f.Dir != "" {
-		if info, err := os.Stat(f.Dir); err == nil && !info.IsDir() {
-			return nil, fmt.Errorf("tracekitx: query: dir %q is a file; use Files for a single segment", f.Dir)
-		}
+	// explanation; resolveFilter points the caller at Files instead.
+	var err error
+	if f, err = r.resolveFilter(f, "query"); err != nil {
+		return nil, err
 	}
 	events, err := r.tracer.Query(f)
 	if err != nil {
@@ -706,14 +717,5 @@ func (r *Runtime) Close() error {
 // cut lands inside one. The result is not marked; callers use it for
 // diagnostic fields such as paths and error text.
 func Clip(s string, n int) string {
-	if n <= 0 {
-		return ""
-	}
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && n < len(s) && s[n]&0xC0 == 0x80 {
-		n--
-	}
-	return s[:n]
+	return tktext.Clip(s, n)
 }

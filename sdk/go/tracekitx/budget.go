@@ -38,10 +38,10 @@ func DefaultFieldBudget() FieldBudget {
 			LevelFatal.String(),
 		},
 		ClipBytes: map[string]int{
-			"error":       160,
-			"http_path":   120,
-			"http_remote": 80,
-			"http_panic":  160,
+			"error":       clipErrorBytes,
+			"http_path":   clipPathBytes,
+			"http_remote": clipRemoteBytes,
+			"http_panic":  clipPanicBytes,
 		},
 	}
 }

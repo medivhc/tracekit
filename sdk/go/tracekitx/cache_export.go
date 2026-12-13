@@ -3,7 +3,6 @@ package tracekitx
 import (
 	"fmt"
 	"io"
-	"os"
 
 	"medivhc/tracekit"
 )
@@ -75,7 +74,7 @@ func LoadSegmentIndex(path string) (*SegmentIndex, error) {
 // Dir/Files filter) and returns metadata for the selected files. It does not
 // write the cache; call SegmentIndex.Save or use "tracekit index" for that.
 func (r *Runtime) BuildIndex(f tracekit.QueryFilter) (*SegmentIndex, error) {
-	f = r.aggregateFilter(f)
+	f = r.withDefaultDir(f)
 	idx, err := tracekit.BuildSegmentIndex(f)
 	if err != nil {
 		return nil, fmt.Errorf("tracekitx: build index: %w", err)
@@ -94,13 +93,9 @@ func (r *Runtime) LoadIndex(path string) (*SegmentIndex, error) {
 // the segments; a non-nil error means the filter or filesystem could not be
 // read, not that the cache needs a rebuild. Use IndexCheck.OK for that.
 func (r *Runtime) CheckIndex(idx *SegmentIndex, f tracekit.QueryFilter) (IndexCheck, error) {
-	if f.Dir != "" {
-		if info, err := os.Stat(f.Dir); err == nil && !info.IsDir() {
-			return IndexCheck{}, fmt.Errorf("tracekitx: check index: dir %q is a file; use Files for a single segment", f.Dir)
-		}
-	}
-	if f.Dir == "" && len(f.Files) == 0 {
-		f.Dir = r.Dir()
+	var err error
+	if f, err = r.resolveFilter(f, "check index"); err != nil {
+		return IndexCheck{}, err
 	}
 	check, err := idx.Check(f)
 	if err != nil {
@@ -117,7 +112,7 @@ func (r *Runtime) Export(w io.Writer, f tracekit.QueryFilter, opts ExportOptions
 		return ExportStats{}, nil
 	}
 	var err error
-	if f, err = r.exportFilter(f); err != nil {
+	if f, err = r.resolveFilter(f, "export"); err != nil {
 		return ExportStats{}, err
 	}
 	stats, err := tracekit.Export(w, f, opts)
@@ -134,7 +129,7 @@ func (r *Runtime) ExportFile(path string, f tracekit.QueryFilter, opts ExportOpt
 		return ExportStats{}, nil
 	}
 	var err error
-	if f, err = r.exportFilter(f); err != nil {
+	if f, err = r.resolveFilter(f, "export"); err != nil {
 		return ExportStats{}, err
 	}
 	stats, err := tracekit.ExportFile(path, f, opts)
@@ -142,16 +137,4 @@ func (r *Runtime) ExportFile(path string, f tracekit.QueryFilter, opts ExportOpt
 		return stats, fmt.Errorf("tracekitx: export: %w", err)
 	}
 	return stats, nil
-}
-
-func (r *Runtime) exportFilter(f tracekit.QueryFilter) (tracekit.QueryFilter, error) {
-	if f.Dir != "" {
-		if info, err := os.Stat(f.Dir); err == nil && !info.IsDir() {
-			return f, fmt.Errorf("tracekitx: export: dir %q is a file; use Files for a single segment", f.Dir)
-		}
-	}
-	if f.Dir == "" && len(f.Files) == 0 {
-		f.Dir = r.Dir()
-	}
-	return f, nil
 }
