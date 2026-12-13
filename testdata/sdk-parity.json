@@ -165,5 +165,31 @@
       "ok": true,
       "ratio": 0.25
     }
+  },
+  "differences": {
+    "level_case": {
+      "input": "WARN",
+      "go_ok": false,
+      "python_ok": true
+    },
+    "relative_time": {
+      "input": "10m",
+      "go_ok": false,
+      "python_ok": true
+    },
+    "load_events": {
+      "go_error": true,
+      "python_load_events_ok": true,
+      "python_scan_error": true
+    },
+    "query_error": {
+      "go_prefix": "tracekitx: query:",
+      "go_location": true,
+      "python_location": true
+    },
+    "export_elapsed": {
+      "go_unit": "duration",
+      "python_unit": "seconds"
+    }
   }
 }
