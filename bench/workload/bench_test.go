@@ -2,6 +2,7 @@ package workload
 
 import (
 	"io"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -322,6 +323,68 @@ func BenchmarkScanWindowIndexedFixedWorkload(b *testing.B) {
 		}
 		if n != want {
 			b.Fatalf("matched = %d, want %d", n, want)
+		}
+	}
+	b.StopTimer()
+	b.ReportMetric(float64(b.N*want)/b.Elapsed().Seconds(), "matched/s")
+}
+
+// BenchmarkLoadSegmentIndexFixedWorkload measures reading a persisted index.
+func BenchmarkLoadSegmentIndexFixedWorkload(b *testing.B) {
+	_, f, _ := windowCorpus(b)
+	idx, err := tracekit.BuildSegmentIndex(f)
+	if err != nil {
+		b.Fatal(err)
+	}
+	path := filepath.Join(b.TempDir(), tracekit.SegmentIndexFilename)
+	if err := idx.Save(path); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		loaded, err := tracekit.LoadSegmentIndex(path)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if len(loaded.Segments) != len(idx.Segments) {
+			b.Fatalf("segments = %d, want %d", len(loaded.Segments), len(idx.Segments))
+		}
+	}
+}
+
+// BenchmarkExportWindowUnindexedFixedWorkload streams only the tail time
+// window but opens and scans every segment. It is the cache-off baseline for
+// the streaming export path.
+func BenchmarkExportWindowUnindexedFixedWorkload(b *testing.B) {
+	exportWindowBenchmark(b, false)
+}
+
+// BenchmarkExportWindowIndexedFixedWorkload reuses a prebuilt segment index so
+// Export can skip segments outside the time window before decoding them.
+func BenchmarkExportWindowIndexedFixedWorkload(b *testing.B) {
+	exportWindowBenchmark(b, true)
+}
+
+func exportWindowBenchmark(b *testing.B, useIndex bool) {
+	spec, f, want := windowCorpus(b)
+	if useIndex {
+		idx, err := tracekit.BuildSegmentIndex(f)
+		if err != nil {
+			b.Fatal(err)
+		}
+		f.Index = idx
+	}
+	b.SetBytes(spec.Bytes)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		stats, err := tracekit.Export(io.Discard, f, tracekit.ExportOptions{})
+		if err != nil {
+			b.Fatal(err)
+		}
+		if int(stats.Written) != want {
+			b.Fatalf("written = %d, want %d", stats.Written, want)
 		}
 	}
 	b.StopTimer()
