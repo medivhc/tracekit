@@ -22,6 +22,7 @@
 | 性能基准 | [性能基准](benchmarks.md) | ring 写入、Query QPS、CLI/SDK/桥端到端、固定负载集 ingest/query |
 | v0.4 规划 | [v0.4 路线图](v04-roadmap.md) | 兼容 minor 的范围、里程碑、五项目升级顺序与开放问题 |
 | 后续路线图 | [v0.4 之后的路线图](ROADMAP.md) | T-27 迭代方向：SDK 段级索引缓存与流式批量导出 |
+| 缓存与批量导出 | [SDK 段级索引缓存与流式批量导出](sdk-cache-export.md) | `tracekit index`、Go `QueryFilter.Index`、`Runtime.Export/ExportFile` |
 
 ## 快速开始
 
