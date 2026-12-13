@@ -1,6 +1,6 @@
 # tracekit 性能基准
 
-> 测量日期：2026-12-12（历史基线）/ 2026-12-13（P24、P44、P44-B、P44-C、P32、T-30、T-31、T-32）　代码：`main`
+> 测量日期：2026-12-12（历史基线）/ 2026-12-13（P24、P44、P44-B、P44-C、P32、T-30、T-31、T-32、T-33）　代码：`main`
 > （含 T-08/T-09）+ T-14
 > 版本：v0.4.0（数值基线见各节日期）　目的：给出可复现的 ring 写入、并发、查询 QPS、SDK 与
 > CLI 端到端基线；绝对耗时是趋势数据，不是 CI 门槛。
@@ -1984,3 +1984,112 @@ go test -run '^$' \
   该场景基线，不需要重测。
 - 本轮没有修改运行时或导出/索引实现，`bench/baseline.json` 未刷新；后续若
   优化索引格式或导出缓冲，使用 22.1 的命令按 3×5 交替顺序复测即可。
+
+## 23. T-33 段索引缓存基准复核与 Python SDK 对照
+
+> 测量：2026-12-13（T-33 轮次），分支 `t33-bench-audit`，基于
+> `main@d40a0f4`（T-32 合入后）。本机 Go 1.23.1 / Python 3.8.10、i7-12700
+> （20 线程）、32 GB、Linux 5.15、NVMe。目的：独立复跑 §22 的 Go cache
+> on/off 数字，并给 Python SDK 增加同形态的段索引缓存基准，确认两种语言在
+> 窗口扫描与窗口导出上的收益方向和量级一致。
+>
+> **代码范围**：新增 `sdk/python/bench/bench_index.py`（Python 侧 cache
+> on/off 基准）及本页；Go 运行时、导出编码器、索引实现和
+> `bench/baseline.json` 均未改动，§14 的 10% 门禁基线继续有效。
+>
+> **语料与窗口**：Go 继续使用 §20/§21/§22 的确定性 20,000 事件（5.15 MB，
+> 256 KiB 一段，共 20 段），`Since = BaseTime + 18s` 命中最后 2 段 2,000 条。
+> Python 使用 `bench_read.py` 的 20,000 事件生成器写成 20 个 1,000 事件的
+> 分段（4.21 MB），同一 18s 窗口命中最后 2 段 2,000 条。两种语言的语料字段
+> 与分段方式不同，因此**只比较各自 cache 开/关的比值**，绝对毫秒不跨语言
+> 比较。导出均写入丢弃 sink（Go `io.Discard`、Python `_NullSink`）。
+
+### 23.1 复现命令
+
+```bash
+# Go：3 轮 × 5 样本，每轮跑 scan / export / index 三组
+cd bench/workload
+for r in 1 2 3; do
+  go test -run '^$' \
+    -bench 'BenchmarkScanWindow(Unindexed|Indexed)FixedWorkload$' \
+    -benchmem -benchtime=1s -count=5 .
+  go test -run '^$' \
+    -bench 'BenchmarkExportWindow(Unindexed|Indexed)FixedWorkload$' \
+    -benchmem -benchtime=1s -count=5 .
+  go test -run '^$' \
+    -bench 'Benchmark(Build|Load)SegmentIndexFixedWorkload$' \
+    -benchmem -benchtime=1s -count=5 .
+done
+
+# Python：3 轮 × 5 样本，脚本自行生成并清理临时语料
+cd ../..
+for r in 1 2 3; do
+  PYTHONPATH=sdk/python python3 sdk/python/bench/bench_index.py --runs 5
+done
+```
+
+### 23.2 Go 复核：与 §22 同档
+
+| 基准 | 每轮中位（r1 / r2 / r3） | 15 样本中位 | 全范围 | 分配 |
+| --- | --- | ---: | ---: | --- |
+| `ScanWindowUnindexedFixedWorkload`（缓存关） | 115.6 / 117.6 / 83.3 ms | **115.1 ms** | 79.7–127.8 ms | 48.0 MB/op，878k allocs |
+| `ScanWindowIndexedFixedWorkload`（缓存开） | 15.6 / 15.7 / 16.4 ms | **15.7 ms** | 11.7–18.0 ms | 6.5 MB/op，118k allocs |
+| `ExportWindowUnindexedFixedWorkload`（缓存关） | 125.4 / 88.4 / 120.2 ms | **120.2 ms** | 87.7–134.1 ms | 50.0 MB/op，921k allocs |
+| `ExportWindowIndexedFixedWorkload`（缓存开） | 23.0 / 20.0 / 22.3 ms | **22.0 ms** | 17.0–24.8 ms | 8.5 MB/op，161k allocs |
+| `BuildSegmentIndexFixedWorkload`（冷构建） | 116.4 / 82.9 / 120.6 ms | **109.1 ms** | 81.1–140.3 ms | 48.1 MB/op，878k allocs |
+| `LoadSegmentIndexFixedWorkload`（磁盘加载） | 0.102 / 0.106 / 0.119 ms | **0.112 ms** | 0.100–0.124 ms | 41 KB/op，479 allocs |
+
+- **比值与 §22 一致**：时间窗扫描三轮同轮比值 **7.40× / 7.47× / 5.10×**
+  （15 样本合计 **7.32×**），§22 为 7.10×；窗口导出 **5.45× / 4.42× /
+  5.38×**（15 样本 **5.46×**），§22 为 5.16×。方向与量级相同，均远超 10%
+  门槛。
+- **绝对毫秒受共享主机负载影响**：本轮测量期间负载约 4，r3 时明显下降，
+  无缓存扫描降到 83.3 ms，而有缓存仍约 16 ms，所以 r3 比值偏低；§22 记录的
+  无缓存扫描中位为 92.4 ms，本轮为 115.1 ms。开/关在同一轮内紧邻执行，
+  页缓存状态相近；判断收益优先看同轮比值，不把绝对差当作回归。
+- **分配不变**：扫描 48.0 MB/878k → 6.5 MB/118k（**-86.5%**），导出
+  50.0 MB/921k → 8.5 MB/161k（字节 **-83.1%**、分配数 **-82.5%**），与
+  §22.5 相同。
+- **冷构建与加载同档**：冷构建 109.1 ms（5.45 ms/段），§22 为 106.6 ms；
+  持久化加载 0.112 ms，§22 为 0.169 ms。加载成本仍远低于一次窗口扫描。
+
+### 23.3 Python SDK：cache on/off
+
+| 场景 | 每轮中位（r1 / r2 / r3） | 中位 | 全范围 | 吞吐 |
+| --- | --- | ---: | ---: | ---: |
+| `scan-window-off` | 142.67 / 146.26 / 145.84 ms | **145.84 ms** | 141.39–149.59 ms | 13.7k matched/s |
+| `scan-window-on` | 15.42 / 15.27 / 15.19 ms | **15.27 ms** | 15.00–16.07 ms | 131.0k matched/s |
+| `export-window-off` | 171.05 / 175.80 / 172.18 ms | **172.18 ms** | 169.74–176.05 ms | 11.6k matched/s |
+| `export-window-on` | 41.42 / 42.41 / 41.38 ms | **41.42 ms** | 41.09–43.39 ms | 48.3k matched/s |
+| `scan-full-off` | 147.41 / 151.60 / 152.11 ms | **151.60 ms** | 146.20–155.08 ms | 131.9k matched/s |
+| `scan-full-on` | 148.41 / 151.57 / 150.53 ms | **150.53 ms** | 147.53–152.07 ms | 132.9k matched/s |
+| `export-full-off` | 413.64 / 422.74 / 412.82 ms | **413.64 ms** | 408.97–427.50 ms | 48.4k matched/s |
+| `export-full-on` | 417.37 / 426.35 / 413.91 ms | **417.37 ms** | 412.09–433.22 ms | 47.9k matched/s |
+| `build-index` | 154.52 / 159.16 / 159.49 ms | **159.16 ms** | 153.68–159.69 ms | 7.96 ms/段 |
+| `load-index` | 0.10 / 0.10 / 0.10 ms | **0.10 ms** | 0.09–0.12 ms | 20 段 |
+
+- **窗口扫描 9.58×、窗口导出 4.15×**：三轮同轮比值分别
+  **9.25× / 9.58× / 9.60×** 和 **4.13× / 4.15× / 4.16×**，比 Go 的扫描
+  收益更高、导出收益略低，但方向完全一致。Python 的窗口导出在 41.4 ms 中
+  仍有约 26 ms 是 2,000 条事件的 JSON 编码（纯索引扫描为 15.3 ms），编码
+  占比高于 Go（22.0 ms 中约 6.3 ms）。
+- **全量扫描/导出不受索引影响**：四组比值在 **0.99–1.01×** 之间，符合
+  “索引只跳过与过滤条件无关的分段”的语义；全量场景继续使用 §20.2 的基线。
+- **摊销门槛约 1.2 次窗口操作**：冷构建 159.2 ms（7.96 ms/段），一次窗口
+  扫描节省 130.6 ms、一次窗口导出节省 130.8 ms，约 **1.2 次**即可摊平；
+  把索引落盘后加载仅 0.10 ms，重复查询/导出应立即复用。
+- **跨语言只比比值**：Python 语料为 4.21 MB、按 1,000 事件分段，Go 为
+  5.15 MB、按 256 KiB 分段，且事件字段不同；Python 有缓存扫描 15.3 ms 与
+  Go 15.7 ms 接近，不应据此推断 Python 扫描已与 Go 等价。
+
+### 23.4 结论
+
+- **Go 与 Python 都验证了段索引缓存的收益**：窗口扫描和窗口导出显著加速，
+  全量操作保持中性；没有发现回归或语义分叉。
+- **§22 的 Go 数字可复现**：本轮 15 样本比值 7.32× / 5.46× 与 §22 的
+  7.10× / 5.16× 同档，差异来自主机负载与采样抖动；分配数完全一致。
+- **缓存策略不变**：重复执行的窗口查询/导出构建并复用索引（优先持久化后
+  加载）；一次性全量导出不额外构建索引。`bench/baseline.json` 未刷新，
+  §14 门禁继续有效。
+- 若后续修改索引格式、Python 导出编码或 Go 导出缓冲，按 23.1 的命令各跑
+  3 轮，先看同轮 on/off 比值，再决定是否更新基线。

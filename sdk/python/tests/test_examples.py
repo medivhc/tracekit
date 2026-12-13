@@ -299,6 +299,16 @@ class ExamplesRunnableTest(unittest.TestCase):
         self.assertIn("query-limit100", proc.stdout)
         self.assertIn("sha256=", proc.stdout)
 
+        proc = _run("sdk/python/bench/bench_index.py",
+                    "--events", "2000", "--segment-events", "500",
+                    "--runs", "1")
+        self.assertIn("scan-window-off", proc.stdout)
+        self.assertIn("scan-window-on", proc.stdout)
+        self.assertIn("export-window-off", proc.stdout)
+        self.assertIn("export-window-on", proc.stdout)
+        self.assertIn("build-index", proc.stdout)
+        self.assertIn("load-index", proc.stdout)
+
     def test_benchmark_smoke_key_paths(self) -> None:
         proc = _run("sdk/python/bench/bench_smoke.py", "--quick")
         self.assertIn("memory", proc.stdout)

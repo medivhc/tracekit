@@ -357,3 +357,97 @@ rg -n 'tracing\.(Event|Emit|Start)|EmitSpan|EmitRoot' \
   go1.25.5。
 - 目录核对时要把 audit `Action`、配置键、文件名排除；`api.request` 和
   `renewal.failed` 是本次发现的两个典型误判点。
+
+## 6. T-33 复核：分支快照与 main 前沿
+
+> 复核时间：2026-12-13（T-33 轮次）
+> tracekit 基线：`main@d40a0f4`（T-32 合入后）
+> 方法：先用 `python3 scripts/verify-wt-coverage.py --strict-head` 复核 §1
+> 记录的 `wt-tracekit` 快照；再按同一事件正则读取五仓 `main`，对照
+> `testdata/event-catalog.json`。全程只读，不修改五项目代码。
+
+### 6.1 快照与 main 对照
+
+`--strict-head` 通过，五个 `wt-tracekit` 分支 tip 与 §1 完全一致，说明本页
+的快照结论仍然可复现。但五仓 `main` 在本轮已明显前进：
+
+| 项目 | `wt-tracekit` | 快照目录 | `main` | main 目录 | 目录缺口 |
+| --- | --- | ---: | --- | ---: | --- |
+| platoon | `e5ca859` | 7/7 | `4911658` | 7/7 | 无 |
+| tun-cake | `9d36a3b` | 5/7 | `5a0628d` | 7/7 | `flow.new`、`runtime.export` |
+| agent-runtime | `cfcde1a` | 6/6* | `50442a4` | 6/6 | 分支的 `api.request` 仅 audit Action |
+| fwdstack | `de62409` | 5/7 | `1ae427c` | 7/7 | `tcp.conn.recover`、`trace.degraded` |
+| certwarden | `7e1e28a` | 4/7 | `20f65ef` | 7/7 | `alert.certificate.expiring`、`drill.result`、`renewal.failed` |
+
+\* agent-runtime 的 `api.request` 在分支里只作为 audit `Action` 出现，按
+trace 事件口径不应计入；`main` 已在 `internal/api/api.go:387` 用
+`tracing.Event(..., "api.request", ...)` 发出真实事件，因此 main 是 6/6。
+
+### 6.2 复核结论
+
+- **目录缺口主要来自分支滞后，不是 main 缺实现。** 除 agent-runtime 外，
+  其余四个项目的 main 都已补齐 §3 记录的目录缺口；tun-cake、fwdstack、
+  certwarden 的 `wt-tracekit` 分支只缺 main 已有的事件，不需要新写埋点。
+- **agent-runtime 是分支卫生问题。** 本地 `wt-tracekit` 比 `origin` 多 16 个
+  提交且未推送，分支不是 main 祖先，`go.mod` 仍 `replace ../tracekit`；
+  分支上的 `api.request` 只是 audit Action，真实 trace 事件随 main 才落地。
+- **platoon 无目录缺口。** 分支和 main 都是 7/7；分支只是 main 的祖先，
+  可随下一次合并自然刷新。
+- **§4 的非目录缺口仍在**：fwdstack CLI 未初始化 tracer、certwarden 续期
+  调度与业务子命令仍是 stub、platoon 缺 C/D 类事件等，本轮没有改变这些
+  结论。
+
+### 6.3 缺口修复清单
+
+| 优先级 | 项目 | 动作 | 完成标准 |
+| --- | --- | --- | --- |
+| P1 | tun-cake | 把 `main` 合入 `wt-tracekit`（或确认无独有提交后重置到 main）并推送 | 分支目录 7/7；`flow.new`、`runtime.export` 由 `tracing` 调用点产生；项目 trace 测试通过 |
+| P1 | fwdstack | 同上，合入 `main` 并推送 | 分支目录 7/7；补上 `tcp.conn.recover`、`trace.degraded`；CLI 接线另按 §4 的 P0 处理 |
+| P1 | certwarden | 同上，合入 `main` 并推送 | 分支目录 7/7；补上 3 个 alert/drill/renewal 事件；续期 stub 另按 §4 处理 |
+| P1 | agent-runtime | 把 `main` 合入 `wt-tracekit`，推送本地 16 个提交，并把 `go.mod` 的 `replace` 改为固定 tracekit 版本 | 分支出现真实 `tracing.Event(..., "api.request", ...)`；干净 clone 可构建；6/6 按 trace 口径计数 |
+| P2 | platoon | 可选：合入 `main` 后刷新或删除过期远端分支 | 分支不再是仅祖先的旧快照；目录保持 7/7 |
+| P2 | tracekit | 分支刷新后更新 `testdata/wt-coverage.json` 的 head/main_head/catalog，并重跑矩阵测试 | `TestWTCoverageMatrix` 与 `verify-wt-coverage.py` 均通过，`catalog.missing` 与实算一致 |
+
+> 修复分支时不要只看字符串：agent-runtime 的 audit `Action`、certwarden 的
+> `alert.renewal.failed` 与目录里的 `renewal.failed` 都属于命名/口径差异，
+> 需要按 trace 事件调用点确认后再更新矩阵。
+
+### 6.4 复核命令
+
+```bash
+cd /home/appen/repos/tracekit
+python3 scripts/verify-wt-coverage.py --strict-head
+go test -run TestWTCoverageMatrix -count=1 .
+```
+
+一次性查看五仓 `main` 前沿（不替代正式矩阵快照）：
+
+```bash
+cd /home/appen/repos/tracekit
+python3 - <<'PY'
+import importlib.util
+import json
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location(
+    "vw", "scripts/verify-wt-coverage.py")
+vw = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(vw)
+matrix = json.load(open("testdata/wt-coverage.json"))
+catalog = json.load(open("testdata/event-catalog.json"))
+want = {p["name"]: {e["name"] for e in p["events"]}
+        for p in catalog["projects"]}
+for project in matrix["projects"]:
+    repo = Path("/home/appen/repos") / project["name"]
+    events = vw.collect_events(
+        repo, "main", project.get("source_paths", ["."]))
+    missing = sorted(want[project["name"]] - events)
+    print(project["name"],
+          "%d/%d" % (len(want[project["name"]]) - len(missing),
+                     len(want[project["name"]])),
+          missing)
+PY
+```
+
+该脚本按源码字面量统计，不应用矩阵的 `audit_only` 排除；正式快照仍以
+`verify-wt-coverage.py` 和 `TestWTCoverageMatrix` 为准。

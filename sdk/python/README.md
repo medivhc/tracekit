@@ -571,6 +571,9 @@ PYTHONPATH=sdk/python python3 sdk/python/bench/bench_emit.py \
 # 读取：固定 20k 语料的 scan/query/filter/limit/aggregate
 PYTHONPATH=sdk/python python3 sdk/python/bench/bench_read.py --runs 5
 
+# 段索引缓存开/关：窗口扫描与窗口导出
+PYTHONPATH=sdk/python python3 sdk/python/bench/bench_index.py --runs 5
+
 # 轻量三路径（emit/query/stats）与 CI 冒烟
 PYTHONPATH=sdk/python python3 sdk/python/bench/bench_smoke.py --json
 PYTHONPATH=sdk/python python3 sdk/python/bench/bench_smoke.py --quick
