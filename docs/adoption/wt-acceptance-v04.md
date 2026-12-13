@@ -8,6 +8,7 @@
 > 机器可读快照：[`testdata/wt-acceptance-v04.json`](../../testdata/wt-acceptance-v04.json)
 > v0.4.0 发布前复核：见 §7（2026-12-13，T-22）
 > v0.5.0 发布候选复核：见 §8（2026-12-14，T-41）
+> 深化-11 只读回访：见 §9（2026-12-14，`git archive origin/main` 复跑）
 
 本文是 v0.4 的**接入验收起点**：先确认五个项目当前接的是什么版本、哪些行为
 已经被测试固定，再把升级到 v0.4.0 的真实成本按项目拆开。结论先行：
@@ -231,3 +232,18 @@ agent-runtime `v0.2.0`、fwdstack `v0.1.0`、certwarden `v0.1.0`），`--latest`
 索引/导出/查询加法与 `v:1` 线格式没有改变既有接入契约，兼容结论仍是
 **5/5 通过**。快照 `tracekit.version`/`commit` 同步为 `0.5.0`/`6a5612a`，
 五个项目的 `HEAD`、`pin` 与 `latest_compat_result` 未变。
+
+## 9. 深化-11 只读回访（当前 `origin/main`）
+
+T-41 之后五仓 `main` 又各自前进；本轮改用 `git archive origin/main` 导出到
+`/tmp/opencode/deepen11` 复跑，避免混入下游工作区的未提交改动。结论：
+
+- platoon / tun-cake / agent-runtime / fwdstack 的 tracing 合同继续通过；
+- certwarden 的 `internal/tracing`、`internal/alerts`、`internal/backup`
+  通过，但同一 `origin/main` 上的 `internal/certutil` 合并事故导致
+  `api`/`acme`/`renewal`/`drill`/`cmd` 构建失败（下游 P0，与 tracekit 无关）；
+- 五个项目仍未升级到 v0.5.0；fwdstack CLI 仍未接线，agent-runtime 仍缺
+  `process.stop`。
+
+完整证据、依赖矩阵与“本轮关闭 / 仍在下游 / 本轮新发现”的分类见
+[`deepen-11-sweep.md`](deepen-11-sweep.md)。

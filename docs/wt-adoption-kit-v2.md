@@ -39,6 +39,14 @@ v2 相对 v1 的变化：
 版本一致性由 `TestReleaseMetadata` 与 Python `test_version_sync.py` 校验；
 升级时不要只改 `go.mod` 或 `pyproject.toml` 其中一处。
 
+> **下游现状（2026-12-14 只读回访）**：五个项目仍分别停留在 platoon
+> vendored 0.2.0、tun-cake vendored 0.3.0、agent-runtime v0.2.0、
+> fwdstack v0.1.0、certwarden v0.1.0。v0.5.0 候选对 tracing 面兼容，
+> 但版本升级与 fwdstack CLI 接线仍由下游推进；certwarden 当前
+> `origin/main` 还有一处与本项目无关的 `internal/certutil` 构建事故。
+> 证据与问题回收见
+> [深化-11 五项目接入回访](adoption/deepen-11-sweep.md)。
+
 ## 3. 10 分钟接入
 
 ### 3.1 Go 服务
@@ -217,6 +225,7 @@ PYTHONPATH=sdk/python TRACEKIT_BIN=/tmp/tracekit \
 ## 10. 相关文档
 
 - [五项目接入总览](adoption/README.md) · [接入指南 v2（实测）](integration-guide-v2.md)
+- [深化-11 五项目接入回访](adoption/deepen-11-sweep.md) · [W-T 事件覆盖抽查](wt-coverage-audit.md)
 - [SDK 接入 5 步](sdk-quickstart.md) · [SDK 总览](sdk/README.md)
 - [Go SDK 使用指南](sdk/go.md) · [Python SDK 文档站](python-sdk/index.md)
 - [查询 CLI 指南](query-cli-guide.md) · [性能基准](benchmarks.md)

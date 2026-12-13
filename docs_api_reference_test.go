@@ -25,20 +25,20 @@ var apiReferencePages = []struct {
 	{
 		file:     "docs/api-reference/core.md",
 		title:    "# 核心 Go 包 API 参考",
-		symbols:  []string{"func Init(Config)", "func Query(QueryFilter)", "`QueryFilter`", "`Sink`", "ErrClosed"},
-		headings: []string{"## 1. 生命周期与包级入口", "## 4. 查询 API", "## 5. 存储后端"},
+		symbols:  []string{"func Init(Config)", "func Query(QueryFilter)", "`QueryFilter`", "`Sink`", "ErrClosed", "BuildSegmentIndex", "ExportFile", "NewEventEncoder", "ScanWithStats", "EncodedKVBytes"},
+		headings: []string{"## 1. 生命周期与包级入口", "## 4. 查询 API", "### 4.1 段级索引", "### 4.2 流式批量导出", "## 5. 存储后端"},
 	},
 	{
 		file:     "docs/api-reference/go-sdk.md",
 		title:    "# Go embed SDK `tracekitx` API 参考",
-		symbols:  []string{"func InitFromEnv", "func New", "Runtime", "Middleware", "CERTWARDEN_TRACE_DIR"},
-		headings: []string{"## 2. `Config`", "## 3. `Runtime` 方法", "## 4. 环境变量"},
+		symbols:  []string{"func InitFromEnv", "func New", "Runtime", "Middleware", "CERTWARDEN_TRACE_DIR", "BuildIndex", "LoadIndex", "CheckIndex", "ExportFile"},
+		headings: []string{"## 2. `Config`", "## 3. `Runtime` 方法", "### 3.5 段索引与批量导出", "## 4. 环境变量"},
 	},
 	{
 		file:     "docs/api-reference/python.md",
 		title:    "# Python SDK `tracekit_embed` API 参考",
-		symbols:  []string{"`Tracer`", "`Reader`", "QueryFilter", "AggResult", "TracekitError"},
-		headings: []string{"## 2. 写入端", "## 3. 读取端", "## 5. 异常"},
+		symbols:  []string{"`Tracer`", "`Reader`", "QueryFilter", "AggResult", "TracekitError", "IndexCheck", "Reader.check_index"},
+		headings: []string{"## 2. 写入端", "## 3. 读取端", "### 3.4 段级索引与流式导出", "## 5. 异常"},
 	},
 	{
 		file:     "docs/api-reference/cli.md",

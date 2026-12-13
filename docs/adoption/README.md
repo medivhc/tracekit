@@ -94,21 +94,25 @@ go test ./example/adoption/tun-cake -count=1 -v
 一致；随后用 `go run` 执行指南里印出的命令，并用 `tracekit.Query` 断言关键
 事件确实落盘。文档改了、代码没改（或反过来）都会让测试失败。
 
-## 状态（v0.4 验收复核，2026-12-13）
+## 状态（深化-11 只读回访，2026-12-14）
 
-| 项目 | `main` | 合入 main | 依赖形态 | 备注 |
-| --- | --- | --- | --- | --- |
-| platoon | `497c289` | ✅ | vendored Python SDK v0.2.0 | 默认关闭，需显式开启；升级见验收复核 |
-| tun-cake | `3c7c39c` | ✅ | vendored `third_party/tracekit` v0.3.0 | 热路径零分配；`VERSION`/`UPSTREAM`/副本需同步升级 |
-| agent-runtime | `74b4226` | ✅ | `replace` 到 github v0.2.0 | 独立 clone 可构建；缺 `process.stop` |
-| fwdstack | `ee72d1f` | ✅ | v0.1.0 | 包级埋点齐全；CLI 仍未接数据面（P0） |
-| certwarden | `03cbf43` | ✅ | v0.1.0 | ACME/HTTP 已完整接线；最新 SDK 兼容测试通过 |
+| 项目 | `origin/main` | 依赖形态 | 备注 |
+| --- | --- | --- | --- |
+| platoon | `e59a77f` | vendored Python SDK v0.2.0 | 默认关闭，需显式开启；tracing e2e 6 passed |
+| tun-cake | `cd1cf6e` | vendored `third_party/tracekit` v0.3.0 | 合同测试通过；`VERSION`/`UPSTREAM`/副本需同步升级 |
+| agent-runtime | `2ab999f` | `replace` 到 github v0.2.0 | `internal/api` tracing 合同通过；缺 `process.stop` |
+| fwdstack | `9bdd43e` | v0.1.0 | 包级埋点齐全；CLI 仍未接数据面（P0） |
+| certwarden | `01381a9` | v0.1.0 | tracing/alerts/backup 通过；`internal/certutil` 合并事故导致部分包构建失败（下游 P0） |
 
-本轮复核用最新 v0.3.2 SDK 覆盖旧 pin，五个项目的 tracing 行为测试全部通过，
-但**没有一个项目升到当前版本**。完整矩阵、反馈与升级清单见
-[`wt-acceptance-v04.md`](wt-acceptance-v04.md)；可重复执行
-`WT_ROOT=/home/appen/repos ./scripts/wt-acceptance.sh --latest`。
+本轮用 v0.5.0 候选覆盖旧 pin，五仓的事件类别与 tracing 面仍 5/5 达标，
+但**没有一个项目升到当前版本**。完整证据、依赖矩阵与“本轮关闭 / 仍在下游 /
+本轮新发现”的问题回收见
+[`deepen-11-sweep.md`](deepen-11-sweep.md)；历史 v0.4 快照保留在
+[`wt-acceptance-v04.md`](wt-acceptance-v04.md)。可重复执行
+`WT_ROOT=/home/appen/repos ./scripts/wt-acceptance.sh --latest`，但下游工作区
+若有未提交改动，应改用报告里的 `git archive origin/main` 只读复现。
 
-最近一次五项目回访（事件类别、生产接线与重构破坏检查）见
-[`sweep-2026-12.md`](sweep-2026-12.md)；后续动作与缺口见各指南末尾，总体差异见
+最近一次事件类别与生产接线回访见
+[`sweep-2026-12.md`](sweep-2026-12.md)；矩阵刷新见
+[`../wt-coverage-audit.md`](../wt-coverage-audit.md) §12；总体差异见
 [`../integration-guide-v2.md`](../integration-guide-v2.md)。

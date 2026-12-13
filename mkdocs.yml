@@ -114,6 +114,7 @@ nav:
       - 事件目录与字段预算: event-catalog.md
       - 接入指南 v2（实测）: integration-guide-v2.md
       - 回访：五项目接入（2026-12）: adoption/sweep-2026-12.md
+      - 深化-11 五项目接入回访: adoption/deepen-11-sweep.md
       - W-T 事件覆盖抽查（T-31）: wt-coverage-audit.md
       - W-T 使用一致性抽查（T-34）: wt-consistency-p34.md
       - W-T 接入稳定性复跑（T-34）: wt-stability-p34.md

@@ -36,6 +36,12 @@
 > [Go SDK v0.5 契约](sdk-api-v0.5.md) 统一到 `0.5.0`，六平台打包通过。
 > 正式 `v0.5.0` tag 待五项目 RC 试用后再推；详见
 > [T-41 v0.5 发布候选](t41-v05-rc.md)。
+>
+> **深化-11 回访（2026-12-14）**：在 T-43 之后补采样/tracing 开销基准
+> （[benchmarks §29](benchmarks.md)）、五项目 `origin/main` 只读回访
+> （[deepen-11-sweep](adoption/deepen-11-sweep.md)）与 API 参考补全。
+> 五仓事件覆盖仍 5/5 达标；fwdstack CLI 未接线与各仓版本漂移继续由下游
+> 推进，certwarden `origin/main` 的 `internal/certutil` 构建事故单独记录。
 
 ## 2. T-27 迭代：SDK 缓存与批量导出
 
