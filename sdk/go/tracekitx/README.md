@@ -145,6 +145,38 @@ if st.Rejected < 1 || !st.Closed {
 }
 ```
 
+## 跨语言一致性（与 Python SDK 对照）
+
+仓库把“同一输入必须得到同一输出”的读侧契约定成两份共享 fixture：
+[`testdata/contract-matrix.json`](../../../testdata/contract-matrix.json) 提供事件，
+[`testdata/sdk-parity.json`](../../../testdata/sdk-parity.json) 提供查询、聚合、
+导出与 emit 用例。`parity_test.go` 会让 Go SDK 和 Python SDK
+（[`parity_probe.py`](../../python/tests/parity_probe.py)）各跑一遍，并逐项
+比较四类结果：query 命中的 span 序列、`Aggregate`/`AggregateGroups` 行、
+导出字节、emit 后的 `kv`。修改过滤/聚合/编码语义时，两端必须同时通过。
+
+下面这段 Go 代码与 Python README 的同名示例会打印同一批 span 与同一组聚合
+计数：
+
+```go
+rt, err := tracekitx.New("parity", "./out")
+if err != nil { log.Fatal(err) }
+defer rt.Close()
+
+events, err := rt.Query(tracekit.QueryFilter{
+    Event: "http.*",
+    KV:    []tracekit.KVFilter{{Key: "dur", Op: ">=", Value: "1ms"}},
+})
+if err != nil { log.Fatal(err) }
+for _, ev := range events {
+    log.Println(ev.SpanID, ev.KV["status"])
+}
+
+row, err := rt.Aggregate(tracekit.QueryFilter{Event: "http.*"}, tracekitx.AggP95, "dur")
+if err != nil { log.Fatal(err) }
+log.Println(row.Events, row.Samples, row.Skipped, row.Value)
+```
+
 ## 字段预算校验
 
 `testdata/event-catalog.json` 的 `limits` 是字段预算模板。Emit 之前可以加载

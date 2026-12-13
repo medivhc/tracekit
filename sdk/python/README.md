@@ -508,6 +508,27 @@ tracer = Tracer(Config.from_env("CERTWARDEN", service="certwarden-agent"))
 `<PREFIX>_TRACE_FLUSH`）。`emit`/`emit_span` 的级别拼错也直接抛 `ValueError`，
 不再静默降级为 `info`。
 
+## 跨语言一致性（与 Go SDK 对照）
+
+`testdata/contract-matrix.json` 与 `testdata/sdk-parity.json` 是 Go/Python 共用
+的输入 fixture。Go 的
+[`parity_test.go`](../../sdk/go/tracekitx/parity_test.go) 驱动
+[`tests/parity_probe.py`](tests/parity_probe.py) 分别跑两端，
+逐项比较四类输出：query 命中的 span 序列、聚合行、导出字节、emit 的 `kv`。
+同一份目录在两端应得到同一结果：
+
+```python
+from tracekit_embed import Reader
+
+reader = Reader("./out")
+events = reader.query(event="http.*", kv=["dur>=1ms"])
+for ev in events:
+    print(ev.span, ev.kv.get("status"))
+
+row = reader.aggregate(mode="p95", field="dur", event="http.*")
+print(row.events, row.samples, row.skipped, row.value)
+```
+
 ## 与 Go SDK 的差异
 
 - Python 端是**便利优先**：每次 emit 会做 JSON 编码，不适合每秒百万级热路径；
