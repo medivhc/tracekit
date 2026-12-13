@@ -127,33 +127,69 @@ go run ./example/demo/seed -dir ./traces -events 2000 -seed 7
 `--limit` 取的是扫描顺序的前 N 条，不是最近 N 条；要最近 N 条请先缩小时间窗，
 或使用 `tracekit tail -f=false -n N` 的快照模式。
 
-## 4. 聚合
+## 4. 聚合查询实战
+
+> 目标：先用聚合回答“慢不慢、错在哪、量多大”，再决定要不要逐条看事件。
+> 下面 3 条命令都可直接复制，输出来自第 0 节的 `-seed 7` 数据；换目录时只改
+> `--dir`。更多配方（含 `avg`、按服务分组与 Python 对照）见
+> [聚合查询实战配方](query-aggregation-examples.md)。
+
+`--agg` 支持 `count|sum|avg|p95`，`--agg-field` 默认 `dur`，`--group-by` 支持
+`level|event|trace|span|parent|kv:KEY`，`--top` 在排序后截断。
+
+### 4.1 延迟尾部：按状态码看 p95
 
 ```bash
-# 最近 30 分钟 HTTP p95
 ./bin/tracekit query --dir ./traces --event 'http.request.done' \
-  --last 30m --agg p95 --agg-field dur --format text
-
-# DB 平均耗时，logfmt 供脚本采集
-./bin/tracekit query --dir ./traces --event 'db.query' \
-  --last 30m --agg avg --agg-field dur --format logfmt
-
-# 总字节数
-./bin/tracekit query --dir ./traces --event 'http.request.done' \
-  --last 30m --agg sum --agg-field bytes --format text
-
-# 错误按事件名分组，看谁在刷屏
-./bin/tracekit query --dir ./traces --last 1h --level error \
-  --agg count --group-by event --top 5 --format text
-
-# 按业务字段分组并导出 CSV
-./bin/tracekit query --dir ./traces --event 'db.query' --last 1h \
-  --agg p95 --agg-field dur --group-by 'kv:status' --format csv \
-  > db-p95-by-status.csv
+  --agg p95 --agg-field dur --group-by 'kv:status' --top 5 --format text
 ```
 
+```text
+p95 dur group=kv:status:404 = 39442169  events=12 samples=12 skipped=0
+p95 dur group=kv:status:500 = 35635444  events=11 samples=11 skipped=0
+p95 dur group=kv:status:200 = 33261873  events=260 samples=260 skipped=0
+```
+
+`dur` 的单位是纳秒；404/500 的 p95 反而高于 200，说明错误路径更慢。下一步用
+`--kv 'status>=500' --format text` 抽几条现场，结合 `err` 字段确认根因。
+
+### 4.2 错误分布：谁在刷错
+
+```bash
+./bin/tracekit query --dir ./traces --level error \
+  --agg count --group-by event --top 10 --format text
+```
+
+```text
+count group=event:http.request.done = 11  events=11 samples=11 skipped=0
+count group=event:db.query = 6  events=6 samples=6 skipped=0
+count group=event:ext.call = 4  events=4 samples=4 skipped=0
+```
+
+先按事件名定位刷屏者，再把 `--group-by event` 换成 `kv:svc` 或 `kv:status`
+做二次分组，就能回答“错误来自哪条链路、集中在哪个下游”。
+
+### 4.3 量级与导出：按状态码汇总响应字节
+
+```bash
+./bin/tracekit query --dir ./traces --event 'http.request.done' \
+  --agg sum --agg-field bytes --group-by 'kv:status' --format csv
+```
+
+```csv
+agg,field,group_by,group,value,events,samples,skipped
+sum,bytes,kv:status,200,1029640,260,260,0
+sum,bytes,kv:status,500,54814,11,11,0
+sum,bytes,kv:status,404,39575,12,12,0
+```
+
+CSV 表头固定，适合直接导入表格或 BI；需要落盘时在命令末尾加
+`> http-bytes-by-status.csv` 即可。
+
 聚合行含义：`events` 是命中数，`samples` 是参与计算的数值数，`skipped` 是缺失
-或非数值字段数；`p95` 用 nearest-rank，没有样本时 `value=0`。
+或非数值字段数；`p95` 用 nearest-rank，没有样本时 `value=0`。完整语义见
+[query CLI 实战指南](query-cli-guide.md#15-聚合) 与
+[聚合与导出教程](aggregation-export-tutorial.md)。
 
 ## 5. 管道与实时
 

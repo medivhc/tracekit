@@ -17,7 +17,7 @@
 | Python SDK | [Python SDK 文档站](python-sdk/index.md) | mkdocs 站点入口：安装、写入/读取、契约、基准 |
 | API 参考 | [API 参考](api-reference.md) | 核心 Go 包、Go/Python SDK、CLI 的符号与参数 |
 | 查询语法 | [query CLI 实战指南](query-cli-guide.md) | 过滤、时间窗、输出格式、聚合 |
-| 查询示例 | [查询示例索引](query-examples.md) | 按任务组织的可复制命令 |
+| 查询示例 | [查询示例索引](query-examples.md) | 按任务组织的可复制命令，含 3 条聚合实战配方 |
 | 输出稳定性 | [查询输出稳定性](query-output-stability.md) | 扫描/并列排序、序列化顺序与重复运行验证 |
 | 性能基准 | [性能基准](benchmarks.md) | ring 写入、Query QPS、CLI/SDK/桥端到端、固定负载集 ingest/query |
 | v0.4 规划 | [v0.4 路线图](v04-roadmap.md) | 兼容 minor 的范围、里程碑、五项目升级顺序与开放问题 |
@@ -109,7 +109,8 @@
 - [query CLI 实战指南](query-cli-guide.md)：**查询语法的权威说明**，含过滤、时间窗、
   输出格式、聚合和五个典型场景。
 - [查询示例索引](query-examples.md)：按“看错误、跟 trace、按字段过滤、导出、聚合、
-  管道、SQLite”组织的可复制命令，附深入阅读入口。
+  管道、SQLite”组织的可复制命令，附 p95/错误分布/字节汇总 3 条聚合实战与
+  可核对输出。
 - [stats / tail / agg 命令示例](query-stats-tail-agg.md)：三类非逐条查询各
   ≥2 条可复制命令，含有界快照、JSON 输出与 CSV 聚合。
 - [聚合查询实战配方](query-aggregation-examples.md)：按“先看量、再抓现场、后做
