@@ -48,7 +48,7 @@ from typing import (
     Union,
 )
 
-from ._errors import QueryError
+from ._errors import ExportError, QueryError
 from ._schema import Level, rfc3339_ns, try_parse_level
 
 # AggMode names the aggregate reducers understood by the CLI, Go SDK and this
@@ -1013,6 +1013,11 @@ class ExportStats:
     bytes: int = 0
     errors: int = 0
     elapsed: float = 0.0
+    # Scan counters used by ``_scan``. They are intentionally omitted from
+    # ``to_dict`` so the public export summary keeps the Go wire shape.
+    files: int = 0
+    lines: int = 0
+    bad_lines: int = 0
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -1023,6 +1028,20 @@ class ExportStats:
             "errors": self.errors,
             "elapsed": self.elapsed,
         }
+
+
+def _cancel_requested(cancel: Any) -> bool:
+    """Return true when a caller cancellation token is set.
+
+    ``cancel`` may be a callable, a ``threading.Event`` or any object exposing
+    ``is_set()``, matching the Go SDK's cancel channel convention.
+    """
+    if cancel is None:
+        return False
+    if callable(cancel):
+        return bool(cancel())
+    is_set = getattr(cancel, "is_set", None)
+    return bool(is_set()) if callable(is_set) else False
 
 
 def _normalize_export_format(format: str) -> str:
@@ -1212,6 +1231,7 @@ def _write_export(
     gzip_output: bool,
     columns: Optional[Sequence[str]],
     progress: Optional[Callable[[ExportStats], None]],
+    cancel: Any = None,
 ) -> ExportStats:
     started = time.monotonic()
     fmt = _normalize_export_format(format)
@@ -1234,8 +1254,9 @@ def _write_export(
         elif fmt == "csv":
             emit(_csv_row(cols))
         first = True
-        for event in _scan(f, scan_stats):
-            stats.matched += 1
+        for event in _scan(f, stats):
+            if _cancel_requested(cancel):
+                raise ExportError("export canceled")
             if fmt == "jsonl":
                 emit(_compact_json(_event_wire(event)) + "\n")
             elif fmt == "json-array":
@@ -1281,6 +1302,7 @@ def export(
     limit: int = 0,
     overwrite: bool = False,
     progress: Optional[Callable[[ExportStats], None]] = None,
+    cancel: Any = None,
     **kwargs: Any,
 ) -> ExportStats:
     """Stream matching events to a path or writable stream.
@@ -1294,6 +1316,8 @@ def export(
     qf = _coerce_filter(f, kwargs)
     if limit > 0:
         qf.limit = limit
+    if _cancel_requested(cancel):
+        raise ExportError("export canceled")
     if isinstance(dest, (str, os.PathLike)):
         path = os.fspath(dest)
         if not path:
@@ -1308,7 +1332,7 @@ def export(
         try:
             with os.fdopen(fd, "wb") as stream:
                 stats = _write_export(
-                    stream, qf, format, gzip, columns, progress)
+                    stream, qf, format, gzip, columns, progress, cancel)
         except BaseException:
             try:
                 os.unlink(tmp_path)
@@ -1317,7 +1341,7 @@ def export(
             raise
         os.replace(tmp_path, path)
         return stats
-    return _write_export(dest, qf, format, gzip, columns, progress)
+    return _write_export(dest, qf, format, gzip, columns, progress, cancel)
 
 
 class Reader:
@@ -1360,36 +1384,6 @@ class Reader:
         from ._index import load_segment_index
 
         return load_segment_index(path)
-
-    def export(
-        self,
-        stream: Any,
-        *,
-        format: str = "jsonl",
-        gzip: bool = False,
-        columns: Optional[Sequence[str]] = None,
-        limit: int = 0,
-        on_progress: Optional[Any] = None,
-        cancel: Optional[Any] = None,
-        **filter_kwargs: Any,
-    ) -> Any:
-        """Stream matching events to ``stream`` without collecting them.
-
-        Keyword-only options mirror Go ``ExportOptions``; all remaining
-        keywords are read filters (``event``, ``levels``, ``skip_bad``, ...).
-        """
-        from ._export import export
-
-        return export(
-            stream,
-            self.filter(**filter_kwargs),
-            format=format,
-            gzip=gzip,
-            columns=columns,
-            limit=limit,
-            on_progress=on_progress,
-            cancel=cancel,
-        )
 
     def export_file(
         self,
@@ -1456,18 +1450,23 @@ class Reader:
         limit: int = 0,
         overwrite: bool = False,
         progress: Optional[Callable[[ExportStats], None]] = None,
+        on_progress: Optional[Callable[[ExportStats], None]] = None,
+        cancel: Any = None,
         **kwargs: Any,
     ) -> ExportStats:
         """Stream this reader's matching events to *dest*.
 
         The filter keywords are the same as :meth:`scan`; ``dest`` may be a
         path or a writable stream. See :func:`export` for format and safety
-        semantics.
+        semantics. ``on_progress`` is an alias for ``progress`` so the
+        Go-shaped ``ExportOptions`` spelling also works here.
         """
+        if progress is None:
+            progress = on_progress
         return export(
             self.filter(**kwargs), dest, format=format, gzip=gzip,
             columns=columns, limit=limit, overwrite=overwrite,
-            progress=progress)
+            progress=progress, cancel=cancel)
 
     def aggregate(self, mode: AggMode = "avg", field: str = "dur", **kwargs: Any) -> "AggResult":
         return aggregate(self.filter(**kwargs), mode=mode, field=field)
