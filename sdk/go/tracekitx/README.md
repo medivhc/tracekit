@@ -64,11 +64,34 @@ rt.EmitContext(ctx, tracekitx.LevelInfo, "queue.enqueue",
 _ = span
 ```
 
-以上两段由仓库根目录的
-[`sdk_doc_examples_test.go`](../../../sdk_doc_examples_test.go) 直接提取并实跑
-（`go test . -run TestSDKDocGoExamples`）：除了编译，还会检查 `queue.enqueue`、
-`span.start`、`span.end` 等事件确实落盘。README 里的标识符或代码块顺序变化
-会让测试失败，避免示例漂移。
+## 聚合查询
+
+`Runtime.Query` 读原始事件；需要计数或数值聚合时用 `Aggregate` /
+`AggregateGroups`，返回类型化的 `AggResult`，字段与 CLI
+`tracekit query --agg --format json-array`、Python `AggResult` 完全一致：
+
+```go
+rt, err := tracekitx.New("myapp", "./out")
+if err != nil { log.Fatal(err) }
+defer rt.Close()
+
+// 空 Dir/Files 默认读 rt 的目录；filter 与 QueryFilter 相同。
+p95, err := rt.Aggregate(tracekit.QueryFilter{Event: "http.*"}, tracekitx.AggP95, "dur")
+if err != nil { log.Fatal(err) }
+fmt.Println(p95.Value, p95.Samples, p95.Skipped)
+
+rows, err := rt.AggregateGroups(
+    tracekit.QueryFilter{Event: "http.*"}, tracekitx.AggCount, "", "kv:status", 5)
+if err != nil { log.Fatal(err) }
+for _, row := range rows {
+    fmt.Println(row.Group, row.Value, row.Events)
+}
+```
+
+`count` 模式忽略 `field`；`sum`/`avg`/`p95` 缺少字段、非数值或非有限值会计入
+`Skipped`。分组结果按 `value` 降序、`group` 升序，`top > 0` 只保留前几行。
+聚合流式扫描分段，不会先把全部事件读进内存，且 `QueryFilter.Limit` /
+`SkipBad` 与 `Query` 语义一致。
 
 ## v0.3 语义
 
