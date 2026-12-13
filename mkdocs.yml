@@ -72,6 +72,7 @@ nav:
   - 首页: index.md
   - 路线图:
       - v0.4 之后的路线图（T-27）: ROADMAP.md
+      - T-40 v0.5 收口: t40-v05-closeout.md
       - T-27 发布后回归: t27-post-release.md
   - v0.4 规划:
       - 路线图与落地起步: v04-roadmap.md

@@ -11,14 +11,11 @@ version and remains `1`.
 
 ### Added
 
-- 文档站构建与体积门槛（T-40）：新增
-  [`scripts/docsite_budget.py`](scripts/docsite_budget.py)，在
-  `mkdocs build --strict` 后统计耗时、生成页数、HTML 总量与最大单页，并按
-  `DOCSITE_MAX_SECONDS`（默认 120s）、`DOCSITE_MIN_PAGES`（80）、
-  `DOCSITE_MAX_SITE_MB`（48）、`DOCSITE_MAX_PAGE_MB`（2）校验；
-  `scripts/verify-docsite.sh` 改走该门槛，Docs workflow 先跑
-  `scripts/tests/test_docsite_budget.py`。实测 85 页 / 6.7 MiB HTML / 最大
-  408 KB / 1.95s，记录在 [`docs/benchmarks.md`](docs/benchmarks.md) §27。
+- v0.5 收口规划（T-40）：新增
+  [`docs/t40-v05-closeout.md`](docs/t40-v05-closeout.md)，汇总 SDK 缓存健康
+  检查、W-T 巡检加固与文档站性能门槛三条工作流，逐项核对 v0.5 的正确性、
+  性能、内存、兼容性、文档与发布退出标准；`docs/ROADMAP.md` 的开放问题
+  已定稿，并明确剩余发布动作（`v0.5.0-rc` 试用、版本源与六平台打包）。
 - 五项目真实链路抽样与双 SDK 基准（T-37）：新增
   [`scripts/wt-live-smoke.sh`](scripts/wt-live-smoke.sh)，对 platoon
   pytest 闭环、tun-cake `--run` daemon、agent-runtime `serve`/healthz、
