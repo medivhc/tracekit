@@ -17,6 +17,17 @@ version and remains `1`.
   35 个事件整理成机器可读基线，并固定事件名 48B、单事件 kv 256B、级别枚举与
   `error`/HTTP 字段裁剪上限；`TestEventCatalog` 校验目录与验收快照、`ring.go`
   预算、mkdocs 导航和首页入口一致。
+- SDK 字段预算校验（T-24）：Go `tracekitx` 新增
+  `FieldBudget`/`EventCatalog`/`BudgetIssue`、`DefaultFieldBudget`、
+  `LoadEventCatalog`/`ParseEventCatalog` 以及 `Validate`/`ValidateProject`，
+  Python `tracekit_embed` 提供同名能力的 `FieldBudget`/`EventCatalog`/
+  `BudgetIssue`、`default_budget`、`load_event_catalog`/
+  `parse_event_catalog`。校验器读取
+  [`testdata/event-catalog.json`](testdata/event-catalog.json) 的 `limits`
+  模板，在 Emit 前报告事件名 48B、编码后 kv 256B、级别枚举与
+  `error`/HTTP 裁剪字段超限；目录基线外的事件只报 warning。新增
+  `tracekit.EncodedKVBytes`/`encoded_kv_bytes` 复用各自 Emit 的 JSON 编码，
+  并用 Go/Python 单测固定正常路径、超限路径与预算模板一致性。
 
 ## [0.4.0] - 2026-12-13
 

@@ -125,6 +125,10 @@ panic 记录 `http.request.panic` 后重新抛出。完整字段见
 | `Backend`、`BackendConfig`、`Sink`、`NDJSONBackend`、`SinkStats`、`SinkStatser` | `tracekit` 存储后端 |
 | `Str` / `Int` / `Uint` / `Bool` / `Float` / `Dur` | 零分配字段构造器 |
 | `Clip` | `func Clip(s string, n int) string`，按 UTF-8 边界截断 |
+| `FieldBudget` / `EventCatalog` / `BudgetIssue` | 字段预算模板、事件目录与校验结果；见 [事件目录](../event-catalog.md#4-sdk-字段预算校验工具t-24) |
+| `DefaultFieldBudget` / `LoadEventCatalog` / `ParseEventCatalog` | 默认 v0.4 预算、加载/解析目录 JSON |
+| `EventCatalog.Validate` / `EventCatalog.ValidateProject` | 校验事件名/kv/级别/裁剪字段；基线外事件为 warning |
+| `FieldBudget.Validate` | 只按预算模板校验，不查事件基线 |
 
 ## 6. 最小示例
 

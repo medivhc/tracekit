@@ -18,6 +18,17 @@ See sdk/python/README.md for the environment-variable form and the
 compatibility matrix with sdk/go/tracekitx.
 """
 
+from ._budget import (
+    BudgetIssue,
+    CatalogEvent,
+    CatalogProject,
+    EventCatalog,
+    FieldBudget,
+    default_budget,
+    encoded_kv_bytes,
+    load_event_catalog,
+    parse_event_catalog,
+)
 from ._errors import ErrClosed, ErrInvalidConfig, QueryError, TracekitError
 from ._schema import (
     Bool,
@@ -75,12 +86,17 @@ __all__ = [
     "AggMode",
     "AggResult",
     "Bool",
+    "BudgetIssue",
+    "CatalogEvent",
+    "CatalogProject",
     "Config",
     "Dur",
     "ErrClosed",
     "ErrInvalidConfig",
     "Event",
+    "EventCatalog",
     "Field",
+    "FieldBudget",
     "Float",
     "Int",
     "KVFilter",
@@ -101,13 +117,17 @@ __all__ = [
     "agg_results_to_csv",
     "decode_events",
     "decode_line",
+    "default_budget",
     "encode_event",
+    "encoded_kv_bytes",
+    "load_event_catalog",
     "load_events",
     "match_event",
     "match_event_name",
     "match_kv",
     "new",
     "parse_duration",
+    "parse_event_catalog",
     "parse_go_duration",
     "parse_id",
     "parse_kv_filter",

@@ -108,7 +108,12 @@ func appendFloatBounded(dst []byte, v float64, limit int) ([]byte, bool) {
 // appendField appends `"key":value` to dst without growing it beyond
 // maxKVBytes. The caller must pass a dst backed by the slot's fixed array.
 func appendField(dst []byte, f Field) ([]byte, bool) {
-	const limit = maxKVBytes
+	return appendFieldLimited(dst, f, maxKVBytes)
+}
+
+// appendFieldLimited is appendField with an explicit byte limit. A limit of
+// maxInt computes the unbounded encoding used by EncodedKVBytes.
+func appendFieldLimited(dst []byte, f Field, limit int) ([]byte, bool) {
 	d, ok := appendJSONStringBounded(dst, f.Key, limit)
 	if !ok {
 		return dst, false
@@ -142,6 +147,28 @@ func appendField(dst []byte, f Field) ([]byte, bool) {
 	default:
 		return dst, false
 	}
+}
+
+// EncodedKVBytes returns the size in bytes of fields as they are encoded into
+// the ring slot's kv object body, and whether that size fits within
+// maxKVBytes. The size includes the comma separators but not the surrounding
+// braces. It uses the same encoder as Emit, so a false result means Emit would
+// set trunc_kv for this field set.
+func EncodedKVBytes(fields []Field) (int, bool) {
+	buf := make([]byte, 0, 64)
+	for i := range fields {
+		start := len(buf)
+		if i > 0 {
+			buf = append(buf, ',')
+		}
+		var ok bool
+		buf, ok = appendFieldLimited(buf, fields[i], maxInt)
+		if !ok {
+			buf = buf[:start]
+			return len(buf), false
+		}
+	}
+	return len(buf), len(buf) <= maxKVBytes
 }
 
 // appendWireID writes a hex id with a 0x prefix.

@@ -14,6 +14,8 @@ from tracekit_embed import (
     Config, Tracer, Reader, QueryFilter, KVFilter,
     Event, AggResult, AggMode, Stats, Span, Level, Field,
     Str, Int, Uint, Bool, Float, Dur,
+    FieldBudget, EventCatalog, BudgetIssue,
+    default_budget, load_event_catalog, parse_event_catalog, encoded_kv_bytes,
     ErrClosed, ErrInvalidConfig, QueryError, TracekitError,
 )
 ```
@@ -87,6 +89,32 @@ Config(
 | `Span` | `Span(trace_id, id, parent_id=0, start_ns=0)` | `trace_id`、`id`、`parent_id`、`start_ns`；`is_zero()` |
 | `Field` | `Str/Int/Uint/Bool/Float/Dur(key, value)` | `key`、`value`；`Dur` 接受秒数或 `timedelta` |
 | `Level` | 枚举 | `TRACE`、`DEBUG`、`INFO`、`WARN`、`ERROR`、`FATAL`；`.wire` 返回小写名 |
+
+### 2.4 字段预算校验
+
+| 符号 | 说明 |
+| --- | --- |
+| `FieldBudget` | 目录 `limits` 模板：`event_name_bytes`、`kv_bytes`、`levels`、`clip_bytes` |
+| `EventCatalog` | 目录 JSON 的解析结果；`projects` 用于基线 warning |
+| `BudgetIssue` | 单条校验结果：`rule`、`field`、`detail`、`warning` |
+| `default_budget()` | v0.4 默认预算模板 |
+| `load_event_catalog(path)` / `parse_event_catalog(data)` | 读取/解析目录；缺 schema 或 budget 抛 `ValueError` |
+| `encoded_kv_bytes(fields)` | 与 `encode_event` 相同的紧凑 JSON kv 字节数（不含花括号） |
+| `EventCatalog.validate(event, level, *fields, project=None)` | 超限为 error，基线外事件为 warning |
+| `FieldBudget.validate(event, level, *fields)` | 只按预算模板校验 |
+
+```python
+from tracekit_embed import Level, Str, load_event_catalog
+
+catalog = load_event_catalog("testdata/event-catalog.json")
+issues = catalog.validate(
+    "queue.enqueue", Level.INFO, Str("flow", "f1"), project="tun-cake"
+)
+assert not [i for i in issues if not i.warning], issues
+```
+
+规则与 Go `tracekitx` 对齐，详见
+[事件目录 §4](../event-catalog.md#4-sdk-字段预算校验工具t-24)。
 
 ## 3. 读取端
 

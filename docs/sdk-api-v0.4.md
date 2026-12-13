@@ -7,7 +7,8 @@
 
 > **v0.4 加法**：`Aggregate`、`AggregateGroups` 与 `AggResult` 在 v0.4 线新增，
 > 不删改 v0.3 符号；pin 在 v0.3.x 的调用方仍可继续使用旧公开面。聚合语义见
-> §2.6 与 [Go SDK API 参考](api-reference/go-sdk.md#3-runtime-方法)。
+> §2.6 与 [Go SDK API 参考](api-reference/go-sdk.md#3-runtime-方法)。T-24 另加
+> 字段预算校验入口（`FieldBudget`/`EventCatalog`，见 §1），同样只做加法。
 
 本文固定 Go embed SDK 的公开面与行为语义。v0.4.x 内的变更只做加法；破坏性
 变更必须进入下一个 minor，并至少保留一个 minor 的弃用期。v0.4 相对 v0.3 没有
@@ -36,6 +37,10 @@ v0.3 语义。
 | `LevelTrace..LevelFatal` | 与核心级别一致 |
 | `Str/Int/Uint/Bool/Float/Dur` | 零分配字段构造器 |
 | `Clip` | 按 UTF-8 边界截断诊断字符串 |
+| `FieldBudget` / `EventCatalog` / `BudgetIssue` | v0.4 加法：目录 `limits` 预算模板、事件目录与结构化校验结果 |
+| `DefaultFieldBudget` / `LoadEventCatalog` / `ParseEventCatalog` | v0.4 加法：默认 v0.4 预算或加载目录；缺 schema/budget 时返回错误 |
+| `EventCatalog.Validate` / `EventCatalog.ValidateProject` | v0.4 加法：超限返回 error 级问题，目录基线外事件返回 warning |
+| `FieldBudget.Validate` | v0.4 加法：只校验字段预算，不查事件基线 |
 | `TraceID` | 从 context 取 `0x` trace id；无 span 返回 `""` |
 | `ErrClosed` | `Flush` 在关闭后返回的哨兵错误 |
 | `ErrInvalidConfig` | 配置校验失败（`Init`/`InitFromEnv` 包装）的哨兵错误 |
