@@ -180,6 +180,7 @@
 - [v0.4 之后的路线图](ROADMAP.md)：T-27 SDK 缓存/批量导出迭代的目标、工作流、里程碑、验收与开放问题。
 - [T-40 v0.5 收口](t40-v05-closeout.md)：缓存健康检查、W-T 巡检加固与文档站性能门槛的交付与 v0.5 退出标准核对。
 - [T-41 v0.5 发布候选](t41-v05-rc.md)：五项目 W-T 巡检复跑、`main_head` 刷新、版本/发布物定稿与六平台打包。
+- [T-43 v0.5 发布前终检](t43-release-final.md)：t42 双 SDK 的 import、`stats`/`tail`/`agg` 与异常路径复跑，release notes 定稿。
 - [T-27 发布后回归](t27-post-release.md)：v0.4.0 发布后的基准 JSON、文档站构建与打包核验记录。
 - [设计文档 DESIGN](DESIGN.md)：事件模型、ring buffer、落盘与查询实现。
 - [发布流程](releasing.md)：版本号、tag、产物与回归清单。

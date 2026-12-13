@@ -74,6 +74,7 @@ nav:
       - v0.4 之后的路线图（T-27）: ROADMAP.md
       - T-40 v0.5 收口: t40-v05-closeout.md
       - T-41 v0.5 发布候选: t41-v05-rc.md
+      - T-43 v0.5 发布前终检: t43-release-final.md
       - T-27 发布后回归: t27-post-release.md
   - v0.4 规划:
       - 路线图与落地起步: v04-roadmap.md

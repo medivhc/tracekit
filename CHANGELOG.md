@@ -12,10 +12,22 @@ version and remains `1`.
 v0.5 是 v0.4 之后的兼容 minor：NDJSON schema 仍为 `v:1`，Go/Python SDK
 只做加法，新增段级索引缓存、流式批量导出与缓存健康检查。发布说明见
 [`docs/releases/v0.5.0.md`](docs/releases/v0.5.0.md)；本小节同时是
-v0.5.0 发布候选（RC）的验收记录。
+v0.5.0 发布候选（RC）与发布前终检的验收记录。
 
 ### Added
 
+- 发布前终检与 release notes 定稿（T-43）：在 `t42` 合并后的
+  `origin/main@1eed64e` 上复跑双 SDK 的 import、`stats`/`tail`/`agg` 与
+  异常路径回归（Go 16 条异常子用例 + `-race`，Python 22 条异常用例），
+  并跑 `go build/vet/test`、Python 309 例、docs/docsite、W-T audit 与六平台
+  打包；全部通过。`docs/releases/v0.5.0.md` 由 RC 收口为发布前定稿，
+  新增 [`docs/t43-release-final.md`](docs/t43-release-final.md) 记录检查矩阵。
+- 并行接入示例与双 SDK 回归（T-42）：新增
+  [`docs/sdk-parallel.md`](docs/sdk-parallel.md)、Go worker pool 与 Python
+  `ThreadPoolExecutor` 示例，以及
+  `sdk/go/tracekitx/parallel_regression_test.go`、
+  `sdk/python/tests/test_parallel_regression.py`；覆盖一个 tracer 共享写入、
+  contextvars/context 传播、关闭竞态、计数器与 ≥8 条异常路径。
 - 双 SDK 稳定性 sweep 与错误信息打磨（T-41）：Go/Python 各 10 轮独立进程
   重复测试 + `-race` 巡检 30/30 通过（281 个 Python 用例，22 skipped），
   数字与复现命令入档
