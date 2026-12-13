@@ -26,6 +26,13 @@ version and remains `1`.
 - 文档站全量导航（T-18）：`mkdocs.yml` 补齐历史发布、回归、审计、查询专题与
   v0.4 页面，`docs/index.md` 增加 v0.4 与验收复核入口；所有 `docs/**/*.md`
   均可从首页到达。
+- SDK README 示例实跑（p45-parallel）：新增根目录
+  [`sdk_doc_examples_test.go`](sdk_doc_examples_test.go)，从
+  `sdk/go/tracekitx/README.md` 与 `sdk/python/README.md` 直接提取前两个代码块
+  并执行——Go 覆盖 `tracekitx.New` 与 `InitFromEnv` + span，Python 覆盖
+  `new()` 与 `Config`/`span`；断言落盘 NDJSON 的 `v/ts_ns/level/event/kv`
+  形状及业务事件名。README 代码块顺序、标识符或导入变化会让测试失败，避免
+  示例再次漂移。
 - Python SDK 端到端运维示例（T-17）：新增
   [`config_preflight.py`](sdk/python/examples/config_preflight.py)、
   [`threaded_workers.py`](sdk/python/examples/threaded_workers.py) 与

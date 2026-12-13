@@ -64,6 +64,12 @@ rt.EmitContext(ctx, tracekitx.LevelInfo, "queue.enqueue",
 _ = span
 ```
 
+以上两段由仓库根目录的
+[`sdk_doc_examples_test.go`](../../../sdk_doc_examples_test.go) 直接提取并实跑
+（`go test . -run TestSDKDocGoExamples`）：除了编译，还会检查 `queue.enqueue`、
+`span.start`、`span.end` 等事件确实落盘。README 里的标识符或代码块顺序变化
+会让测试失败，避免示例漂移。
+
 ## v0.3 语义
 
 - `Version` 与 `tracekit.Version` 一致（当前 `0.3.2`）；`New`/`Init`/
