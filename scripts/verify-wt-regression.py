@@ -31,6 +31,7 @@ from wt_coverage_lib import (
     is_ancestor,
     load_json,
     short,
+    validate_matrix,
 )
 
 
@@ -64,6 +65,11 @@ def main() -> int:
         help="fail when snapshot events are missing from the audited revision",
     )
     parser.add_argument(
+        "--strict-main",
+        action="store_true",
+        help="fail when the audited revision differs from the matrix main_head",
+    )
+    parser.add_argument(
         "--json",
         action="store_true",
         help="write a machine-readable summary to stdout",
@@ -74,7 +80,23 @@ def main() -> int:
         parser.error(f"--min-categories must be between 1 and {len(CATEGORIES)}")
 
     matrix = load_json(Path(args.matrix))
-    catalog = load_json(root / matrix["catalog"])
+    catalog_path = matrix.get("catalog")
+    catalog = load_json(root / catalog_path) if isinstance(catalog_path, str) and catalog_path else {}
+    schema_problems = validate_matrix(matrix, catalog)
+    if schema_problems:
+        if args.json:
+            print(
+                json.dumps(
+                    {"valid": False, "problems": schema_problems},
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+        else:
+            print("FAIL matrix: schema validation")
+            for problem in schema_problems:
+                print(f"  - {problem}")
+        return 1
     catalog_events = {
         project["name"]: {event["name"] for event in project["events"]}
         for project in catalog["projects"]
@@ -133,6 +155,10 @@ def main() -> int:
 
         recorded_main = project.get("main_head", "")
         main_moved = bool(recorded_main and recorded_main != head)
+        if args.strict_main and main_moved:
+            problems.append(
+                f"matrix main_head {recorded_main} != audited {head}"
+            )
         reachable = None
         if recorded_main and is_ancestor(repo, head, recorded_main):
             reachable = True
@@ -164,6 +190,7 @@ def main() -> int:
                 "main_head": recorded_main,
                 "main_head_moved": main_moved,
                 "reachable_from_main": reachable,
+                "problems": problems,
             }
         )
         checked += 1

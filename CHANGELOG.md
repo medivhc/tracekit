@@ -11,14 +11,14 @@ version and remains `1`.
 
 ### Added
 
-- 段级索引健康检查（T-40）：`SegmentIndex.Check`（Go）与
-  `SegmentIndex.check`（Python）只读比较缓存与磁盘分段，返回
-  `fresh`/`stale`/`missing`/`untracked` 四类条目，便于确认缓存是否仍在
-  生效。`tracekit index --check [--index PATH] [--json]` 在需要重建时以非 0
-  退出，可直接用于巡检/CI；Go SDK 新增 `Runtime.CheckIndex`，Python 新增
-  `Reader.check_index`。`ScanStats` 增加 `IndexSkipped`（Python
-  `index_skipped`），报告本次扫描被索引跳过的分段数。详见
-  [`docs/sdk-cache-export.md`](docs/sdk-cache-export.md) §1.5。
+- W-T 覆盖率巡检加固（T-40）：`scripts/wt_coverage_lib.py` 新增
+  `validate_matrix()` 与事件名/级别/短哈希校验，两个巡检脚本在扫描前先校验
+  `testdata/wt-coverage.json` 与 `testdata/event-catalog.json` 的 schema；
+  `verify-wt-coverage.py` 增加 `--validate-only` 与 `--json`，
+  `verify-wt-regression.py` 增加 `--strict-main` 并在 JSON 中输出
+  `problems`。新增 `scripts/tests/test_wt_coverage_lib.py`（16 个离线单测）
+  与 `scripts/test-wt-audit.sh`，CI 新增 `wt-audit` job；加固说明写入
+  [`docs/wt-coverage-audit.md`](docs/wt-coverage-audit.md) §10。
 - 五项目真实链路抽样与双 SDK 基准（T-37）：新增
   [`scripts/wt-live-smoke.sh`](scripts/wt-live-smoke.sh)，对 platoon
   pytest 闭环、tun-cake `--run` daemon、agent-runtime `serve`/healthz、

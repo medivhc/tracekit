@@ -606,3 +606,35 @@ go test -run TestWTCoverageMatrix -count=1 .
 - **环境依赖**：tun-cake daemon 样本需要 root/CAP_NET_ADMIN；agent-runtime
   空数据目录会额外产生恢复/只读事件；tun-cake 关闭时的 `runner.error`
   是 TUN 关闭噪声，不影响 session 生命周期事件。
+
+## 10. T-40 巡检加固：schema 校验、离线单测与 JSON 输出
+
+> 加固时间：2026-12-14（T-40）
+> tracekit 基线：`origin/main@c143334`（T-37/T-38 已合入）
+> 脚本：[`scripts/test-wt-audit.sh`](../scripts/test-wt-audit.sh)、
+> [`scripts/wt_coverage_lib.py`](../scripts/wt_coverage_lib.py)
+
+§8/§9 的巡检依赖两份 JSON 基线：`testdata/wt-coverage.json` 与
+`testdata/event-catalog.json`。此前矩阵写错类别、事件名或 `head` 时，脚本
+只会“少查一些”，不会直接失败。T-40 把基线本身也纳入门禁：
+
+- `validate_matrix()` 校验矩阵/目录的公共 schema：A–E 类别、事件名正则与
+  48B 上限、`head`/`main_head` 短哈希、`catalog.expected` 与实际目录条数、
+  项目集合一致、级别拼写；纯内存实现，可离线运行。
+- `verify-wt-coverage.py` 支持 `--validate-only`（只校验基线）与 `--json`
+  （机器可读，含 `problems`、`missing_events`、`head_moved`）。
+- `verify-wt-regression.py` 增加 `--strict-main`：发布门槛可要求 `main_head`
+  与审计 revision 完全一致；JSON 结果也带 `problems`。
+- `scripts/test-wt-audit.sh` 跑 16 个共享库单测 + 基线 schema 校验，CI 的
+  `wt-audit` job 直接调用，不需要五个下游 checkout。
+
+```bash
+./scripts/test-wt-audit.sh
+python3 scripts/verify-wt-coverage.py --validate-only
+python3 scripts/verify-wt-coverage.py --strict-head --json
+python3 scripts/verify-wt-regression.py --ref main --strict-main --json
+```
+
+加固后本轮结果：基线 schema 通过；`--strict-head` 仍为 5/5 PASS；
+`--ref main --strict-drift` 仍只在 agent-runtime 因 3 个快照历史事件失败，
+与 §8.1 的记录一致。
