@@ -154,3 +154,25 @@ jobs:
         env:
           PYTHONPATH: sdk/python
         run: ./scripts/verify-quickstart.sh
+
+  bench-gate:
+    name: bench regression gate (>10%)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Fail on >10% benchmark regression
+        run: ./scripts/bench-gate.sh

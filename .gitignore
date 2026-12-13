@@ -10,6 +10,7 @@ __pycache__/
 /traces-agg/
 /dist/
 /bin/
+/site/
 *.test
 /tracekit
 

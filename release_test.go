@@ -51,6 +51,12 @@ func TestReleaseMetadata(t *testing.T) {
 			"sdk/README.md",
 			"sdk/python/README.md",
 			"docs/t06-python-sdk.md",
+			// SDK guides and the mkdocs site entry must not lag a version bump.
+			"docs/sdk/README.md",
+			"docs/sdk/go.md",
+			"docs/sdk/python.md",
+			"docs/python-sdk/index.md",
+			"docs/wt-adoption-kit-v2.md",
 		} {
 			body := readRepoFile(t, name)
 			if !strings.Contains(body, canonical) {

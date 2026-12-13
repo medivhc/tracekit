@@ -9,7 +9,32 @@ version and remains `1`.
 
 ## [Unreleased]
 
-暂无。
+### Added
+
+- Python SDK 文档站（T-16）：新增根目录 [`mkdocs.yml`](mkdocs.yml) 与
+  [`requirements-docs.txt`](requirements-docs.txt)，用 mkdocs-material 构建
+  文档站；新增 [`docs/python-sdk/index.md`](docs/python-sdk/index.md) 作为
+  Python SDK 站点入口（安装、写入/读取、配置、生命周期、基准与导航），
+  并在 `.github/workflows/docs.yml` 中校验链接/导航、`mkdocs build --strict`
+  并部署 GitHub Pages。
+- 基准回归门禁（T-16）：新增 [`bench/baseline.json`](bench/baseline.json)、
+  [`scripts/bench-gate.sh`](scripts/bench-gate.sh)、
+  `TestBenchRegressionGate` 与 `sdk/python/tests/test_bench_gate.py`。CI 的
+  `bench-gate` job 在 Go `Emit`/`EmitSpan`/`EmitRoot` 或 Python emit/scan/
+  filter/limit/p95 比基线劣化超过 10% 时阻断合并；普通 `go test ./...` 与
+  unittest 默认跳过，保持确定性。数字与刷新流程见
+  [`docs/benchmarks.md`](docs/benchmarks.md) §14 与
+  [`bench/README.md`](bench/README.md)。
+- W-T 接入包使用指南 v2（T-16）：新增
+  [`docs/wt-adoption-kit-v2.md`](docs/wt-adoption-kit-v2.md)，把安装、版本
+  矩阵、5 个项目落点、事件契约、验证门禁、灰度回滚与常见问题收敛到一页，
+  并接入文档索引与 mkdocs 导航。
+
+### Fixed
+
+- SDK 文档版本同步（T-16）：`docs/sdk/README.md`、`docs/sdk/go.md`、
+  `docs/sdk/python.md` 的当前版本从 `0.3.1` 更新到 `0.3.2`，与
+  `sdk/VERSION`、README 和 API 参考保持一致。
 
 ## [0.3.2] - 2026-12-13
 

@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "version": "v0.3.2",
+  "measured_at": "2026-12-13",
+  "threshold": 0.10,
+  "note": "Baselines come from docs/benchmarks.md §12 (Go hot path) and §13/§13.6 (Python SDK). A current metric may be at most threshold worse than the value here; throughput metrics use higher-is-better. Refresh only after a reviewed, intentional performance change.",
+  "go": {
+    "emit_ns": 116.2,
+    "emit_span_ns": 119.3,
+    "sdk_emit_ns": 111.1
+  },
+  "python": {
+    "emit_memory_eps": 121500,
+    "emit_persist_eps": 118000,
+    "scan_eps": 180000,
+    "query_filtered_eps": 175000,
+    "query_limit100_qps": 1600,
+    "agg_p95_eps": 145000
+  }
+}

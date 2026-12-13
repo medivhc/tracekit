@@ -54,10 +54,20 @@ replace medivhc/tracekit => github.com/medivhc/tracekit vX.Y.Z
 
    # 或一条命令完成 Python import/核心调用/CLI 冒烟 + 上述套件
    ./scripts/verify-python-sdk.sh
+
+   # 文档：链接/索引/mkdocs 导航 + 站点构建
+   pip install -r requirements-docs.txt
+   ./scripts/verify-docs.sh
+   ./scripts/verify-docsite.sh
+
+   # 性能：Go 热路径与 Python SDK 关键路径劣化 >10% 即失败
+   ./scripts/bench-gate.sh
    ```
 
    设置 `TRACEKIT_BIN` 后，Python 套件会额外运行 Go/Python/CLI 契约用例；
-   未设置时这些用例跳过。
+   未设置时这些用例跳过。CI 的 `bench-gate` 与 `Docs` job 是合并门禁，
+   分支保护里应把它们设为 required check；`bench-gate` 失败时先复跑确认，
+   不要通过改阈值绕过（见 [`bench/README.md`](../bench/README.md)）。
 
 5. 从干净目录做一次消费者冒烟（不要依赖本地 `replace` 缓存）：
 

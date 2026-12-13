@@ -852,3 +852,47 @@ emit 后调用；若调用方关心的是计数而不是快照内容，轮询间
   仍是约 70× 的纯 Python 序列化成本。
 - 本轮不改变任何运行时实现；数字用于 v0.3.2 发布前的基线复核，不是 CI
   门槛。`stats()` 的“空 ring”实际含 2 条内部事件，本节按观测值记录。
+
+## 14. 基准回归门禁（劣化 >10% 阻断合并）
+
+> 基线：2026-12-13（v0.3.2），Go 数字取 §12、Python 数字取 §13.2–§13.4 的
+> 区间下沿；机器与口径同 §12/§13。门禁只守“明显劣化”，不追求逐 ns 稳定。
+
+`bench/baseline.json` 是唯一基线，Go 与 Python 共用同一个 `threshold`
+（默认 `0.10`）。CI 的 `bench-gate` job 运行：
+
+```bash
+./scripts/bench-gate.sh
+```
+
+脚本分两段：
+
+1. `TRACEKIT_BENCH_GATE=1 go test -run '^TestBenchRegressionGate$' -count=1 -v .`
+   —— 对 `Emit`、`EmitSpan`、`tracekitx.EmitRoot` 各取 3 轮最优 ns/op，
+   超过基线 `+10%` 或出现非 0 分配即失败；
+2. `TRACEKIT_BENCH_GATE=1 ... test_bench_gate.py` —— 跑
+   `bench_smoke.py --json --runs 3`，对 Python 的 emit（内存/落盘）、
+   `scan-all`、`query-filtered`、`limit=100`、`agg p95` 六条 key path 检查
+   吞吐不低于基线 `-10%`。
+
+| 指标 | 基线 | 方向 |
+| --- | ---: | --- |
+| Go `BenchmarkEmit` | 116.2 ns/op | 越低越好 |
+| Go `BenchmarkEmitSpan` | 119.3 ns/op | 越低越好 |
+| Go `tracekitx.EmitRoot` | 111.1 ns/op | 越低越好 |
+| Python emit（内存） | 121,500 events/s | 越高越好 |
+| Python emit（落盘） | 118,000 events/s | 越高越好 |
+| Python `scan-all` | 180,000 events/s | 越高越好 |
+| Python `query-filtered` | 175,000 events/s | 越高越好 |
+| Python `limit=100` | 1,600 queries/s | 越高越好 |
+| Python `agg p95` | 145,000 events/s | 越高越好 |
+
+普通 `go test ./...` 与 Python unittest 会跳过门禁，保证日常测试确定性；
+只有 CI 的 `bench-gate` job 和显式设置 `TRACEKIT_BENCH_GATE=1` 时才执行。
+共享机器抖动导致单次误报时，可用
+`TRACEKIT_BENCH_GATE_THRESHOLD=0.15 ./scripts/bench-gate.sh` 复核，但合并门禁
+仍是 10%。
+
+刷新基线必须同时更新本文件的 `baseline.json`、`version` 与对应 §12/§13 的
+测量记录，并在 PR 中说明改动前后数字；步骤见
+[`bench/README.md`](../bench/README.md)。
