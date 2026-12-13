@@ -62,12 +62,20 @@ replace medivhc/tracekit => github.com/medivhc/tracekit vX.Y.Z
 
    # 性能：Go 热路径与 Python SDK 关键路径劣化 >10% 即失败
    ./scripts/bench-gate.sh
+
+   # 接入面改动（SDK/事件/版本）：复核五个下游项目的 tracing 契约
+   WT_ROOT=/path/to/repos ./scripts/wt-acceptance.sh --latest
    ```
 
    设置 `TRACEKIT_BIN` 后，Python 套件会额外运行 Go/Python/CLI 契约用例；
    未设置时这些用例跳过。CI 的 `bench-gate` 与 `Docs` job 是合并门禁，
    分支保护里应把它们设为 required check；`bench-gate` 失败时先复跑确认，
    不要通过改阈值绕过（见 [`bench/README.md`](../bench/README.md)）。
+
+   把 `wt-acceptance.sh` 的结果写进
+   [`adoption/wt-acceptance-v04.md`](adoption/wt-acceptance-v04.md)（下一版
+   另建页面），并同步 `testdata/wt-acceptance-v04.json`；这样升级 pin 的 PR
+   能同时留下行为与版本证据。
 
 5. 从干净目录做一次消费者冒烟（不要依赖本地 `replace` 缓存）：
 

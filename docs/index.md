@@ -20,6 +20,7 @@
 | 查询示例 | [查询示例索引](query-examples.md) | 按任务组织的可复制命令 |
 | 输出稳定性 | [查询输出稳定性](query-output-stability.md) | 扫描/并列排序、序列化顺序与重复运行验证 |
 | 性能基准 | [性能基准](benchmarks.md) | ring 写入、Query QPS、CLI/SDK/桥端到端、固定负载集 ingest/query |
+| v0.4 规划 | [v0.4 路线图](v04-roadmap.md) | 兼容 minor 的范围、里程碑、五项目升级顺序与开放问题 |
 
 ## 快速开始
 
@@ -32,6 +33,7 @@
   共享 schema、生命周期与版本字段。
 - [五项目接入指南 v2](integration-guide-v2.md)：platoon、tun-cake 等项目的实测配置。
 - [W-T 接入包使用指南 v2](wt-adoption-kit-v2.md)：安装、5 项目落点、事件契约、验证门禁与灰度的一页指南。
+- [W-T 五项目验收复核（v0.4 起步）](adoption/wt-acceptance-v04.md)：五项目当前 pin、最新 SDK 兼容结果、接入方反馈与升级清单。
 - [5 个项目 10 分钟接入](adoption/README.md)：可复制可跑的最小片段。
 - [T-12 下游接入演示](t12-adoption.md)：指南与 e2e 校验的交付记录。
 
@@ -139,6 +141,7 @@
 
 ## 设计与发布
 
+- [v0.4 规划与落地起步](v04-roadmap.md)：兼容 minor 的目标、工作流、里程碑、风险与非目标。
 - [设计文档 DESIGN](DESIGN.md)：事件模型、ring buffer、落盘与查询实现。
 - [发布流程](releasing.md)：版本号、tag、产物与回归清单。
 - [v0.3.2 发布说明](releases/v0.3.2.md)：当前补丁版本的公开面、安装与升级影响。
