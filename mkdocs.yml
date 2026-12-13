@@ -120,18 +120,21 @@ nav:
       - 核心 Go 包: api-reference/core.md
       - CLI: api-reference/cli.md
   - 查询:
-      - query CLI 实战指南: query-cli-guide.md
-      - 查询示例索引: query-examples.md
-      - stats/tail/agg 速查: query-stats-tail-agg.md
-      - 聚合查询实战配方: query-aggregation-examples.md
-      - 输出稳定性: query-output-stability.md
-      - 聚合与导出教程: aggregation-export-tutorial.md
-      - SQLite 历史桥: p5-bridge.md
-      - P1 查询扩展: p1-query-extras.md
-      - P2 查询加固: p2-query-hardening.md
-      - P3 查询 UX: p3-query-ux.md
-      - T-07 CLI UX: t07-query-cli-ux.md
-      - T-09 查询打磨: t09-query-polish.md
+      - 查询入门:
+          - query CLI 实战指南: query-cli-guide.md
+          - 查询示例与聚合实战: query-examples.md
+      - 聚合与导出:
+          - stats/tail/agg 速查: query-stats-tail-agg.md
+          - 聚合查询实战配方: query-aggregation-examples.md
+          - 聚合与导出教程: aggregation-export-tutorial.md
+          - 输出稳定性: query-output-stability.md
+      - 查询实现与历史:
+          - SQLite 历史桥: p5-bridge.md
+          - P1 查询扩展: p1-query-extras.md
+          - P2 查询加固: p2-query-hardening.md
+          - P3 查询 UX: p3-query-ux.md
+          - T-07 CLI UX: t07-query-cli-ux.md
+          - T-09 查询打磨: t09-query-polish.md
   - 性能基准:
       - 基准总览: benchmarks.md
       - SDK/生态基准方法: t05-sdk-bench.md
