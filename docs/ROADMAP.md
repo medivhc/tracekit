@@ -1,0 +1,143 @@
+# tracekit 路线图（v0.4.0 之后）
+
+> 制定：2026-12-13（T-27，分支 `t27-post-release`）
+> 基线：`origin/main@b6cdf6d`，当前发布版本 **v0.4.0**，事件 schema `v:1`
+> 输入：[v0.4 规划与落地](v04-roadmap.md)、
+> [v0.4.0 发布说明](releases/v0.4.0.md)、
+> [T-27 发布后回归](t27-post-release.md)、
+> [性能基准](benchmarks.md)、[SQLite 历史桥](p5-bridge.md)
+
+本页是 v0.4.0 之后的**滚动路线图**。`docs/v04-roadmap.md` 保留 v0.4 的规划与
+验收证据，不再追加新迭代；后续迭代在本页登记目标、交付物、验收标准与开放问题。
+所有迭代默认遵循同一条兼容约束：**NDJSON 线格式保持 `v:1`，已有 Go/Python API
+只做加法，不删签名、不改默认语义**。
+
+## 1. 当前状态
+
+| 维度 | v0.4.0 现状 |
+| --- | --- |
+| 发布物 | `sdk/VERSION`、Go/Python 版本源、CHANGELOG 与 README 均为 `0.4.0`；发布说明与六平台打包脚本已定稿 |
+| 写入端 | Go ring 0 alloc 热路径；Python 有界 ring + 后台 writer；字段预算校验（T-24）可在 Emit 前拦截超限 |
+| 读侧 | CLI/Go/Python 共用同一套过滤、聚合与 CSV/JSON 数组导出语义；`json-array` 已是 CLI 的批量导出格式 |
+| 查询索引 | 每次查询重新扫描并解码全部匹配文件；Go 侧有 SQLite 桥（`bridge.Store`），Python 侧没有等价索引 |
+| 文档站 | mkdocs `--strict` 构建通过，`docs/` 全部页面进导航；首页可到达全部文档 |
+| 守门 | `go test ./...`、Python 214 用例、10% 基准门禁、文档链接与站点构建均绿 |
+
+**核心缺口**：读侧没有可复用的段级元数据，也没有跨语言的流式批量导出 API。
+重复查询同一批不可变分段时，代价主要花在“重新打开、重新解码、重新过滤”上。
+
+## 2. T-27 迭代：SDK 缓存与批量导出
+
+**主题**：让读侧在**不改变 NDJSON 线格式**的前提下，对重复查询更快、对大批量
+结果更省内存，并让 Go SDK、Python SDK 与 CLI 的导出结果逐字节一致。
+
+**目标版本**：v0.5.0（兼容 minor，新增 API 只做加法）。
+
+### 2.1 问题陈述
+
+1. **重复扫描**：`tracekitx.Runtime.Query`、Python `Reader.query` 与 CLI
+   `query` 每次都遍历目录、打开文件、逐行解码。分段一旦写完即不可变，但
+   没有任何元数据可用来跳过与过滤条件无关的文件。
+2. **结果物化**：SDK 读侧返回 `[]Event` / `List[Event]`，导出大结果集时必须先
+   全部放进内存；CLI 的 `--format json-array|csv` 已经流式写出，但 SDK 没有
+   对应入口。
+3. **跨语言漂移风险**：CLI、Go SDK、Python SDK 各自实现输出编码；批量导出
+   一旦进入 SDK，CSV 表头/列顺序、JSON 字段顺序和错误行处理若不一致，下游
+   会拿到不同字节。
+4. **桥接能力不对等**：Go `bridge.Store` 提供 SQLite 增量同步与索引查询，
+   Python 只能直接扫 NDJSON。
+
+### 2.2 交付物
+
+#### WS1 段级索引缓存（只读、显式开启）
+
+| 交付 | 说明 |
+| --- | --- |
+| `tracekitx.SegmentIndex`（Go） | 以 `(path, size, mtime_ns)` 为键，记录每个分段的 `bytes`、`lines`、`min_ts`、`max_ts`、`events`（事件名→计数）、`levels`（级别→计数）、`schema`、`bad_lines` |
+| `tracekit_embed.reader_index`（Python） | 同名字段与 JSON 形状，复用同一份索引文件 |
+| `tracekit index` 子命令 | 构建/刷新索引：`--dir`、`--out`、`--force`、`--json`；默认写到缓存目录，也可 `--out` 指定 |
+| 查询快路径 | 时间窗不重叠的分段直接跳过；事件名过滤可用 `events` 集合提前排除；索引缺失/不匹配时**自动回退全量扫描**，不改变结果 |
+| 失效规则 | `size` 或 `mtime_ns` 变化即重建该分段；截断/轮转分段按新文件处理；索引写入用临时文件 + 原子 rename |
+
+**约束**：索引是纯优化，不是事实来源；删除索引必须得到与无索引完全相同的
+查询结果。索引文件不得匹配 `*.ndjson`，不得被 `select_files` 当作数据分段。
+
+#### WS2 流式批量导出 API
+
+| 交付 | 说明 |
+| --- | --- |
+| `Runtime.Export(w io.Writer, f QueryFilter, opts ExportOptions)`（Go） | 流式写出，`ExportOptions` 含 `Format`（`jsonl`/`json-array`/`csv`）、`Columns`、`Gzip`、`Limit`、`OnProgress` |
+| `Reader.export(dest, format="jsonl", **kwargs)`（Python） | 接受路径或可写文本/二进制流；返回 `ExportStats`，不把结果集整体物化 |
+| `ExportStats` | `matched`、`written`、`skipped`、`bytes`、`errors`、`elapsed`；与 CLI 的跳过计数对齐 |
+| 共享编码器 | CLI `query` 与两个 SDK 复用同一套 JSONL/JSON 数组/CSV 编码规则；CSV 列顺序、时间/ID 格式、`kv` 序列化保持现状 |
+| 安全写入 | 路径模式默认写临时文件后原子替换；`overwrite=false` 时拒绝覆盖；支持 `context`/取消并清理半成品 |
+| 压缩 | `gzip` 可选，Go 用 `compress/gzip`，Python 用标准库 `gzip`，输出可互相解压 |
+
+**不做**：不引入后台常驻索引服务，不改变 ring 写入路径，不缓存查询结果本身，
+不改变 CLI 默认 `jsonl` 输出。
+
+#### WS3 跨语言一致性、文档与基准
+
+- 新增 golden 夹具：同一过滤条件下 Go、Python、CLI 的 `jsonl`/`json-array`/`csv`
+  输出逐字节比较；坏行、超长行、空结果、gzip 各一组。
+- 新增 `docs/sdk-cache-export.md`：索引位置/失效、导出格式、内存与压缩、
+  Python/Go 示例；首页与 mkdocs 导航可达。
+- 基准新增 `cache-cold` / `cache-warm` / `export-*` 场景，写入
+  `docs/benchmarks.md`。**10% 门禁继续只守 Emit/Query/CLI 既有路径**，缓存与
+  导出先作为趋势数据，稳定两轮后再决定是否进门禁。
+- 保持 `scripts/verify-docsite.sh` 在 CI 中实际构建站点，不只校验 nav。
+
+### 2.3 里程碑
+
+| 里程碑 | 内容 | 退出标准 |
+| --- | --- | --- |
+| M0（T-27，本轮） | 发布后回归 + 本路线图 | `bench --json`、docsite `--strict`、`go test ./...` 全绿 |
+| M1 | 索引格式 v1 + Go/Python 读取 + `tracekit index` | 索引/无索引查询结果逐字节一致；追加、截断、轮转、mtime 变化测试通过 |
+| M2 | 导出 API（Go/Python）+ CLI 共享编码器 | 三种格式跨语言逐字节一致；1 GiB 级结果集内存有界；gzip 互通 |
+| M3 | 文档、基准、v0.5.0 发布物 | 新页面可达；冷/热查询与导出趋势入基准；发布说明与打包脚本更新 |
+
+### 2.4 验收标准（v0.5.0 退出）
+
+- **正确性**：有索引与无索引、Go/Python/CLI 导出、gzip 开/关，结果逐字节一致。
+- **性能**：多分段 + 时间窗/事件名过滤的查询，warm 路径相对 cold 提升 ≥30%；
+  Emit 热路径与既有 Query 路径劣化不超过 10%。
+- **内存**：导出 1 GiB 输入时峰值内存不随结果集线性增长（以流式写出为证）。
+- **兼容性**：NDJSON `v:1` 不变；`Runtime.Query`、`Reader.query`、CLI 默认输出
+  不变；新增符号全部为加法。
+- **文档**：`docs/sdk-cache-export.md` 从首页可达；mkdocs `--strict` 构建通过；
+  `scripts/verify-docs.sh` 与 `verify-docsite.sh` 全绿。
+- **发布**：`scripts/verify-release.sh` 六平台打包通过；版本源、CHANGELOG、
+  README 与发布说明同步到 `0.5.0`。
+
+### 2.5 风险与缓解
+
+| 风险 | 影响 | 缓解 |
+| --- | --- | --- |
+| 索引与分段不同步 | 查询漏数据 | 键含 `size`+`mtime_ns`；不匹配即回退全量扫描；索引永不被当作数据源 |
+| 并发追加导致尾部截断 | warm 查询丢最后几行 | 只索引已完整换行的分段；查询仍以实际文件为准，索引仅用于跳过 |
+| 索引文件被 glob 命中 | 解码报错或污染结果 | 固定后缀（非 `.ndjson`），`select_files` 显式排除；测试覆盖 |
+| 导出内存失控 | OOM | 流式编码 + 固定缓冲；对单行超限沿用 8 MiB 上限并计入 `skipped` |
+| 跨语言字节漂移 | 下游解析差异 | 共享 golden 夹具；CLI 与 SDK 复用同一编码规则；CI 逐字节比较 |
+| 索引构建成本高 | 首次查询更慢 | 按文件增量构建；`tracekit index` 可离线/定时执行；缺失时静默回退 |
+
+### 2.6 非目标
+
+- 不修改 NDJSON `v:1` 字段、顺序或语义；需要改 schema 时单独提升版本。
+- 不删除/重命名 `Query`、`Reader`、`CLI query` 的现有符号与默认行为。
+- 不引入新的数据库或常驻服务；SQLite 桥保持 Go 侧可选能力。
+- 不默认启用索引，不默认压缩，不改变 `jsonl` 默认输出。
+- 不在本轮决定 PyPI 分发；仍以固定 tag + `subdirectory=sdk/python` 安装。
+
+### 2.7 开放问题
+
+1. 索引位置：分段同目录（`.<name>.index.json`）、集中缓存目录（XDG/平台缓存），
+   还是两者都支持、默认集中？
+2. 索引是否复用 `bridge.Store` 的 SQLite，还是保持独立的小型 JSON 文件？
+   倾向独立文件：Python 无 SQLite 依赖，且索引是纯元数据。
+3. 导出 API 以 `io.Writer`/流为主，还是同时提供“路径 + 原子写”便捷入口？
+   倾向两者都提供，路径入口内部走流式实现。
+4. 索引默认策略：完全显式（`tracekit index` + 显式开启读取），还是
+   “存在即用、缺失回退”？倾向后者，但必须保证禁用开关可完全关闭。
+5. 版本节奏：T-27 全部合并后直接发 v0.5.0，还是先出 v0.5.0-rc 供五项目试用？
+
+这些问题在 M1 设计评审时定稿；未定稿前不实现对外 API。

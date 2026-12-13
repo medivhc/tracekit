@@ -21,6 +21,7 @@
 | 输出稳定性 | [查询输出稳定性](query-output-stability.md) | 扫描/并列排序、序列化顺序与重复运行验证 |
 | 性能基准 | [性能基准](benchmarks.md) | ring 写入、Query QPS、CLI/SDK/桥端到端、固定负载集 ingest/query |
 | v0.4 规划 | [v0.4 路线图](v04-roadmap.md) | 兼容 minor 的范围、里程碑、五项目升级顺序与开放问题 |
+| 后续路线图 | [v0.4 之后的路线图](ROADMAP.md) | T-27 迭代方向：SDK 段级索引缓存与流式批量导出 |
 
 ## 快速开始
 
@@ -146,10 +147,14 @@
 - [P32 v0.3.1 发布回归](release/v031-regression.md)：版本同步、Go/Python 全量测试与 SDK 冒烟证据。
 - [T-14 v0.3.2 发布复核](releases/v0.3.2.md)：版本/文档同步、Python 基准复跑与 `--json` 输出修复。
 - [T-05 生态产品化](t05-ecosystem.md)：五项目接入前的生态盘点。
+- [T-27 发布后回归](t27-post-release.md)：v0.4.0 的 `bench --json`、docsite
+  `--strict` 构建与跨端回归证据，附发布物缺口。
 
 ## 设计与发布
 
 - [v0.4 规划与落地起步](v04-roadmap.md)：兼容 minor 的目标、工作流、里程碑、风险与非目标。
+- [v0.4 之后的路线图](ROADMAP.md)：T-27 SDK 缓存/批量导出迭代的目标、工作流、里程碑、验收与开放问题。
+- [T-27 发布后回归](t27-post-release.md)：v0.4.0 发布后的基准 JSON、文档站构建与打包核验记录。
 - [设计文档 DESIGN](DESIGN.md)：事件模型、ring buffer、落盘与查询实现。
 - [发布流程](releasing.md)：版本号、tag、产物与回归清单。
 - [v0.4.0 发布说明](releases/v0.4.0.md)：当前 minor 的新增能力、安装与升级影响。
