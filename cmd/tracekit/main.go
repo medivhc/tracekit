@@ -4,7 +4,6 @@ package main
 
 import (
 	"bufio"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -24,6 +23,11 @@ func main() {
 	case "query":
 		if err := runQuery(os.Args[2:], os.Stdin, os.Stdout, os.Stderr); err != nil {
 			fmt.Fprintln(os.Stderr, "tracekit query:", err)
+			os.Exit(1)
+		}
+	case "index":
+		if err := runIndex(os.Args[2:], os.Stdout, os.Stderr); err != nil {
+			fmt.Fprintln(os.Stderr, "tracekit index:", err)
 			os.Exit(1)
 		}
 	case "stats":
@@ -66,6 +70,7 @@ func usage(w io.Writer) {
 
 Usage:
   tracekit query   [flags] [segment.ndjson ...]
+  tracekit index   [flags]
   tracekit stats   [flags]
   tracekit tail    [flags]
   tracekit bridge sync|query|stats|info [flags]
@@ -89,6 +94,10 @@ Selection flags (query/stats/tail):
   --levels LIST      exact level set (comma-separated/repeatable), e.g.
                      --levels warn,error; --level still applies as a minimum
   --skip-bad         skip malformed lines instead of failing
+
+Index flags:
+  --index PATH       use a cache built by "tracekit index" (query only;
+                     "auto" reads <dir>/.tracekit-index.json)
 
 Query flags:
   --limit N          stop after N matches
@@ -152,6 +161,7 @@ func runQuery(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	var o filterOptions
 	addSourceFlags(fs, &o)
 	addFilterFlags(fs, &o)
+	fs.StringVar(&o.index, "index", "", `segment index path ("auto" = <dir>/.tracekit-index.json)`)
 	limit := fs.Int("limit", 0, "maximum matches")
 	format := fs.String("format", "jsonl", "output format: jsonl|json-array|csv|text|table|logfmt")
 	agg := fs.String("agg", "", "aggregate: count|sum|avg|p95")
@@ -206,6 +216,9 @@ func runQuery(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if err := o.attachIndex(&f); err != nil {
+		return err
+	}
 	f.Limit = *limit
 	if useStdin {
 		f.Files, f.Dir = nil, ""
@@ -254,13 +267,13 @@ func runQuery(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	}
 
 	w := bufio.NewWriterSize(stdout, 64<<10)
-	var enc *json.Encoder
-	array := *format == "json-array"
-	if *format == "jsonl" {
-		enc = json.NewEncoder(w)
-	}
-	if array {
-		if _, err := io.WriteString(w, "["); err != nil {
+	// jsonl/json-array/csv share the SDK encoder so CLI and SDK output stay
+	// byte-identical. text/table/logfmt remain presentation-only CLI formats.
+	var enc *tracekit.EventEncoder
+	switch *format {
+	case "jsonl", "json-array", "csv":
+		enc, err = tracekit.NewEventEncoder(w, *format, nil)
+		if err != nil {
 			return err
 		}
 	}
@@ -269,45 +282,26 @@ func runQuery(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 			return err
 		}
 	}
-	if *format == "csv" {
-		if err := writeEventCSVHeader(w); err != nil {
-			return err
-		}
-	}
-	first := true
-	if err := eachEvent(f, stdin, useStdin, func(ev tracekit.Event) error {
-		switch {
-		case enc != nil:
+	scanErr := eachEvent(f, stdin, useStdin, func(ev tracekit.Event) error {
+		if enc != nil {
 			return enc.Encode(&ev)
-		case array:
-			payload, err := json.Marshal(&ev)
-			if err != nil {
-				return err
-			}
-			if !first {
-				if _, err := io.WriteString(w, ","); err != nil {
-					return err
-				}
-			}
-			first = false
-			_, err = w.Write(payload)
-			return err
-		case *format == "csv":
-			return writeEventCSVRow(w, &ev)
-		case *format == "logfmt":
+		}
+		switch *format {
+		case "logfmt":
 			return writeEventLogfmt(w, &ev)
-		case *format == "table":
+		case "table":
 			return writeEventTable(w, &ev)
 		default:
 			return writeEventText(w, &ev)
 		}
-	}); err != nil {
-		return err
-	}
-	if array {
-		if _, err := io.WriteString(w, "]\n"); err != nil {
-			return err
+	})
+	if enc != nil {
+		if err := enc.Close(); scanErr == nil {
+			scanErr = err
 		}
+	}
+	if scanErr != nil {
+		return scanErr
 	}
 	return w.Flush()
 }

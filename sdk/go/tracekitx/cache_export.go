@@ -1,0 +1,113 @@
+package tracekitx
+
+import (
+	"fmt"
+	"io"
+	"os"
+
+	"medivhc/tracekit"
+)
+
+// SegmentIndex is the read-side cache of segment metadata re-exported for Go
+// SDK users. It is an optimization only: a missing or stale entry falls back to
+// scanning the segment, so results never depend on the cache.
+type SegmentIndex = tracekit.SegmentIndex
+
+// SegmentInfo is one cached segment entry.
+type SegmentInfo = tracekit.SegmentInfo
+
+// ExportOptions and ExportStats mirror the core batch-export API.
+type ExportOptions = tracekit.ExportOptions
+type ExportStats = tracekit.ExportStats
+
+const (
+	// SegmentIndexFilename is the default cache file name inside a segment
+	// directory.
+	SegmentIndexFilename = tracekit.SegmentIndexFilename
+	// ExportJSONL writes one JSON event per line.
+	ExportJSONL = tracekit.ExportJSONL
+	// ExportJSONArray writes one JSON array.
+	ExportJSONArray = tracekit.ExportJSONArray
+	// ExportCSV writes the stable CSV schema.
+	ExportCSV = tracekit.ExportCSV
+)
+
+// DefaultSegmentIndexPath returns the default cache path for dir.
+func DefaultSegmentIndexPath(dir string) string {
+	return tracekit.DefaultSegmentIndexPath(dir)
+}
+
+// LoadSegmentIndex reads a cache written by SegmentIndex.Save or
+// "tracekit index".
+func LoadSegmentIndex(path string) (*SegmentIndex, error) {
+	idx, err := tracekit.LoadSegmentIndex(path)
+	if err != nil {
+		return nil, fmt.Errorf("tracekitx: load index: %w", err)
+	}
+	return idx, nil
+}
+
+// BuildIndex scans the runtime's segment directory (or an explicit
+// Dir/Files filter) and returns metadata for the selected files. It does not
+// write the cache; call SegmentIndex.Save or use "tracekit index" for that.
+func (r *Runtime) BuildIndex(f tracekit.QueryFilter) (*SegmentIndex, error) {
+	f = r.aggregateFilter(f)
+	idx, err := tracekit.BuildSegmentIndex(f)
+	if err != nil {
+		return nil, fmt.Errorf("tracekitx: build index: %w", err)
+	}
+	return idx, nil
+}
+
+// LoadIndex reads a cache file. The returned index can be assigned to
+// QueryFilter.Index for Query, Scan and Aggregate.
+func (r *Runtime) LoadIndex(path string) (*SegmentIndex, error) {
+	return LoadSegmentIndex(path)
+}
+
+// Export streams matching events to w in opts.Format (jsonl by default). An
+// empty filter uses the runtime's segment directory, matching Query. Like
+// Query, Export remains available after Close.
+func (r *Runtime) Export(w io.Writer, f tracekit.QueryFilter, opts ExportOptions) (ExportStats, error) {
+	if !r.ready() {
+		return ExportStats{}, nil
+	}
+	var err error
+	if f, err = r.exportFilter(f); err != nil {
+		return ExportStats{}, err
+	}
+	stats, err := tracekit.Export(w, f, opts)
+	if err != nil {
+		return stats, fmt.Errorf("tracekitx: export: %w", err)
+	}
+	return stats, nil
+}
+
+// ExportFile writes an export to path atomically. It refuses to replace an
+// existing file unless opts.Overwrite is set.
+func (r *Runtime) ExportFile(path string, f tracekit.QueryFilter, opts ExportOptions) (ExportStats, error) {
+	if !r.ready() {
+		return ExportStats{}, nil
+	}
+	var err error
+	if f, err = r.exportFilter(f); err != nil {
+		return ExportStats{}, err
+	}
+	stats, err := tracekit.ExportFile(path, f, opts)
+	if err != nil {
+		return stats, fmt.Errorf("tracekitx: export: %w", err)
+	}
+	return stats, nil
+}
+
+func (r *Runtime) exportFilter(f tracekit.QueryFilter) (tracekit.QueryFilter, error) {
+	if f.Dir != "" {
+		if info, err := os.Stat(f.Dir); err == nil && !info.IsDir() {
+			return f, fmt.Errorf("tracekitx: export: dir %q is a file; use Files for a single segment", f.Dir)
+		}
+	}
+	if f.Dir == "" && len(f.Files) == 0 {
+		f.Dir = r.Dir()
+	}
+	return f, nil
+}

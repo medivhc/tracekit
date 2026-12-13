@@ -28,6 +28,7 @@ type filterOptions struct {
 	levels  stringList
 	last    string
 	skipBad bool
+	index   string
 }
 
 func addSourceFlags(fs *flag.FlagSet, o *filterOptions) {
@@ -156,6 +157,28 @@ func validateQuerySources(f tracekit.QueryFilter) error {
 			return fmt.Errorf("--file %q: %w", name, err)
 		}
 	}
+	return nil
+}
+
+// attachIndex loads the optional segment cache named by --index. "auto" uses
+// the default path inside --dir. A missing or invalid index is an error so a
+// typo does not silently turn into a slow full scan.
+func (o *filterOptions) attachIndex(f *tracekit.QueryFilter) error {
+	if o.index == "" {
+		return nil
+	}
+	path := o.index
+	if path == "auto" {
+		if f.Dir == "" {
+			return errors.New("--index auto requires --dir")
+		}
+		path = tracekit.DefaultSegmentIndexPath(f.Dir)
+	}
+	idx, err := tracekit.LoadSegmentIndex(path)
+	if err != nil {
+		return fmt.Errorf("--index: %w", err)
+	}
+	f.Index = idx
 	return nil
 }
 
