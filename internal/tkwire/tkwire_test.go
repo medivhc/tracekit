@@ -135,3 +135,30 @@ func TestReadLineExactLimit(t *testing.T) {
 		t.Fatalf("ReadLine = %q/%v/%v, want %q/true/nil", got, complete, err, line)
 	}
 }
+
+func TestDrainLineLeavesNextLineIntact(t *testing.T) {
+	// Keep the oversized line longer than bufio's minimum buffer so ReadLine
+	// stops before consuming the whole line and DrainLine has work left.
+	oversized := strings.Repeat("a", 20) + "\nnext\n"
+	r := bufio.NewReaderSize(strings.NewReader(oversized), 4)
+	if _, _, _, err := ReadLine(r, 4); !errors.Is(err, ErrLineTooLong) {
+		t.Fatalf("ReadLine error = %v, want ErrLineTooLong", err)
+	}
+	if err := DrainLine(r); err != nil {
+		t.Fatalf("DrainLine: %v", err)
+	}
+	line, complete, _, err := ReadLine(r, MaxLineBytes)
+	if err != nil || !complete || string(line) != "next\n" {
+		t.Fatalf("line after drain = %q/%v/%v, want next/true/nil", line, complete, err)
+	}
+}
+
+func TestDrainLineEOF(t *testing.T) {
+	r := bufio.NewReaderSize(strings.NewReader("abc"), 64)
+	if _, _, _, err := ReadLine(r, 2); !errors.Is(err, ErrLineTooLong) {
+		t.Fatalf("ReadLine error = %v, want ErrLineTooLong", err)
+	}
+	if err := DrainLine(r); err != nil {
+		t.Fatalf("DrainLine at EOF = %v, want nil", err)
+	}
+}

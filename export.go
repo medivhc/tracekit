@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"time"
 
+	"medivhc/tracekit/internal/tktext"
 	"medivhc/tracekit/internal/tkwire"
 )
 
@@ -156,7 +157,7 @@ func (e *EventEncoder) Encode(ev *Event) error {
 		e.csv.Flush()
 		return e.csv.Error()
 	default:
-		return fmt.Errorf("tracekit: export: unsupported format %s", quoteDiagnostic(e.format))
+		return fmt.Errorf("tracekit: export: unsupported format %s", tktext.Quote(e.format))
 	}
 }
 
@@ -315,7 +316,7 @@ func normalizeExportFormat(format string) (string, error) {
 	case "csv":
 		return ExportCSV, nil
 	default:
-		return "", fmt.Errorf(`tracekit: export: unknown format %s (want "jsonl", "json-array", or "csv")`, quoteDiagnostic(format))
+		return "", fmt.Errorf(`tracekit: export: unknown format %s (want "jsonl", "json-array", or "csv")`, tktext.Quote(format))
 	}
 }
 
@@ -328,10 +329,10 @@ func normalizeCSVColumns(columns []string) ([]string, error) {
 		switch col {
 		case "ts", "ts_ns", "level", "event", "trace", "span", "parent", "kv":
 		default:
-			return nil, fmt.Errorf("tracekit: export: unknown CSV column %s", quoteDiagnostic(col))
+			return nil, fmt.Errorf("tracekit: export: unknown CSV column %s", tktext.Quote(col))
 		}
 		if seen[col] {
-			return nil, fmt.Errorf("tracekit: export: duplicate CSV column %s", quoteDiagnostic(col))
+			return nil, fmt.Errorf("tracekit: export: duplicate CSV column %s", tktext.Quote(col))
 		}
 		seen[col] = true
 	}
