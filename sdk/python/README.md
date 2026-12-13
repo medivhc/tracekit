@@ -43,6 +43,41 @@ pip install -e /path/to/tracekit/sdk/python
 
 要求 Python 3.8+，仅标准库。
 
+## 版本与兼容性
+
+当前发布：**tracekit v0.3.0**。Python 包 `tracekit_embed` 与 Go `tracekitx`
+共用一个版本源 `sdk/VERSION`，发布前由测试校验：
+
+| 项 | 当前值 | 校验方式 |
+| --- | --- | --- |
+| Python 包版本 | `0.3.0` | `tracekit_embed.VERSION` / `__version__` |
+| Go SDK 版本 | `0.3.0` | `tracekitx.Version` |
+| CLI 版本 | `tracekit 0.3.0` | `tracekit version` |
+| NDJSON schema | `v:1` | 事件 `v` 字段，与 v0.2 段兼容 |
+| Python 运行时 | 3.8+ | 仅标准库，无第三方依赖 |
+
+固定发布 tag 安装：
+
+```bash
+pip install "git+https://github.com/medivhc/tracekit@v0.3.0#subdirectory=sdk/python"
+```
+
+v0.3.x 对 Python 读侧只做加法：`Reader`/`QueryFilter`/`Event`、`stats()`、
+`last_error`、精确 `levels` 过滤等；已有 `Tracer` 写入 API 与 NDJSON `v:1`
+保持不变。升级时不需要迁移旧段；混合语言目录可以同时包含 Go 与 Python 写入的
+段，`kv.sdk`/`kv.version` 会记录来源。
+
+发布前回归命令：
+
+```bash
+go build -o /tmp/tracekit ./cmd/tracekit
+PYTHONPATH=sdk/python TRACEKIT_BIN=/tmp/tracekit \
+  python3 -m unittest sdk/python/tests/test_release_regression.py -v
+```
+
+该用例覆盖干净进程 import、Python `stats()` 与 CLI `stats`/`tail` 的跨端调用，
+以及 `ErrInvalidConfig`/`ErrClosed`/非法级别/`QueryError` 异常路径。
+
 ## 最小接入
 
 ```python
@@ -244,6 +279,47 @@ except ErrClosed:
 st = tracer.stats()
 print(st.emitted, st.rejected, st.closed)
 ```
+
+## 运行状态：stats 与 tail
+
+`Tracer.stats()` 返回当前进程的 ring/落盘计数，关闭后仍可读：
+
+```python
+from tracekit_embed import Config, Tracer
+
+tracer = Tracer(Config(
+    dir="./out",
+    service="p31-release",
+))
+tracer.info("release.one")
+tracer.warn("release.two")
+tracer.close()
+
+st = tracer.stats()
+print(st.emitted, st.written, st.dropped, st.rejected, st.segments, st.closed)
+assert st.closed and st.last_error is None
+```
+
+| 字段 | 含义 |
+| --- | --- |
+| `emitted` | 已接受的事件数（含 `trace.*`/`span.*` 生命周期事件） |
+| `written` | 已落盘的事件数 |
+| `dropped` | ring 满时丢弃的最旧事件数 |
+| `rejected` | `close()` 开始后仍调用 emit 的次数 |
+| `segments` | 当前写入的分段数 |
+| `ring_len` | 仍在内存 ring 中、尚未落盘的事件数 |
+| `last_error` | 后台写盘最近一次异常；健康时为 `None` |
+
+段目录也可以用 Go CLI 直接看统计或 tail。`tail` 默认持续跟随，脚本/回归里加
+`--follow=false` 只打印初始匹配行后退出：
+
+```bash
+tracekit stats --dir ./out --json
+tracekit tail --dir ./out --follow=false --event 'release.*' -n 20
+```
+
+`tail` 输出与 Python SDK 写入的 NDJSON 完全一致，`trace.start`/`span.start`/
+`trace.stop` 等生命周期事件也会出现；按业务事件过滤时用 `--event 'your.*'`。
 
 ## 异常层次
 

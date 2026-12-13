@@ -21,6 +21,12 @@ version and remains `1`.
   命令并比对预期输出。文档同时记录 `fix-hotpath-budget` 的审阅结论：分配采样
   用 `testing.AllocsPerRun`（采样时 `GOMAXPROCS(1)`）并 5 轮取最优，仅影响测试，
   不改变 CLI 输出。
+- Python SDK 发布前回归（p31-pysdk-iter）：新增
+  [`sdk/python/tests/test_release_regression.py`](sdk/python/tests/test_release_regression.py)，
+  覆盖干净进程 import、`Tracer.stats()` 与 CLI `stats`/`tail` 的跨端调用，以及
+  `ErrInvalidConfig`/`ErrClosed`/非法 emit 级别/`QueryError` 异常路径；Python SDK
+  README 补充版本与兼容性表、固定 tag 安装、`stats()` 字段表和 `tail --follow=false`
+  示例。
 
 ### Fixed
 
