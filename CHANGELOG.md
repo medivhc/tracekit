@@ -32,7 +32,8 @@ version and remains `1`.
   并执行——Go 覆盖 `tracekitx.New` 与 `InitFromEnv` + span，Python 覆盖
   `new()` 与 `Config`/`span`；断言落盘 NDJSON 的 `v/ts_ns/level/event/kv`
   形状及业务事件名。README 代码块顺序、标识符或导入变化会让测试失败，避免
-  示例再次漂移。
+  示例再次漂移；提取前统一 CRLF/裸 CR 与 UTF-8 BOM，Windows 检出的 README
+  不再被误判为 0 个示例（新增 `TestDocFencesAcceptsPlatformLineEndings`）。
 - Python SDK 端到端运维示例（T-17）：新增
   [`config_preflight.py`](sdk/python/examples/config_preflight.py)、
   [`threaded_workers.py`](sdk/python/examples/threaded_workers.py) 与
