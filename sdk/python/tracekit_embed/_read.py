@@ -1254,8 +1254,9 @@ def _write_export(
         elif fmt == "csv":
             emit(_csv_row(cols))
         first = True
-        for event in _scan(f, scan_stats):
-            stats.matched += 1
+        for event in _scan(f, stats):
+            if _cancel_requested(cancel):
+                raise ExportError("export canceled")
             if fmt == "jsonl":
                 emit(_compact_json(_event_wire(event)) + "\n")
             elif fmt == "json-array":
