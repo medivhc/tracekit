@@ -7,16 +7,23 @@ All notable changes to tracekit are documented here. The format follows
 The event schema version (`Event.Version`, JSON `v`) is independent of the module
 version and remains `1`.
 
-## [Unreleased]
+## [0.4.0] - 2026-12-13
+
+v0.4 是 v0.3.2 之后的兼容 minor：NDJSON schema 仍为 `v:1`，Go/Python SDK
+只做加法，新增类型化聚合、事件目录/字段预算校验与聚合/基准输出守卫。发布说明见
+[`docs/releases/v0.4.0.md`](docs/releases/v0.4.0.md)。
 
 ### Added
 
-- 事件目录与字段预算（T-23）：新增
-  [`testdata/event-catalog.json`](testdata/event-catalog.json) 与
-  [`docs/event-catalog.md`](docs/event-catalog.md)，把 v0.4 五项目验收断言过的
-  35 个事件整理成机器可读基线，并固定事件名 48B、单事件 kv 256B、级别枚举与
-  `error`/HTTP 字段裁剪上限；`TestEventCatalog` 校验目录与验收快照、`ring.go`
-  预算、mkdocs 导航和首页入口一致。
+- v0.4.0 发布定稿（T-26）：发布说明补入事件目录、字段预算校验与文档站查询
+  聚合配方，并增加产物一致性检查；新增
+  [`scripts/verify-release.sh`](scripts/verify-release.sh)，本地复现六平台
+  二进制打包、`SHA256SUMS` 生成与 `tracekit version` 校验。
+- 文档站查询聚合配方（T-25）：`docs/query-examples.md` §4 扩充为
+  “聚合查询实战”，给出 p95、错误计数与字节汇总三条可复制命令及 `-seed 7`
+  可核对输出；`docs_query_examples_agg_test.go` 固定命令、输出与导航；
+  `mkdocs.yml` 把查询页分为入门 / 聚合与导出 / 实现与历史三组，
+  `docs/index.md` 增加聚合配方入口。
 - SDK 字段预算校验（T-24）：Go `tracekitx` 新增
   `FieldBudget`/`EventCatalog`/`BudgetIssue`、`DefaultFieldBudget`、
   `LoadEventCatalog`/`ParseEventCatalog` 以及 `Validate`/`ValidateProject`，
@@ -28,15 +35,12 @@ version and remains `1`.
   `error`/HTTP 裁剪字段超限；目录基线外的事件只报 warning。新增
   `tracekit.EncodedKVBytes`/`encoded_kv_bytes` 复用各自 Emit 的 JSON 编码，
   并用 Go/Python 单测固定正常路径、超限路径与预算模板一致性。
-
-## [0.4.0] - 2026-12-13
-
-v0.4 是 v0.3.2 之后的兼容 minor：NDJSON schema 仍为 `v:1`，Go/Python SDK
-只做加法，新增类型化聚合与聚合/基准输出守卫。发布说明见
-[`docs/releases/v0.4.0.md`](docs/releases/v0.4.0.md)。
-
-### Added
-
+- 事件目录与字段预算（T-23）：新增
+  [`testdata/event-catalog.json`](testdata/event-catalog.json) 与
+  [`docs/event-catalog.md`](docs/event-catalog.md)，把 v0.4 五项目验收断言过的
+  35 个事件整理成机器可读基线，并固定事件名 48B、单事件 kv 256B、级别枚举与
+  `error`/HTTP 字段裁剪上限；`TestEventCatalog` 校验目录与验收快照、`ring.go`
+  预算、mkdocs 导航和首页入口一致。
 - v0.4 发布物定稿（T-22）：`sdk/VERSION`、Go/Python 版本源、CHANGELOG、
   README 版本徽章与安装片段统一到 `0.4.0`；新增
   [`docs/releases/v0.4.0.md`](docs/releases/v0.4.0.md) 与

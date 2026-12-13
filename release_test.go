@@ -2,6 +2,7 @@ package tracekit_test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -213,7 +214,58 @@ func TestReleaseMetadata(t *testing.T) {
 		if !strings.Contains(body, "6 个平台资产") {
 			t.Fatal("docs/releasing.md must expect six release assets")
 		}
+		if !strings.Contains(body, "verify-release.sh") {
+			t.Fatal("docs/releasing.md must run scripts/verify-release.sh before a tag")
+		}
 	})
+}
+
+// TestReleasePackagingScript keeps scripts/verify-release.sh in sync with the
+// tag workflow and runs its host-only path, so a broken packaging command is
+// caught before the tag is pushed.
+func TestReleasePackagingScript(t *testing.T) {
+	root := repoRoot(t)
+	script := filepath.Join(root, "scripts", "verify-release.sh")
+	body := readRepoFile(t, "scripts/verify-release.sh")
+	for _, want := range []string{
+		"linux/amd64 linux/arm64",
+		"darwin/amd64 darwin/arm64",
+		"windows/amd64 windows/arm64",
+		"CGO_ENABLED=0",
+		"-trimpath",
+		`-ldflags="-s -w"`,
+		"SHA256SUMS",
+		"sdk/VERSION",
+		"./cmd/tracekit",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("scripts/verify-release.sh is missing %q", want)
+		}
+	}
+
+	if runtime.GOOS == "windows" {
+		t.Skip("verify-release.sh requires a Unix shell and sha256sum/shasum")
+	}
+	if testing.Short() {
+		t.Skip("skipping packaging build in -short mode")
+	}
+	out := t.TempDir()
+	cmd := exec.Command("bash", script, "--quick", "--out", out)
+	cmd.Dir = root
+	if combined, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("verify-release.sh --quick: %v\n%s", err, combined)
+	}
+	version := strings.TrimSpace(readRepoFile(t, "sdk/VERSION"))
+	host := filepath.Join(out, "tracekit_"+version+"_"+runtime.GOOS+"_"+runtime.GOARCH)
+	if runtime.GOOS == "windows" {
+		host += ".exe"
+	}
+	if info, err := os.Stat(host); err != nil || info.Size() == 0 {
+		t.Fatalf("host artifact %s: %v", host, err)
+	}
+	if info, err := os.Stat(filepath.Join(out, "SHA256SUMS")); err != nil || info.Size() == 0 {
+		t.Fatalf("SHA256SUMS: %v", err)
+	}
 }
 
 func assertVersionMatch(t *testing.T, body string, re *regexp.Regexp, what string) {

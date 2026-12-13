@@ -68,6 +68,9 @@ replace medivhc/tracekit => github.com/medivhc/tracekit vX.Y.Z
    # 性能：Go 热路径与 Python SDK 关键路径劣化 >10% 即失败
    ./scripts/bench-gate.sh
 
+   # 打包：六平台二进制 + SHA256SUMS + host version 校验
+   ./scripts/verify-release.sh
+
    # 接入面改动（SDK/事件/版本）：复核五个下游项目的 tracing 契约
    WT_ROOT=/path/to/repos ./scripts/wt-acceptance.sh --latest
    ```
