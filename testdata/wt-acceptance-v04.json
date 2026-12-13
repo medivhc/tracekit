@@ -1,0 +1,242 @@
+{
+  "schema": 1,
+  "generated_at": "2026-12-13",
+  "tracekit": {
+    "version": "0.3.2",
+    "commit": "5586791",
+    "acceptance_doc": "docs/adoption/wt-acceptance-v04.md"
+  },
+  "method": "Read-only review of each downstream origin/main plus tracing contract tests; latest compatibility uses a temporary go.work or PYTHONPATH override without changing downstream files.",
+  "projects": [
+    {
+      "name": "platoon",
+      "language": "python",
+      "head": "497c289",
+      "pin": "0.2.0",
+      "pin_kind": "vendored-python-sdk",
+      "entry": "platoon.tracing.configure / api.configure_tracing",
+      "events": [
+        "lifecycle.start",
+        "lifecycle.stop",
+        "pipeline.stage.start",
+        "pipeline.stage.end",
+        "task.dispatch",
+        "task.deliver",
+        "acceptance.result"
+      ],
+      "contract_test": "PYTHONPATH=src .venv/bin/python -m pytest tests/e2e/test_tracing.py -q",
+      "contract_result": "pass",
+      "latest_compat_result": "pass",
+      "latest_compat_note": "6 passed with the local sdk/python on PYTHONPATH",
+      "feedback": [
+        {
+          "priority": "P1",
+          "topic": "version-pin",
+          "detail": "Vendored Python SDK is v0.2.0; upgrading requires replacing the whole directory and rerunning the tracing e2e.",
+          "source": "src/platoon/_vendor/tracekit_embed/VENDORED.md"
+        },
+        {
+          "priority": "P2",
+          "topic": "distribution",
+          "detail": "No PyPI package; offline CI relies on the vendored fallback. Document the fixed-tag install plus vendoring checksum.",
+          "source": "src/platoon/_vendor/tracekit_embed/VENDORED.md"
+        },
+        {
+          "priority": "P2",
+          "topic": "event-coverage",
+          "detail": "lifecycle.start/stop are not asserted explicitly and httpapi has no http.request.* events.",
+          "source": "tests/e2e/test_tracing.py; src/platoon/httpapi.py"
+        }
+      ]
+    },
+    {
+      "name": "tun-cake",
+      "language": "go",
+      "head": "3c7c39c",
+      "pin": "0.3.0",
+      "pin_kind": "vendored-go-module",
+      "entry": "cmd/tun-cake -> initTrace -> tracekit.Init",
+      "events": [
+        "session.start",
+        "session.stop",
+        "queue.enqueue",
+        "queue.drop",
+        "tin.select",
+        "flow.new",
+        "runtime.export"
+      ],
+      "contract_test": "go test ./tests/contract -run 'Tracekit|TraceDocs|VendorGate' -count=1",
+      "contract_result": "pass",
+      "latest_compat_result": "pass",
+      "latest_compat_note": "Behavior/docs checks pass with a temporary workspace; TestVendoredTracekitVersion intentionally reports 0.3.2 != 0.3.0 until the pin is updated.",
+      "feedback": [
+        {
+          "priority": "P1",
+          "topic": "version-pin",
+          "detail": "Vendored copy is v0.3.0. VERSION, UPSTREAM and the byte-identical tree must move together or the vendor gate fails.",
+          "source": "third_party/tracekit/VERSION; tests/contract/tracekit_vendored_version_test.go"
+        },
+        {
+          "priority": "P2",
+          "topic": "vendoring-process",
+          "detail": "The drift gate solves issue #13, but the upgrade still needs a one-page checklist covering tag/UPSTREAM fallback and byte comparison.",
+          "source": "docs/ROADMAP.md 1.6; scripts/check-vendored-tracekit.sh"
+        },
+        {
+          "priority": "P2",
+          "topic": "release-tag",
+          "detail": "The pin check prefers the upstream tag and falls back to the UPSTREAM commit; v0.4.0 must keep the tag fetchable.",
+          "source": "third_party/tracekit/README.tun-cake.md"
+        }
+      ]
+    },
+    {
+      "name": "agent-runtime",
+      "language": "go",
+      "head": "74b4226",
+      "pin": "0.2.0",
+      "pin_kind": "versioned-replace",
+      "entry": "internal/tracing.Init/FromEnv",
+      "events": [
+        "process.start",
+        "api.request",
+        "engine.turn.start",
+        "tool.result",
+        "provider.response",
+        "session.status"
+      ],
+      "contract_test": "go test ./internal/api -run 'Tracekit' -count=1",
+      "contract_result": "pass",
+      "latest_compat_result": "pass",
+      "latest_compat_note": "TestTracekitIntegrationKeyEvents passes with tracekit main via a temporary go.work",
+      "feedback": [
+        {
+          "priority": "P1",
+          "topic": "version-pin",
+          "detail": "Dependency is still v0.2.0; bump go.mod, go.sum and the release-gate expectations together.",
+          "source": "go.mod; docs/tracing.md"
+        },
+        {
+          "priority": "P1",
+          "topic": "process-lifecycle",
+          "detail": "process.start uses context.Background() and there is no process.stop; process events do not share a request trace.",
+          "source": "cmd/agent-runtime/main.go"
+        },
+        {
+          "priority": "P2",
+          "topic": "module-path",
+          "detail": "The domain-less module path requires a versioned replace; keep the checksum and standalone-clone guidance current.",
+          "source": "docs/tracing.md; scripts/release-gate.sh"
+        }
+      ]
+    },
+    {
+      "name": "fwdstack",
+      "language": "go",
+      "head": "ee72d1f",
+      "pin": "0.1.0",
+      "pin_kind": "versioned-replace",
+      "entry": "internal/trace injected into route/udp/icmp/tcp",
+      "events": [
+        "trace.start",
+        "trace.stop",
+        "trace.degraded",
+        "route.add",
+        "udp.deliver",
+        "icmp.error",
+        "tcp.conn.recover"
+      ],
+      "contract_test": "go test ./internal/icmp ./internal/udp ./internal/route -run 'Trace|Tracekit' -count=1",
+      "contract_result": "pass",
+      "latest_compat_result": "pass",
+      "latest_compat_note": "Trace tests pass with tracekit main via a temporary go.work",
+      "feedback": [
+        {
+          "priority": "P0",
+          "topic": "production-wiring",
+          "detail": "cmd/fwdstack and the demo still do not initialize a tracer, so package-level events cannot reach NDJSON in production.",
+          "source": "cmd/fwdstack (no trace.New); docs/PRODUCT-GAPS.md"
+        },
+        {
+          "priority": "P1",
+          "topic": "storage-degradation",
+          "detail": "The project built ProbeStorage, CheckStorage, Degraded, StorageError and trace.degraded; upstream should expose a common status API or document the recipe.",
+          "source": "internal/trace; docs/TRACE.md"
+        },
+        {
+          "priority": "P2",
+          "topic": "version-pin",
+          "detail": "Dependency is v0.1.0; the existing trace tests can be reused when moving to v0.3.2/v0.4.",
+          "source": "go.mod"
+        }
+      ]
+    },
+    {
+      "name": "certwarden",
+      "language": "go",
+      "head": "03cbf43",
+      "pin": "0.1.0",
+      "pin_kind": "versioned-replace",
+      "entry": "internal/tracing.InitFromEnv plus HTTP middleware",
+      "events": [
+        "process.start",
+        "process.stop",
+        "http.request.start",
+        "http.request.end",
+        "alert.certificate.expiring",
+        "renewal.failed",
+        "drill.result"
+      ],
+      "contract_test": "go test ./internal/tracing ./internal/alerts ./internal/api ./internal/acme ./internal/renewal ./internal/drill ./internal/backup ./cmd/warden-server -run 'Trace|Tracekit' -count=1",
+      "contract_result": "pass",
+      "latest_compat_result": "pass",
+      "latest_compat_note": "All listed trace packages pass with tracekit main via a temporary go.work",
+      "feedback": [
+        {
+          "priority": "P1",
+          "topic": "version-pin",
+          "detail": "Dependency is v0.1.0; latest-SDK tests pass, so the upgrade is low risk but must be evidenced per package.",
+          "source": "go.mod; this acceptance run"
+        },
+        {
+          "priority": "P2",
+          "topic": "kv-budget",
+          "detail": "The 256-byte KV cap, trunc_kv and field priority are documented by the integrator; upstream should keep the semantics stable and formalize them.",
+          "source": "docs/alerting.md section 5"
+        },
+        {
+          "priority": "P2",
+          "topic": "query-examples",
+          "detail": "Alert and drill events are queried with jq; add equivalent tracekit query examples to avoid two query dialects.",
+          "source": "docs/alerting.md section 5"
+        }
+      ]
+    }
+  ],
+  "cross_project": [
+    {
+      "priority": "P0",
+      "topic": "upgrade-campaign",
+      "detail": "All five projects are behind v0.3.2; upgrade pins and acceptance evidence before v0.4 release.",
+      "source": "acceptance matrix"
+    },
+    {
+      "priority": "P1",
+      "topic": "distribution",
+      "detail": "Go uses versioned replace, Python relies on a vendored fallback; document tag, checksum and vendoring steps.",
+      "source": "agent-runtime/platoon/tun-cake feedback"
+    },
+    {
+      "priority": "P1",
+      "topic": "operations",
+      "detail": "Disk degradation, process lifecycle and KV truncation are recurring local implementations; evaluate optional APIs or official recipes.",
+      "source": "fwdstack/agent-runtime/certwarden feedback"
+    },
+    {
+      "priority": "P2",
+      "topic": "event-catalog",
+      "detail": "Only some projects pin event vocabulary with tests; consider a machine-readable event catalog template.",
+      "source": "tun-cake/certwarden feedback"
+    }
+  ]
+}

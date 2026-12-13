@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 
 	"medivhc/tracekit"
@@ -15,11 +16,13 @@ import (
 // benchBaseline mirrors bench/baseline.json. The gate is shared by the Go hot
 // path and the Python SDK key paths; each side reads its own section.
 type benchBaseline struct {
-	Schema    int                `json:"schema"`
-	Version   string             `json:"version"`
-	Threshold float64            `json:"threshold"`
-	Go        map[string]float64 `json:"go"`
-	Python    map[string]float64 `json:"python"`
+	Schema     int                `json:"schema"`
+	Version    string             `json:"version"`
+	MeasuredAt string             `json:"measured_at"`
+	Threshold  float64            `json:"threshold"`
+	Note       string             `json:"note"`
+	Go         map[string]float64 `json:"go"`
+	Python     map[string]float64 `json:"python"`
 }
 
 func benchGateLimit(base, threshold float64) float64 {
@@ -50,6 +53,60 @@ func TestBenchGateThresholdMath(t *testing.T) {
 		if got := benchGateRegressed(tc.current, 100, 0.10); got != tc.want {
 			t.Errorf("benchGateRegressed(%v, 100, 0.10) = %v, want %v",
 				tc.current, got, tc.want)
+		}
+	}
+}
+
+// TestBenchBaselineContract is the always-on guard for the gate's own data.
+// It catches a deleted metric, a stale version, or a threshold drift before a
+// release silently loses coverage. It does not run any benchmark.
+func TestBenchBaselineContract(t *testing.T) {
+	raw, err := os.ReadFile("bench/baseline.json")
+	if err != nil {
+		t.Fatalf("read baseline: %v", err)
+	}
+	var baseline benchBaseline
+	if err := json.Unmarshal(raw, &baseline); err != nil {
+		t.Fatalf("parse baseline: %v", err)
+	}
+	if baseline.Schema != 1 {
+		t.Errorf("baseline.schema = %d, want 1", baseline.Schema)
+	}
+	canonical := strings.TrimSpace(readRepoFile(t, "sdk/VERSION"))
+	if baseline.Version != "v"+canonical {
+		t.Errorf("baseline.version = %q, want v%s (from sdk/VERSION)",
+			baseline.Version, canonical)
+	}
+	if baseline.MeasuredAt == "" || baseline.Note == "" {
+		t.Error("baseline.measured_at and baseline.note must be set")
+	}
+	if math.Abs(baseline.Threshold-0.10) > 1e-9 {
+		t.Errorf("baseline.threshold = %v, want 0.10", baseline.Threshold)
+	}
+
+	wantGo := []string{"emit_ns", "emit_span_ns", "sdk_emit_ns"}
+	wantPython := []string{
+		"emit_memory_eps", "emit_persist_eps", "scan_eps",
+		"query_filtered_eps", "query_limit100_qps", "agg_p95_eps",
+	}
+	readme, err := os.ReadFile("bench/README.md")
+	if err != nil {
+		t.Fatalf("read bench/README.md: %v", err)
+	}
+	for _, key := range wantGo {
+		if value, ok := baseline.Go[key]; !ok || value <= 0 {
+			t.Errorf("baseline.go.%s is missing or non-positive", key)
+		}
+		if !strings.Contains(string(readme), key) {
+			t.Errorf("bench/README.md does not document go.%s", key)
+		}
+	}
+	for _, key := range wantPython {
+		if value, ok := baseline.Python[key]; !ok || value <= 0 {
+			t.Errorf("baseline.python.%s is missing or non-positive", key)
+		}
+		if !strings.Contains(string(readme), key) {
+			t.Errorf("bench/README.md does not document python.%s", key)
 		}
 	}
 }
@@ -91,42 +148,51 @@ func TestBenchRegressionGate(t *testing.T) {
 		{"EmitSpan", "emit_span_ns", benchGateEmitSpan},
 		{"SDKEmit", "sdk_emit_ns", benchGateSDKEmit},
 	}
-	const rounds = 3
+	const (
+		rounds   = 3
+		attempts = 3
+	)
 	for _, tc := range cases {
 		base, ok := baseline.Go[tc.metric]
 		if !ok || base <= 0 {
 			t.Fatalf("baseline has no positive go.%s", tc.metric)
 		}
+		limit := benchGateLimit(base, threshold)
 		best := math.Inf(1)
 		var allocs int64
-		for i := 0; i < rounds; i++ {
-			result := testing.Benchmark(tc.run)
-			ns := float64(result.NsPerOp())
-			if ns < best {
-				best = ns
-				allocs = result.AllocsPerOp()
+		attempt := 0
+		for attempt = 1; attempt <= attempts; attempt++ {
+			for i := 0; i < rounds; i++ {
+				result := testing.Benchmark(tc.run)
+				ns := float64(result.NsPerOp())
+				if ns < best {
+					best = ns
+					allocs = result.AllocsPerOp()
+				}
+			}
+			if best <= limit {
+				break
+			}
+			if attempt < attempts {
+				t.Logf("%s: best %.2f ns/op is above limit %.2f ns/op; retrying (%d/%d)",
+					tc.name, best, limit, attempt, attempts)
 			}
 		}
-		limit := benchGateLimit(base, threshold)
-		t.Logf("%s: baseline %.2f ns/op, best %.2f ns/op, limit %.2f ns/op (%.0f%%)",
-			tc.name, base, best, limit, threshold*100)
+		t.Logf("%s: baseline %.2f ns/op, best %.2f ns/op, limit %.2f ns/op (%.0f%%), attempt %d",
+			tc.name, base, best, limit, threshold*100, attempt)
 		if best > limit {
-			t.Errorf("%s regressed: %.2f ns/op > %.2f ns/op (baseline %.2f + %.0f%%)",
-				tc.name, best, limit, base, threshold*100)
+			t.Errorf("%s regressed after %d attempts: %.2f ns/op > %.2f ns/op (baseline %.2f + %.0f%%)",
+				tc.name, attempt, best, limit, base, threshold*100)
 		}
 		if allocs != 0 {
 			t.Errorf("%s allocates %d/op, want 0", tc.name, allocs)
 		}
 	}
 
-	if baseline.Version == "" {
-		t.Errorf("baseline.version is empty")
+	if !t.Failed() {
+		fmt.Fprintf(os.Stderr, "bench-gate: baseline %s threshold %.0f%% ok\n",
+			baseline.Version, threshold*100)
 	}
-	if baseline.Schema != 1 {
-		t.Errorf("baseline.schema = %d, want 1", baseline.Schema)
-	}
-	fmt.Fprintf(os.Stderr, "bench-gate: baseline %s threshold %.0f%% ok\n",
-		baseline.Version, threshold*100)
 }
 
 func benchGateEmit(b *testing.B) {

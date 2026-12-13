@@ -56,6 +56,36 @@ func TestMkdocsSiteConfig(t *testing.T) {
 		}
 	}
 
+	// The site is the published form of docs/: every markdown page must be in
+	// the nav, otherwise it only exists as an orphan that search may never
+	// surface. Keep this in sync with TestDocsIndexCoversAllDocs, which checks
+	// reachability from docs/index.md rather than the nav.
+	var missing []string
+	err = filepath.Walk(docsDir, func(path string, info os.FileInfo, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if info.IsDir() || !strings.EqualFold(filepath.Ext(path), ".md") {
+			return nil
+		}
+		rel, relErr := filepath.Rel(docsDir, path)
+		if relErr != nil {
+			return relErr
+		}
+		target := filepath.ToSlash(rel)
+		if !seen[target] {
+			missing = append(missing, target)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk docs dir: %v", err)
+	}
+	if len(missing) > 0 {
+		t.Errorf("mkdocs.yml nav is missing %d docs pages: %s",
+			len(missing), strings.Join(missing, ", "))
+	}
+
 	requirements, err := os.ReadFile(filepath.Join(root, "requirements-docs.txt"))
 	if err != nil {
 		t.Fatalf("read requirements-docs.txt: %v", err)

@@ -11,6 +11,21 @@ version and remains `1`.
 
 ### Added
 
+- v0.4 规划（T-18）：新增 [`docs/v04-roadmap.md`](docs/v04-roadmap.md)，把
+  v0.3.2 之后的兼容 minor 范围、五项目升级顺序、文档站/门禁工作流、里程碑、
+  风险与非目标写清楚；M0 只完成规划与验收起步，不提前发布 v0.4。
+- W-T 五项目验收复核（T-18）：新增
+  [`docs/adoption/wt-acceptance-v04.md`](docs/adoption/wt-acceptance-v04.md)、
+  机器可读快照 [`testdata/wt-acceptance-v04.json`](testdata/wt-acceptance-v04.json)
+  与 `TestWTAcceptanceSnapshot`。复核确认五个项目用最新 v0.3.2 SDK 时 tracing
+  行为测试全部通过，但当前 pin 仍在 v0.1.0–v0.3.0；反馈按 P0/P1/P2 归档。
+- 可重复验收脚本（T-18）：新增
+  [`scripts/wt-acceptance.sh`](scripts/wt-acceptance.sh)，支持 `--pinned` 跑
+  各项目自己的 pin，或 `--latest` 用临时 `go.work`/`PYTHONPATH` 指向当前
+  checkout；不修改五个下游仓库，缺失目录按 SKIP 处理。
+- 文档站全量导航（T-18）：`mkdocs.yml` 补齐历史发布、回归、审计、查询专题与
+  v0.4 页面，`docs/index.md` 增加 v0.4 与验收复核入口；所有 `docs/**/*.md`
+  均可从首页到达。
 - Python SDK 端到端运维示例（T-17）：新增
   [`config_preflight.py`](sdk/python/examples/config_preflight.py)、
   [`threaded_workers.py`](sdk/python/examples/threaded_workers.py) 与
@@ -39,6 +54,15 @@ version and remains `1`.
   [`docs/wt-adoption-kit-v2.md`](docs/wt-adoption-kit-v2.md)，把安装、版本
   矩阵、5 个项目落点、事件契约、验证门禁、灰度回滚与常见问题收敛到一页，
   并接入文档索引与 mkdocs 导航。
+
+### Changed
+
+- 基准门禁抗抖动（T-18）：`TestBenchRegressionGate` 对每个 Go 指标最多做 3 次
+  尝试、每次 3 轮并取全局最优，只有重试后仍超过基线 +10% 才失败；失败信息
+  明确写出尝试次数，避免共享机器抖动被误报为合并阻断。新增始终运行的
+  `TestBenchBaselineContract`，校验 `bench/baseline.json` 的 schema、版本、
+  10% 阈值、全部 Go/Python 指标键与 `bench/README.md` 记录，防止门禁丢项。
+  复核数字见 [`docs/benchmarks.md`](docs/benchmarks.md) §16；基线未刷新。
 
 ### Fixed
 

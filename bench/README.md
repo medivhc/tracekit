@@ -24,8 +24,13 @@ Python `test_bench_gate.py` 共用的基线。门禁在**当前指标比基线�
 
 脚本会先跑 Go 门禁（`TRACEKIT_BENCH_GATE=1 go test -run '^TestBenchRegressionGate$'`），
 再跑 Python 门禁（`TRACEKIT_BENCH_GATE=1` 下的 `test_bench_gate.py`）。普通
-`go test ./...` / `python -m unittest` 会跳过门禁，避免把共享机器的抖动带进
-日常测试。
+`go test ./...` / `python -m unittest` 会跳过性能采样，避免把共享机器的抖动
+带进日常测试；但 `TestBenchBaselineContract` 始终运行，校验 schema、版本、
+10% 阈值和全部指标键，防止门禁静默丢项。
+
+Go 门禁对每个指标最多做 3 次尝试、每次 3 轮，取所有轮次的最优 ns/op；只有
+重试后仍超过基线 +10% 才失败。这样偶发的调度/频率抖动不会阻断合并，稳定
+劣化仍会失败。
 
 ## 刷新基线
 
