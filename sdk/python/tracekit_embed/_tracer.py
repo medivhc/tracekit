@@ -56,7 +56,7 @@ if TYPE_CHECKING:  # pragma: no cover - imports for type checkers only
 DEFAULT_CAPACITY = 65536
 DEFAULT_SEGMENT_BYTES = 8 << 20
 DEFAULT_FLUSH_INTERVAL = 0.1
-VERSION = "0.3.1"
+VERSION = "0.3.2"
 
 
 @dataclass

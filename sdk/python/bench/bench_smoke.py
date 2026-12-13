@@ -47,6 +47,14 @@ from tracekit_embed import (  # noqa: E402
 
 FIELDS = (Str("queue", "inbound"), Int("len", 42), Bool("sampled", False))
 
+# Human-readable progress goes here. ``--json`` switches it to stderr so stdout
+# stays a single parseable JSON document for scripts and CI.
+_LOG = sys.stdout
+
+
+def _say(*args, **kwargs):
+    print(*args, file=_LOG, **kwargs)
+
 
 def _emit_once(count: int, config: Config):
     tracer = Tracer(config)
@@ -88,18 +96,18 @@ def bench_emit(label: str, count: int, runs: int, persist_dir: str = "") -> dict
         "written": stats.written,
         "write_errors": stats.write_errors,
     }
-    print("%-8s n=%-7d %8.2f us/event  %10.0f events/s  dropped=%-6d written=%d"
-          % (label, count, result["median_us_per_event"],
-             result["events_per_second"], stats.dropped, stats.written))
+    _say("%-8s n=%-7d %8.2f us/event  %10.0f events/s  dropped=%-6d written=%d"
+         % (label, count, result["median_us_per_event"],
+            result["events_per_second"], stats.dropped, stats.written))
     return result
 
 
 def bench_query(events: int, runs: int, work: str, keep: bool) -> dict:
     spec = write_corpus(work, events)
-    print("corpus  events=%d bytes=%d sha256=%s"
-          % (spec["events"], spec["bytes"], spec["sha256"]))
-    print()
-    print("%-18s %8s %12s %16s" % ("case", "hits", "median", "input throughput"))
+    _say("corpus  events=%d bytes=%d sha256=%s"
+         % (spec["events"], spec["bytes"], spec["sha256"]))
+    _say()
+    _say("%-18s %8s %12s %16s" % ("case", "hits", "median", "input throughput"))
 
     cases = (
         ("scan-all", QueryFilter(dir=work), _count_scan, "events"),
@@ -127,8 +135,8 @@ def bench_query(events: int, runs: int, work: str, keep: bool) -> dict:
             "throughput": rate,
             "unit": unit,
         }
-        print("%-18s %8d %9.2f ms %16s"
-              % (name, matched, median * 1000, display))
+        _say("%-18s %8d %9.2f ms %16s"
+             % (name, matched, median * 1000, display))
 
     if not keep:
         import shutil
@@ -154,8 +162,8 @@ def _stats_once(capacity: int, occupancy: int, calls: int):
 
 def bench_stats(capacity: int, calls: int, runs: int) -> dict:
     results = {}
-    print()
-    print("%-22s %10s %14s" % ("stats()", "median", "calls/s"))
+    _say()
+    _say("%-30s %10s %14s" % ("stats()", "median", "calls/s"))
     for label, occupancy in (("empty", 0), ("full", capacity)):
         def once(occupancy=occupancy):
             elapsed, stats, base = _stats_once(capacity, occupancy, calls)
@@ -176,9 +184,12 @@ def bench_stats(capacity: int, calls: int, runs: int) -> dict:
             "ring_len": stats.ring_len,
             "emitted": stats.emitted - base,
         }
-        print("%-22s %9.2f us %14.0f"
-              % ("%s (ring_len=%d)" % (label, occupancy),
-                 median * 1e6, results[label]["calls_per_second"]))
+        # ``ring_len`` is the observed occupancy, not the requested one: even an
+        # "empty" tracer holds the internal trace.start/span.start events.
+        _say("%-30s %9.2f us %14.0f"
+             % ("%s (occupancy=%d, ring_len=%d)"
+                % (label, occupancy, results[label]["ring_len"]),
+                median * 1e6, results[label]["calls_per_second"]))
     return {"capacity": capacity, "calls": calls, "cases": results}
 
 
@@ -206,6 +217,10 @@ def main() -> int:
                         help="skip the NDJSON sink emit case")
     args = parser.parse_args()
 
+    global _LOG
+    if args.json:
+        _LOG = sys.stderr
+
     if args.runs < 1:
         parser.error("--runs must be >= 1")
     if args.stats_calls < 1:
@@ -231,7 +246,7 @@ def main() -> int:
         "stats": {},
     }
 
-    print("== emit ==")
+    _say("== emit ==")
     memory = bench_emit("memory", args.emit_count, args.runs)
     summary["emit"]["memory"] = memory
     _fail(problems, args.emit_count <= memory["emitted"] <= args.emit_count + 2,
@@ -248,8 +263,8 @@ def main() -> int:
               "persist written=%d want >= %d"
               % (persist["written"], persist["count"]))
 
-    print()
-    print("== query ==")
+    _say()
+    _say("== query ==")
     query_summary = bench_query(args.events, args.runs, work,
                                 keep=args.keep or bool(args.dir))
     summary["query"] = query_summary
@@ -262,8 +277,8 @@ def main() -> int:
     _fail(problems, cases["agg-p95-dur"]["hits"] > 0,
           "agg-p95-dur produced no samples")
 
-    print()
-    print("== stats ==")
+    _say()
+    _say("== stats ==")
     stats_summary = bench_stats(args.stats_capacity, args.stats_calls, args.runs)
     summary["stats"] = stats_summary
     full = stats_summary["cases"]["full"]
@@ -275,14 +290,13 @@ def main() -> int:
 
     summary["ok"] = not problems
     if args.json:
-        print()
         print(json.dumps(summary, indent=2, sort_keys=True))
     if problems:
         for problem in problems:
             print("bench_smoke: FAIL: %s" % problem, file=sys.stderr)
         return 1
-    print()
-    print("bench_smoke: ok")
+    _say()
+    _say("bench_smoke: ok")
     return 0
 
 

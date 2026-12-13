@@ -49,8 +49,8 @@ Close():
 - `new(service, dir)` 对应 Go `tracekitx.New(service, dir)`。
 - 级别快捷方法：`trace/debug/info/warn/error/fatal`。
 - `child(parent, name)` + `end(span)` 对应 Go `Child`/`End`。
-- `VERSION`/`__version__` = `0.2.0`（T-06 基线），与 `sdk/VERSION` 及 Go 模块版本一致。
-  v0.3.1 发布时该常量随 `sdk/VERSION` 升到 `0.3.1`，API 保持向后兼容。
+- `VERSION`/`__version__` 与 `sdk/VERSION` 及 Go 模块版本一致（T-06 基线为
+  `0.2.0`，v0.3.2 起为 `0.3.2`），API 保持向后兼容。
 - `ErrClosed` 与 Go `tracekit.ErrClosed` 同名语义。
 
 ### 2.4 配置校验

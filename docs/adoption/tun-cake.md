@@ -4,7 +4,7 @@
 > 目标：一次会话一条 trace，热路径不分配，丢弃和错误可直接查询。
 > 状态：`wt-tracekit`（`9d36a3b`）已合入 main；使用 vendored
 > `third_party/tracekit`。回访确认该副本实际是 **v0.1.0**（7/7 个 `.go`
-> 文件与 v0.1.0 字节一致），与 v0.2.0 有差异，建议按下文升到 v0.3.1，见
+> 文件与 v0.1.0 字节一致），与 v0.2.0 有差异，建议按下文升到 v0.3.2，见
 > [issue #13](https://github.com/medivhc/tun-cake/issues/13)。
 
 ## 1. 先看结论
@@ -24,8 +24,8 @@ tun-cake 当前用 vendored 副本，升级时二选一：
 
 ```go
 // go.mod（推荐，和舰队其它项目一致）
-require medivhc/tracekit v0.3.1
-replace medivhc/tracekit => github.com/medivhc/tracekit v0.3.1
+require medivhc/tracekit v0.3.2
+replace medivhc/tracekit => github.com/medivhc/tracekit v0.3.2
 ```
 
 或继续把 `medivhc/tracekit` 放到 `third_party/` 并 `replace` 到本地目录。
@@ -227,7 +227,7 @@ tracekit tail  --dir ./out -f --event 'queue.drop'
 ## 10. 状态与后续
 
 - `wt-tracekit` 已合入 main；`cmd/tun-cake` 已是进程级接线。
-- 仍建议把 vendored 副本升到 v0.3.1，以复用 `tracekitx` 的
+- 仍建议把 vendored 副本升到 v0.3.2，以复用 `tracekitx` 的
   `Middleware`/`EmitError` 与错误语义。
 - 后续新增事件时同步更新 `internal/trace/kit.go` 的常量、`kit_test.go` 和
   本文事件表；事件名视为契约。

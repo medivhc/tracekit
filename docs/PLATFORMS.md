@@ -40,7 +40,7 @@ go build -o .\bin\tracekit.exe .\cmd\tracekit
 作为库使用（`go.mod`）：
 
 ```text
-require medivhc/tracekit v0.3.1
+require medivhc/tracekit v0.3.2
 ```
 
 Windows 冒烟脚本（构建 CLI、写事件、查询、跑 fleet 示例）：
@@ -77,7 +77,7 @@ scripts/termux-smoke.sh
 作为库使用（`go.mod`）：
 
 ```text
-require medivhc/tracekit v0.3.1
+require medivhc/tracekit v0.3.2
 ```
 
 在 Android App（非 Termux）中集成时，进程当前目录通常是 `/`，不可写；**必须**
