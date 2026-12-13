@@ -1,6 +1,6 @@
 # tracekit 性能基准
 
-> 测量日期：2026-12-12（历史基线）/ 2026-12-13 至 2026-12-14（P24、P44、P44-B、P44-C、P32、T-30、T-31、T-32、T-33、T-34、T-36、T-37）　代码：`main`
+> 测量日期：2026-12-12（历史基线）/ 2026-12-13 至 2026-12-14（P24、P44、P44-B、P44-C、P32、T-30、T-31、T-32、T-33、T-34、T-36、T-37、T-43、P47）　代码：`main`
 > （含 T-08/T-09）+ T-14
 > 版本：v0.5.0（数值基线见各节日期）　目的：给出可复现的 ring 写入、并发、查询 QPS、SDK 与
 > CLI 端到端基线；绝对耗时是趋势数据，不是 CI 门槛。
@@ -2711,3 +2711,91 @@ governor，交替运行 3 轮。
   **120.1 / 163.7 ns**，判定为宿主抢占，不是代码回归。
 - **结论：没有超过 10% 的回归，本轮不需要性能修复。** 唯一代码改动是
   新增两个 Go 导出窗口基准，使 Go 侧也能直接对照缓存开/关。
+
+## 29. P47 trace 采样开关开销（on/off 对照）
+
+> 测量：2026-12-14（P47 轮次），分支 `p47-bench`，基于
+> `origin/main@cda43dd`（T-43 性能线与重构线已合入）。
+>
+> **采样口径**：tracekit 没有概率采样器；本轮把“trace 采样开/关”定义为
+> 事件是否真正写入 ring。关闭态是 `TRACE=off`（Go `InitFromEnv` 返回
+> disabled runtime，Python `Config(disabled=True)`），开启态是普通内存
+> runtime。另加一个 `filtered` 中间态（runtime 开启，但 `MinLevel=error`
+> 把 INFO 事件在级别检查处丢掉），用来分离 wrapper + 级别判断的成本与
+> 真正编码/入 ring 的成本。
+>
+> Go 跑 3 轮 × 5 样本，默认 `GOMAXPROCS`（20 vCPU）；Python 跑 3 轮，
+> 3.13.5（`/home/appen/repos/platoon/.venv/bin/python`）。两边使用相同的
+> `queue.enqueue` 事件和三个字段。绝对耗时只作趋势；`bench/baseline.json`
+> 未刷新，§14 的 10% 门禁继续只守既有 Emit/Query/CLI 路径。
+
+### 29.1 复现命令
+
+```bash
+# Go：关闭 / 过滤 / 开启，3 轮 × 5 样本
+for r in 1 2 3; do
+  go test -run '^$' -bench 'BenchmarkSDKSampling(Off|Filtered|On)$' \
+    -benchmem -benchtime=1s -count=5 ./sdk/go/tracekitx
+done
+
+# Python：同一 emit 调用下的 disabled / filtered / enabled，3 轮
+PY=/home/appen/repos/platoon/.venv/bin/python
+for r in 1 2 3; do
+  PYTHONPATH=sdk/python "$PY" sdk/python/bench/bench_sampling.py --json
+done
+```
+
+三个 Go 基准共用 `sdkSamplingBenchmark`，三个 Python 场景共用
+`bench_sampling.py` 的同一段 emit 循环，因此唯一变量是运行时是否记录事件。
+
+### 29.2 Go SDK
+
+取 15 个样本的中位：
+
+| 场景 | 定义 | 中位 ns/op | 分配 | 相对开启态 |
+| --- | --- | ---: | --- | ---: |
+| `SDKSamplingOff` | `TRACE=off` disabled runtime | **8.09 ns** | 0 B/op，0 allocs | 1/16.4 |
+| `SDKSamplingFiltered` | enabled，`MinLevel=error`，emit INFO | **11.93 ns** | 0 B/op，0 allocs | 1/11.1 |
+| `SDKSamplingOn` | enabled 内存 runtime，事件入 ring | **132.9 ns** | 0 B/op，0 allocs | 1.00× |
+
+- 关闭态只花 **8.1 ns**：一次 `ready()` 分支就返回，没有字段编码、ring
+  写入或锁竞争。
+- 过滤态 **11.9 ns**，比关闭态多约 3.8 ns，是 SDK wrapper + 级别判断的
+  成本；事件没有进入编码器。
+- 开启态 **132.9 ns**，比关闭态多约 **125 ns（16.4×）**；这是实际记录
+  一条 trace 事件的代价，与 §28 的 `SDKEmit` 120.1 ns 同档。
+- 三个场景都是 0 B/op、0 allocs，开关判断本身不引入分配。
+
+### 29.3 Python SDK
+
+取 3 轮中位：
+
+| 场景 | 定义 | 中位 µs/event | events/s | 相对开启态 |
+| --- | --- | ---: | ---: | ---: |
+| disabled | `Config(disabled=True)`（`TRACE=off`） | **0.361 µs** | 2.77M | 1/18.3 |
+| filtered | enabled，`min_level=ERROR`，emit INFO | **0.400 µs** | 2.50M | 1/16.5 |
+| enabled | enabled 内存 tracer，事件入 ring | **6.606 µs** | 151k | 1.00× |
+
+- 关闭态 **0.361 µs**：`emit` 仍会解析级别、合并字段，然后提前返回；比
+  Go 的 8 ns 高两个数量级，主要是 Python 解释器与 `_merge_fields` 成本。
+- 过滤态 **0.400 µs**，只比关闭态多 0.04 µs（约 11%），级别判断很便宜。
+- 开启态 **6.606 µs**，是关闭态的 **18.3×**；与 §28 的 emit memory
+  6.31 µs 同档。
+- 开启态 `dropped=34466`（100k 次 emit、65536 容量），是 ring 满后丢弃
+  最旧事件的预期行为，不影响 per-event 成本结论。
+
+### 29.4 结论与噪声
+
+- **关闭时 trace 开销很低**：Go 约 8 ns/op 且 0 分配，Python 约
+  0.36 µs/event（主要是解释器开销）；服务在 `TRACE=off` 下仍可保留
+  调用点，不需要条件编译或手工删代码。
+- **开启后的增量**：Go 约 +125 ns/event，Python 约 +6.2 µs/event；相对
+  关闭态分别为 16.4× 和 18.3×，这是完整 encode + ring 写入的成本。
+- **中间态很便宜**：仅级别过滤时 Go +3.8 ns、Python +0.04 µs，说明“先判断
+  再决定是否采样”比“先编码再丢弃”便宜得多；需要降采样时应优先在 emit 前
+  用级别或调用点开关过滤。
+- 本轮宿主 load average 在 6–20 间波动，Go 第一轮的 `Off`/`Filtered` 被
+  抬高到 11.3/13.8 ns；上表取 3 轮 × 5 样本合并中位，开启态三轮稳定在
+  126–136 ns（第一轮两个 188/208 ns 离群点由负载造成）。Python 三轮的
+  enabled 中位为 6.90/6.61/6.59 µs，关闭态为 0.36/0.41/0.36 µs。绝对数字
+  只作趋势，不作为 CI 阈值。
