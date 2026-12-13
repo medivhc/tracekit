@@ -1,8 +1,8 @@
 # Go SDK `tracekitx` 使用指南
 
-> 适用版本：**tracekit v0.3.2**（`tracekitx.Version` 与 `sdk/VERSION` 一致）。
+> 适用版本：**tracekit v0.4.0**（`tracekitx.Version` 与 `sdk/VERSION` 一致）。
 > 包：`medivhc/tracekit/sdk/go/tracekitx`。
-> 关联：[SDK 使用指南](README.md)、[Go API 契约](../sdk-api-v0.3.md)、
+> 关联：[SDK 使用指南](README.md)、[Go API 契约](../sdk-api-v0.4.md)、
 > [API 参考](../api-reference/go-sdk.md)、[可运行示例](examples/README.md)。
 
 `tracekitx` 是 `medivhc/tracekit` 的 Go 接入层：负责配置、进程根 span、上下文
@@ -15,8 +15,8 @@ SDK 与核心库在同一个 module。模块路径是 `medivhc/tracekit`，仓�
 `go get medivhc/tracekit`；用 `require + replace` 固定版本：
 
 ```bash
-go mod edit -require=medivhc/tracekit@v0.3.2
-go mod edit -replace=medivhc/tracekit=github.com/medivhc/tracekit@v0.3.2
+go mod edit -require=medivhc/tracekit@v0.4.0
+go mod edit -replace=medivhc/tracekit=github.com/medivhc/tracekit@v0.4.0
 go mod tidy
 ```
 
@@ -290,7 +290,7 @@ go test ./docs/sdk/examples/go_quickstart -count=1
 ```
 
 - [SDK 使用指南](README.md)
-- [Go API 契约](../sdk-api-v0.3.md)
+- [Go API 契约](../sdk-api-v0.4.md)
 - [Go SDK API 参考](../api-reference/go-sdk.md)
 - [跨语言线格式](../sdk-wire-contract.md)
 - [存储后端](../backends.md)

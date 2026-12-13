@@ -1,6 +1,6 @@
 # Python SDK 文档站
 
-> `tracekit_embed` · Python 3.8+ · 仅标准库 · 当前版本 **v0.3.2**
+> `tracekit_embed` · Python 3.8+ · 仅标准库 · 当前版本 **v0.4.0**
 > 本页是 mkdocs 文档站的 Python SDK 入口：先跑通写入与读取，再按需跳到
 > 生命周期、契约、API 与基准页。
 
@@ -16,12 +16,12 @@ export PYTHONPATH=/path/to/tracekit/sdk/python
 
 # 或固定发布 tag 安装
 python3 -m pip install \
-  "git+https://github.com/medivhc/tracekit@v0.3.2#subdirectory=sdk/python"
+  "git+https://github.com/medivhc/tracekit@v0.4.0#subdirectory=sdk/python"
 ```
 
 ```python
 import tracekit_embed
-print(tracekit_embed.VERSION)  # 0.3.2
+print(tracekit_embed.VERSION)  # 0.4.0
 ```
 
 要求 Python 3.8+，无第三方依赖。完整安装方式与可编辑安装见

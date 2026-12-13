@@ -18,6 +18,20 @@ dir=/tmp/tracekit-go-demo events=9 demo_events=4 trace=0x...
 `events=9` = 4 条业务事件 + `trace.start`/`trace.stop` + 进程根与请求 span 的
 两个 `span.start` + 请求 span 的 `span.end`。
 
+## Go 聚合
+
+`example/sdk-aggregate` 用 Go SDK 写一组确定性 `demo.*` 事件，再演示
+`Aggregate`/`AggregateGroups` 的标量、分组、p95、`top` 与 `-json` 输出：
+
+```bash
+go run ./example/sdk-aggregate -dir /tmp/tracekit-go-agg
+go run ./example/sdk-aggregate -dir /tmp/tracekit-go-agg -read-only -json
+```
+
+完整输出与字段说明见
+[`example/sdk-aggregate/README.md`](../../../example/sdk-aggregate/README.md)；
+`go test ./example/sdk-aggregate` 会同时用 Python SDK 读取同一目录并对比结果。
+
 ## Python
 
 ```bash

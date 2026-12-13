@@ -50,7 +50,7 @@ Close():
 - 级别快捷方法：`trace/debug/info/warn/error/fatal`。
 - `child(parent, name)` + `end(span)` 对应 Go `Child`/`End`。
 - `VERSION`/`__version__` 与 `sdk/VERSION` 及 Go 模块版本一致（T-06 基线为
-  `0.2.0`，v0.3.2 起为 `0.3.2`），API 保持向后兼容。
+  `0.2.0`，v0.3.2 起为 `0.3.2`，v0.4.0 起为 `0.4.0`），API 保持向后兼容。
 - `ErrClosed` 与 Go `tracekit.ErrClosed` 同名语义。
 
 ### 2.4 配置校验
@@ -109,7 +109,7 @@ go test -race -count=1 ./...
 
 - NDJSON 字段与顺序不变；Go/Python 仍共用 `./out` 与 `tracekit query/stats/tail`。
 - Python 包版本从 `0.1.0` 升到 `0.2.0`；仅新增 API，旧调用方式继续可用。
-  v0.3.x 继续只做加法（读侧聚合/别名、异常层次、精确级别过滤）。
+  v0.4.x 继续只做加法（读侧聚合/别名、异常层次、精确级别过滤）。
 - 行为变化均向 Go 靠拢：`span.end` 不再写 `name`，关闭后 `flush()` 抛
   `ErrClosed`，关闭后 emit 计入 `rejected`。
 - 热路径定位不变：Python 便利优先（约 8µs/事件），Go SDK 仍是零分配热路径。

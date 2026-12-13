@@ -1,6 +1,6 @@
 # tracekit query CLI 实战指南
 
-> 适用：tracekit v0.3.2+（`query` 已支持 `--format jsonl|json-array|csv|text|table|logfmt`、
+> 适用：tracekit v0.4.0+（`query` 已支持 `--format jsonl|json-array|csv|text|table|logfmt`、
 > `--agg count|sum|avg|p95`、`--group-by`、时间窗与 stdin）
 > 目标：把 NDJSON 分段查成可行动的结论。本文给出 **5 个典型查询场景**，以及
 > 基于实测数据的性能提示。

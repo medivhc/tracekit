@@ -1,6 +1,6 @@
 # Python SDK `tracekit_embed` 使用指南
 
-> 适用版本：**tracekit v0.3.2**（`tracekit_embed.VERSION` 与 `sdk/VERSION` 一致）。
+> 适用版本：**tracekit v0.4.0**（`tracekit_embed.VERSION` 与 `sdk/VERSION` 一致）。
 > 包：`tracekit_embed`，Python 3.8+，零第三方依赖。
 > 关联：[SDK 使用指南](README.md)、[Python API 参考](../api-reference/python.md)、
 > [Python 读侧契约](../sdk-py-contract.md)、[可运行示例](examples/README.md)。
@@ -18,7 +18,7 @@ PYTHONPATH=/path/to/tracekit/sdk/python python3 your_service.py
 
 ```python
 import tracekit_embed
-print(tracekit_embed.VERSION)  # 0.3.2
+print(tracekit_embed.VERSION)  # 0.4.0
 ```
 
 ### 1.2 可编辑安装
@@ -31,7 +31,7 @@ python3 -m pip install -e /path/to/tracekit/sdk/python
 
 ```bash
 python3 -m pip install \
-  "git+https://github.com/medivhc/tracekit@v0.3.2#subdirectory=sdk/python"
+  "git+https://github.com/medivhc/tracekit@v0.4.0#subdirectory=sdk/python"
 ```
 
 要求 Python 3.8+，只用标准库。验证：
