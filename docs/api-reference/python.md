@@ -16,7 +16,13 @@ from tracekit_embed import (
     Str, Int, Uint, Bool, Float, Dur,
     FieldBudget, EventCatalog, BudgetIssue,
     default_budget, load_event_catalog, parse_event_catalog, encoded_kv_bytes,
-    ErrClosed, ErrInvalidConfig, QueryError, TracekitError,
+    SegmentIndex, SegmentInfo, build_segment_index, load_segment_index,
+    build_index, load_index,
+    default_segment_index_path, SEGMENT_INDEX_FILENAME, SEGMENT_INDEX_VERSION,
+    ScanStats, EventEncoder, ExportStats, export, export_file,
+    EVENT_CSV_HEADER, EXPORT_JSONL, EXPORT_JSON_ARRAY, EXPORT_CSV,
+    normalize_export_format, normalize_csv_columns, event_csv_value,
+    ErrClosed, ErrInvalidConfig, ExportError, QueryError, TracekitError,
 )
 ```
 
@@ -27,6 +33,10 @@ from tracekit_embed import (
 | `VERSION` | `"0.4.0"` | 与 `sdk/VERSION` 一致 |
 | `MAX_LINE_BYTES` | `8388608` | 单行 NDJSON 上限（8 MiB） |
 | `AGG_CSV_HEADER` | `["agg","field","group_by","group","value","events","samples","skipped"]` | 聚合 CSV 列顺序，与 CLI `--format csv` 一致 |
+| `EVENT_CSV_HEADER` | `["ts","ts_ns","level","event","trace","span","parent","kv"]` | 事件导出 CSV 列顺序，与 Go `EventCSVHeader` 一致 |
+| `SEGMENT_INDEX_FILENAME` | `".tracekit-index.json"` | 默认段级索引文件名（不以 `.ndjson` 结尾） |
+| `SEGMENT_INDEX_VERSION` | `1` | 索引 schema 版本；未知版本拒绝加载 |
+| `EXPORT_JSONL` / `EXPORT_JSON_ARRAY` / `EXPORT_CSV` | `"jsonl"` / `"json-array"` / `"csv"` | 导出格式常量 |
 | `AggMode` | `Literal["count","sum","avg","p95"]` | 聚合模式的类型别名；运行时仍接受字符串，非法值抛 `QueryError` |
 
 ## 2. 写入端
@@ -130,6 +140,10 @@ assert not [i for i in issues if not i.warning], issues
 | `count` | `(**kw) -> int` | 命中数 |
 | `aggregate` | `(mode="avg", field="dur", **kw) -> AggResult` | 单组聚合 |
 | `aggregate_groups` | `(mode="count", field="dur", group_by="event", top=0, **kw)` | 分组聚合 |
+| `build_index` | `(**kw) -> SegmentIndex` | 为选中的分段构建索引，不写文件 |
+| `load_index` | `(path) -> SegmentIndex` | 加载 Python/Go/CLI 写出的索引 |
+| `export` | `(stream, *, format="jsonl", gzip=False, columns=None, limit=0, on_progress=None, cancel=None, **kw) -> ExportStats` | 流式导出到文本/二进制流 |
+| `export_file` | `(path, *, format="jsonl", gzip=False, columns=None, limit=0, overwrite=False, on_progress=None, cancel=None, **kw) -> ExportStats` | 原子写文件；默认拒绝覆盖 |
 
 `Reader` 也可直接迭代（等价 `scan()`）。模块级 `query`、`scan`、`aggregate`、
 `aggregate_groups` 接受 `QueryFilter`、目录路径、文件序列或 `None`。
@@ -145,6 +159,7 @@ QueryFilter(
     files=(), dir="", trace=None, span=None, parent=None,
     event="", kv=(), since=None, until=None,
     min_level=None, levels=None, limit=0, skip_bad=False,
+    index=None,          # 可选 SegmentIndex；纯优化，缺失/过期时回退扫描
 )
 KVFilter(key, value="", op="")
 KVFilter.parse("status>=500")
@@ -166,6 +181,41 @@ KVFilter.parse("status>=500")
 | `Stats` | `capacity`、`emitted`、`dropped`、`written`、`write_errors`、`segments`、`ring_len`、`persist`、`rejected`、`closed`、`last_error` |
 
 `agg_results_to_csv(results)` 生成与 CLI 相同列顺序的 CSV 文本。
+
+### 3.4 段级索引与流式导出
+
+| 符号 | 说明 |
+| --- | --- |
+| `SegmentInfo` | 单分段元数据：`path`、`size`、`mtime_ns`、`bytes`、`lines`、`bad_lines`、`min_ts`、`max_ts`、`schema`、`events`、`levels` |
+| `SegmentIndex` | `version`、`generated`、`segments`；`load/save`、`allows(filter, path)`、`filter_files(filter, files)` |
+| `build_segment_index(f=None, **kw)` / `build_index` | 构建索引（不写文件） |
+| `load_segment_index(path)` / `load_index` | 加载索引；未知版本/坏 JSON 抛 `QueryError` |
+| `default_segment_index_path(dir)` | 返回 `<dir>/.tracekit-index.json` |
+| `ScanStats` | 单次扫描计数：`files`、`lines`、`bad_lines`、`skipped`、`matched` |
+| `EventEncoder(stream, format="jsonl", columns=None)` | 流式编码器；`encode(event)`、`close()` |
+| `ExportStats` | `matched`、`written`、`skipped`、`bytes`、`errors`、`elapsed`；`to_dict()` |
+| `export(stream, f=None, **opts)` | 流式导出到任意文本/二进制流 |
+| `export_file(path, f=None, **opts)` | 原子写文件；默认拒绝覆盖 |
+| `normalize_export_format` / `normalize_csv_columns` | 校验格式/CSV 列；非法值抛 `ExportError` |
+| `event_csv_value(column, event)` | 渲染单个 CSV 单元格，与 Go 规则一致 |
+
+```python
+from tracekit_embed import Reader, default_segment_index_path
+
+reader = Reader("./out")
+index = reader.build_index()
+index.save(default_segment_index_path("./out"))
+loaded = reader.load_index(default_segment_index_path("./out"))
+
+stats = reader.export_file(
+    "/tmp/queue.jsonl.gz", event="queue.*", gzip=True,
+    overwrite=True, index=loaded,
+)
+print(stats.written, stats.bytes, stats.skipped)
+```
+
+索引与导出语义、失效规则和跨语言互操作见
+[Python SDK：段级索引缓存与流式批量导出](../python-sdk/cache-export.md)。
 
 ## 4. 编解码与解析函数
 
@@ -191,6 +241,7 @@ KVFilter.parse("status>=500")
 | `TracekitError` | `Exception` | 公共基类，可用一个 `except` 兜底 |
 | `ErrInvalidConfig` | `TracekitError`, `ValueError` | 配置校验失败 |
 | `QueryError` | `TracekitError`, `ValueError` | 坏行、坏文件、查询参数错误 |
+| `ExportError` | `TracekitError`, `RuntimeError` | 未知格式/CSV 列、空流、目标已存在、导出取消 |
 | `ErrClosed` | `TracekitError`, `RuntimeError` | 关闭后 `flush`/写入 |
 
 坏行错误带 `<path>:<line>` 与修复提示；完整错误表见

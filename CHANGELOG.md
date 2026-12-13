@@ -23,6 +23,20 @@ version and remains `1`.
   `Export`/`ExportFile` 包装。新增
   [`docs/sdk-cache-export.md`](docs/sdk-cache-export.md) 并从首页与
   mkdocs 导航可达；`bench --json` 契约测试补充顶层与 `emit` 精确键集合断言。
+- Python SDK 对齐 Go 的段级索引缓存与流式批量导出（T-30）：新增
+  `SegmentIndex`/`SegmentInfo`、`build_segment_index`/`load_segment_index`、
+  `default_segment_index_path` 与 `Reader.build_index`/`load_index`，索引文件
+  与 Go/CLI 共用 `.tracekit-index.json`（`version: 1`，原子写、版本校验、
+  过期/坏行回退）；`QueryFilter.index` 让 `scan`/`query`/`aggregate` 复用缓存。
+  新增 `EventEncoder`、`export`/`export_file`、`ExportStats` 与
+  `Reader.export`/`export_file`，支持 `jsonl`/`json-array`/`csv`、gzip、CSV
+  列选择、limit、进度回调、取消、`skip_bad` 统计、覆盖保护与临时文件原子写。
+  新增 `ExportError` 与 `ScanStats`，并补充 Python 单测及 Go/Python 双向索引/
+  导出互操作测试。新增可运行示例
+  [`sdk/python/examples/cache_export.py`](sdk/python/examples/cache_export.py)
+  与文档页
+  [`docs/python-sdk/cache-export.md`](docs/python-sdk/cache-export.md)，从首页、
+  Python SDK 文档站与 mkdocs 导航可达。
 - 发布后回归与 T-27 规划（T-27）：新增
   [`docs/t27-post-release.md`](docs/t27-post-release.md)，记录 v0.4.0 的
   `bench --json` 契约、mkdocs `--strict` 实际构建、跨端测试与打包核验；

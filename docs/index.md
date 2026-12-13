@@ -23,6 +23,7 @@
 | v0.4 规划 | [v0.4 路线图](v04-roadmap.md) | 兼容 minor 的范围、里程碑、五项目升级顺序与开放问题 |
 | 后续路线图 | [v0.4 之后的路线图](ROADMAP.md) | T-27 迭代方向：SDK 段级索引缓存与流式批量导出 |
 | 缓存与批量导出 | [SDK 段级索引缓存与流式批量导出](sdk-cache-export.md) | `tracekit index`、Go `QueryFilter.Index`、`Runtime.Export/ExportFile` |
+| Python 缓存与导出 | [Python SDK：索引缓存与流式导出](python-sdk/cache-export.md) | `Reader.build_index`、`SegmentIndex.save/load`、`Reader.export/export_file` |
 
 ## 快速开始
 
@@ -73,6 +74,9 @@
 ### Python
 
 - [Python SDK README](../sdk/python/README.md)：零依赖写入端、`Reader` 读端、代码示例。
+- [Python SDK 索引缓存与流式导出](python-sdk/cache-export.md)：`Reader.build_index`/
+  `SegmentIndex.save/load` 复用 Go/CLI 的 `.tracekit-index.json`，以及
+  `Reader.export/export_file` 的 `jsonl`/`json-array`/`csv`、gzip、取消与原子写。
 - [Python SDK 契约（stats/tail/agg/异常）](sdk-py-contract.md)：14 条跨端用例，
   固定统计计数、tail 快照顺序、聚合排序/`skipped`/CSV 与异常层次。
 - [跨语言 SDK 设计与 Python 读写](t12-sdk.md)：为什么以 NDJSON 为唯一契约。

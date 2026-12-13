@@ -270,12 +270,18 @@ PYTHONPATH=sdk/python python3 sdk/python/examples/read_events.py \
 | [`examples/query_recipes.py`](examples/query_recipes.py) | 最常用过滤组合：event glob、kv 数值、级别、limit、trace 关联与流式 `scan` |
 | [`examples/aggregate_report.py`](examples/aggregate_report.py) | `count`/`sum`/`p95` 分组报表、`top` 截断、缺失字段计入 `skipped`、CSV 输出 |
 | [`examples/trace_timeline.py`](examples/trace_timeline.py) | 从单个 span 反查整条 trace，并按 `span`/`parent` 还原层级 |
+| [`examples/cache_export.py`](examples/cache_export.py) | `Reader.build_index`/`load_index`、`SegmentIndex.save`，以及 `export_file` 的 jsonl/csv/gzip 流式导出 |
 
 ```bash
 PYTHONPATH=sdk/python python3 sdk/python/examples/query_recipes.py
 PYTHONPATH=sdk/python python3 sdk/python/examples/aggregate_report.py
 PYTHONPATH=sdk/python python3 sdk/python/examples/trace_timeline.py
+PYTHONPATH=sdk/python python3 sdk/python/examples/cache_export.py
 ```
+
+索引与批量导出的完整语义（失效回退、gzip、取消、原子写、与 Go/CLI 共享
+`.tracekit-index.json`）见
+[`docs/python-sdk/cache-export.md`](../../docs/python-sdk/cache-export.md)。
 
 端到端运维示例（T-17）覆盖配置自检、并发写入与 SLO 报表。每个脚本都会自己
 写入确定性数据、调用 `close()`，再用 `Reader`/`stats()` 读回：
@@ -477,6 +483,12 @@ tracer = Tracer(Config.from_env("CERTWARDEN", service="certwarden-agent"))
   `sdk=go`/`version=Version` 对齐，便于按 SDK 版本审计混合语言目录。
 - 包内自带 PEP 561 `py.typed` 与内联类型标注，`mypy`/`pyright`/IDE 可直接
   推断 `Tracer`、`Reader`、`Event`、`QueryFilter` 和异常类型的签名。
+- 读侧已与 Go 对齐段级索引缓存和流式批量导出：`Reader.build_index`/
+  `load_index`、`SegmentIndex.save`、`QueryFilter(index=...)`，以及
+  `Reader.export`/`export_file`（`jsonl`/`json-array`/`csv`、gzip、取消、
+  原子写）。索引文件与 Go/CLI 共用 `.tracekit-index.json`；Python 导出的
+  `jsonl` 按 Go `Event.MarshalJSON` 字段规则渲染，可直接与 Go/CLI 对照。
+  详见 [`docs/python-sdk/cache-export.md`](../../docs/python-sdk/cache-export.md)。
 
 ## 常见错误
 
