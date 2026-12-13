@@ -10,6 +10,10 @@
 # temporary go.work and puts this checkout's sdk/python on PYTHONPATH for
 # platoon. It does not modify any downstream repository.
 #
+# WT_REPEAT=N repeats each test N times (Go: -count=N, platoon: N pytest
+# invocations) to surface state leakage or flakiness without changing the
+# downstream repositories. The default is 1.
+#
 # Missing project directories are reported as SKIP, so the script is safe in a
 # tracekit-only CI checkout. Results are evidence for
 # docs/adoption/wt-acceptance-v04.md; update testdata/wt-acceptance-v04.json
@@ -21,6 +25,18 @@ WT_ROOT="${WT_ROOT:-$(cd "$ROOT/.." && pwd)}"
 MODE="${1:-latest}"
 GO="${GO:-go}"
 PYTHON="${PYTHON:-python3}"
+REPEAT="${WT_REPEAT:-1}"
+
+case "$REPEAT" in
+  ''|*[!0-9]*)
+    echo "wt-acceptance: WT_REPEAT must be a positive integer (got $REPEAT)" >&2
+    exit 2
+    ;;
+esac
+if [ "$REPEAT" -lt 1 ]; then
+  echo "wt-acceptance: WT_REPEAT must be >= 1 (got $REPEAT)" >&2
+  exit 2
+fi
 
 case "$MODE" in
   --latest|latest) MODE=latest ;;
@@ -109,7 +125,7 @@ run_case() {
 }
 
 platoon_case() {
-  local dir py py_path
+  local dir py py_path i
   dir="$(project_dir platoon)"
   py="$dir/.venv/bin/python"
   [ -x "$py" ] || py="$PYTHON"
@@ -118,8 +134,10 @@ platoon_case() {
   else
     py_path="$dir/src"
   fi
-  (cd "$dir" && PYTHONPATH="$py_path${PYTHONPATH:+:$PYTHONPATH}" \
-    "$py" -m pytest tests/e2e/test_tracing.py -q)
+  for ((i = 0; i < REPEAT; i++)); do
+    (cd "$dir" && PYTHONPATH="$py_path${PYTHONPATH:+:$PYTHONPATH}" \
+      "$py" -m pytest tests/e2e/test_tracing.py -q) || return 1
+  done
 }
 
 go_case() {
@@ -128,9 +146,9 @@ go_case() {
   dir="$(project_dir "$name")"
   if [ "$MODE" = latest ]; then
     work="$(go_work_for "$name" "$dir")"
-    (cd "$dir" && GOWORK="$work" "$GO" test "$@" -count=1)
+    (cd "$dir" && GOWORK="$work" "$GO" test "$@" -count="$REPEAT")
   else
-    (cd "$dir" && "$GO" test "$@" -count=1)
+    (cd "$dir" && "$GO" test "$@" -count="$REPEAT")
   fi
 }
 

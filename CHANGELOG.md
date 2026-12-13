@@ -11,6 +11,22 @@ version and remains `1`.
 
 ### Added
 
+- SDK 独立基准（T-34）：`sdk/go/tracekitx/bench_test.go` 新增
+  `BenchmarkSDKQuery{All,Filtered,Limit100,WindowUnindexed,WindowIndexed}FixedWorkload`、
+  `BenchmarkSDKAggregateP95FixedWorkload` 与
+  `BenchmarkSDKStats{Empty,Full}`，只用公开 `Runtime` API 覆盖
+  emit/query/aggregate/export/stats 五条路径；同一轮用 `bench/workload`
+  core 查询基准对照包装开销。数字写入
+  [`docs/benchmarks.md`](docs/benchmarks.md) §24，结论是热路径
+  123 ns/0 alloc、窗口索引 6.65×、导出与 §21 同档。
+- 五项目 W-T 接入稳定性复跑（T-34）：新增
+  [`scripts/wt-stability.sh`](scripts/wt-stability.sh)，多轮拉起
+  `scripts/wt-acceptance.sh` 并汇总 PASS/FAIL/SKIP、耗时与覆盖矩阵；
+  `wt-acceptance.sh` 支持 `WT_REPEAT` 在单个进程内重复测试，失败时可用
+  `--log-dir` 保留日志。新增
+  [`docs/wt-stability-p34.md`](docs/wt-stability-p34.md)，记录干净复跑
+  100/100、首轮 1 次未复现的 certwarden flake，以及 `verify-wt-coverage.py`
+  / `TestWTCoverageMatrix` 复核结果。
 - SDK 段级索引缓存与流式批量导出（T-29，按 T-27 路线图落地 Go-first）：
   核心包新增 `SegmentIndex`/`SegmentInfo`、`BuildSegmentIndex`/`LoadSegmentIndex`
   与 `SegmentIndex.Save`（临时文件 + 原子 rename），`QueryFilter.Index` 让
