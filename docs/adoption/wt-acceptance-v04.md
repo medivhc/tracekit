@@ -7,6 +7,7 @@
 > platoon `.venv` Python 3.13.5
 > 机器可读快照：[`testdata/wt-acceptance-v04.json`](../../testdata/wt-acceptance-v04.json)
 > v0.4.0 发布前复核：见 §7（2026-12-13，T-22）
+> v0.5.0 发布候选复核：见 §8（2026-12-14，T-41）
 
 本文是 v0.4 的**接入验收起点**：先确认五个项目当前接的是什么版本、哪些行为
 已经被测试固定，再把升级到 v0.4.0 的真实成本按项目拆开。结论先行：
@@ -212,3 +213,21 @@ WT_ROOT=/home/appen/repos ./scripts/wt-acceptance.sh --latest
 
 快照 `tracekit.version` 随之更新为 `0.4.0`；五个项目的 `pin`、`HEAD` 与
 `latest_compat_result` 未变，v0.4.0 的兼容结论仍是 **5/5 通过**。
+
+## 8. v0.5.0 发布候选复核（T-41）
+
+2026-12-14 在 `t41`（基于 `6a5612a`）上把版本源切到 **0.5.0** 后，重新执行：
+
+```bash
+WT_ROOT=/home/appen/repos ./scripts/wt-acceptance.sh --latest
+# wt-acceptance: tracekit 0.5.0 at 6a5612a
+# PASS platoon / tun-cake / agent-runtime / fwdstack / certwarden
+# pass=5 fail=0 skip=0
+```
+
+五个项目继续使用各自 pin（platoon `0.2.0`、tun-cake `0.3.0`、
+agent-runtime `v0.2.0`、fwdstack `v0.1.0`、certwarden `v0.1.0`），`--latest`
+只通过临时 `go.work`/`PYTHONPATH` 指向本仓库，未修改下游工作区。v0.5.0 的
+索引/导出/查询加法与 `v:1` 线格式没有改变既有接入契约，兼容结论仍是
+**5/5 通过**。快照 `tracekit.version`/`commit` 同步为 `0.5.0`/`6a5612a`，
+五个项目的 `HEAD`、`pin` 与 `latest_compat_result` 未变。

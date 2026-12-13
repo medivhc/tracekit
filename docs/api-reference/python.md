@@ -1,6 +1,6 @@
 # Python SDK `tracekit_embed` API 参考
 
-> 包：`tracekit_embed` · 适用：v0.4.x（`VERSION = "0.4.0"`）
+> 包：`tracekit_embed` · 适用：v0.5.x（`VERSION = "0.5.0"`）
 > 关联：[API 参考总览](../api-reference.md)、
 > [Python SDK README](../../sdk/python/README.md)、
 > [跨语言线格式](../sdk-wire-contract.md)、[Python 读侧设计](../t12-sdk.md)
@@ -25,7 +25,7 @@ from tracekit_embed import (
 
 | 符号 | 值 | 说明 |
 | --- | --- | --- |
-| `VERSION` | `"0.4.0"` | 与 `sdk/VERSION` 一致 |
+| `VERSION` | `"0.5.0"` | 与 `sdk/VERSION` 一致 |
 | `MAX_LINE_BYTES` | `8388608` | 单行 NDJSON 上限（8 MiB） |
 | `AGG_CSV_HEADER` | `["agg","field","group_by","group","value","events","samples","skipped"]` | 聚合 CSV 列顺序，与 CLI `--format csv` 一致 |
 | `EVENT_CSV_HEADER` | `["ts","ts_ns","level","event","trace","span","parent","kv"]` | 事件 CSV 列顺序，与 Go `EventCSVHeader` 一致 |

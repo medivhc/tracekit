@@ -1,7 +1,7 @@
 # tracekit 文档导航
 
-> 当前版本：**v0.4.0**（[`sdk/VERSION`](../sdk/VERSION) 是唯一版本源；
-> 发布说明见 [v0.4.0](releases/v0.4.0.md)）。
+> 当前版本：**v0.5.0**（[`sdk/VERSION`](../sdk/VERSION) 是唯一版本源；
+> 发布说明见 [v0.5.0](releases/v0.5.0.md)）。
 >
 > 本页是 `docs/` 的静态入口，按“先上手、再接入、后排障”的顺序组织。
 > 所有链接都使用仓库内相对路径：`go test ./...` 中的
@@ -23,6 +23,7 @@
 | v0.4 规划 | [v0.4 路线图](v04-roadmap.md) | 兼容 minor 的范围、里程碑、五项目升级顺序与开放问题 |
 | 后续路线图 | [v0.4 之后的路线图](ROADMAP.md) | T-27 缓存/导出与 T-39 接入反馈修复、SDK 易用性 |
 | v0.5 收口 | [T-40 v0.5 收口](t40-v05-closeout.md) | 缓存健康检查、W-T 巡检加固、文档站预算与退出标准 |
+| v0.5 候选 | [T-41 v0.5 发布候选](t41-v05-rc.md) | 五项目巡检复跑、版本/发布物定稿与退出标准复核 |
 | 缓存与批量导出 | [SDK 段级索引缓存与流式批量导出](sdk-cache-export.md) | `tracekit index`、Go `QueryFilter.Index`、`Runtime.Export/ExportFile` |
 | Python 缓存与导出 | [Python SDK：索引缓存与流式导出](python-sdk/cache-export.md) | `Reader.build_index`、`SegmentIndex.save/load`、`Reader.export/export_file` |
 
@@ -73,7 +74,7 @@
 
 ### Go
 
-- [Go SDK v0.4 API 契约](sdk-api-v0.4.md)：稳定公开面、生命周期、错误语义与兼容策略。
+- [Go SDK v0.5 API 契约](sdk-api-v0.5.md)：稳定公开面、生命周期、错误语义与兼容策略。
 - [Go SDK 接入示例](sdk-integration.md)：最小服务、HTTP/worker span、关闭与排障。
 - [sdk/go/tracekitx README](../sdk/go/tracekitx/README.md)：包级快速参考。
 - [SDK 总览](../sdk/README.md)：Go/Python 的共同线格式与接入约定。
@@ -113,7 +114,7 @@
   `QueryFilter`/`KVFilter`、`Event`/`AggResult`、编解码与异常体系。
 - [CLI `tracekit`](api-reference/cli.md)：`query`/`stats`/`tail`/`bridge` 的
   参数、输出格式、聚合语义、退出码与常见错误。
-- [当前 Go SDK v0.4 API 契约](sdk-api-v0.4.md)：稳定公开面与错误包装的行为细节。
+- [当前 Go SDK v0.5 API 契约](sdk-api-v0.5.md)：稳定公开面与错误包装的行为细节。
 - [历史 Go SDK v0.3 API 契约](sdk-api-v0.3.md)：上一 minor 的稳定公开面，保留供旧版本对照。
 - [历史 Go SDK v0.2 API 契约](sdk-api-v0.2.md)：更早的稳定公开面，保留供旧版本对照。
 - [跨语言 NDJSON 线格式契约](sdk-wire-contract.md)：字段顺序/类型与加法兼容。
@@ -174,10 +175,12 @@
 - [v0.4 规划与落地起步](v04-roadmap.md)：兼容 minor 的目标、工作流、里程碑、风险与非目标。
 - [v0.4 之后的路线图](ROADMAP.md)：T-27 SDK 缓存/批量导出迭代的目标、工作流、里程碑、验收与开放问题。
 - [T-40 v0.5 收口](t40-v05-closeout.md)：缓存健康检查、W-T 巡检加固与文档站性能门槛的交付与 v0.5 退出标准核对。
+- [T-41 v0.5 发布候选](t41-v05-rc.md)：五项目 W-T 巡检复跑、`main_head` 刷新、版本/发布物定稿与六平台打包。
 - [T-27 发布后回归](t27-post-release.md)：v0.4.0 发布后的基准 JSON、文档站构建与打包核验记录。
 - [设计文档 DESIGN](DESIGN.md)：事件模型、ring buffer、落盘与查询实现。
 - [发布流程](releasing.md)：版本号、tag、产物与回归清单。
-- [v0.4.0 发布说明](releases/v0.4.0.md)：当前 minor 的新增能力、安装与升级影响。
+- [v0.5.0 发布说明](releases/v0.5.0.md)：当前 minor 的新增能力、安装与升级影响。
+- [v0.4.0 发布说明（历史）](releases/v0.4.0.md)：上一 minor 的聚合与目录能力。
 - [v0.3.1 发布说明](releases/v0.3.1.md)：上一补丁版本的公开面与兼容承诺。
 - [v0.3.0 发布说明](releases/v0.3.0.md)：v0.3 系列首个版本的公开面与兼容承诺。
 - [v0.2.0 发布说明（历史）](releases/v0.2.0.md)：上一版本的公开面与兼容承诺。

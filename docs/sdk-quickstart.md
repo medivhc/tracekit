@@ -1,8 +1,8 @@
 # SDK 接入 5 步指南（Go / Python）
 
-> 适用版本：**tracekit v0.4.0**（2026-12-13）
+> 适用版本：**tracekit v0.5.0**（2026-12-14 发布候选）
 > 包：`medivhc/tracekit/sdk/go/tracekitx` · `sdk/python/tracekit_embed`
-> 关联：[SDK 总览](../sdk/README.md)、[Go API 契约](sdk-api-v0.4.md)、
+> 关联：[SDK 总览](../sdk/README.md)、[Go API 契约](sdk-api-v0.5.md)、
 > [Go 接入模板与错误语义](sdk-integration.md)、[Python 读写设计](t12-sdk.md)
 > 完整使用指南：[Go tracekitx](sdk/go.md) · [Python tracekit_embed](sdk/python.md)
 > 可运行对照：[Go 示例](../example/sdk-quickstart/main.go)、
@@ -27,7 +27,7 @@ Python。两者写出完全相同的 NDJSON `v:1`，可以共用同一个 `./out
 
 | 步骤 | 目标 | Go | Python | 完成信号 |
 | --- | --- | --- | --- | --- |
-| 1 | 加依赖 | 同 module import，或 `require` v0.4.0 | `PYTHONPATH` 或 `pip install -e` | 能 import |
+| 1 | 加依赖 | 同 module import，或 `require` v0.5.0 | `PYTHONPATH` 或 `pip install -e` | 能 import |
 | 2 | 启动时初始化一次 | `InitFromEnv` / `Init` | `Config.from_env` + `Tracer` | 目录/服务名符合预期 |
 | 3 | 请求或任务一个 span | `Start` + `defer End` | `with tracer.span(...)` | 子事件共享 trace |
 | 4 | 写关键事件 | `EmitContext` / `EmitError` | `emit_span` / `emit_error` | 事件名、级别、typed kv |
@@ -42,8 +42,8 @@ SDK 与核心库在同一个 module。模块声明路径是 `medivhc/tracekit`�
 `malformed module path`）；用 `require` + `replace` 固定版本：
 
 ```bash
-go mod edit -require=medivhc/tracekit@v0.4.0
-go mod edit -replace=medivhc/tracekit=github.com/medivhc/tracekit@v0.4.0
+go mod edit -require=medivhc/tracekit@v0.5.0
+go mod edit -replace=medivhc/tracekit=github.com/medivhc/tracekit@v0.5.0
 go mod tidy
 ```
 
@@ -52,7 +52,7 @@ import "medivhc/tracekit/sdk/go/tracekitx"
 ```
 
 仓库内开发时通常用 `replace medivhc/tracekit => ../tracekit`，发布服务请固定
-语义化版本。公开面与兼容策略见 [Go API 契约](sdk-api-v0.4.md)。
+语义化版本。公开面与兼容策略见 [Go API 契约](sdk-api-v0.5.md)。
 
 ### Python
 
@@ -273,7 +273,7 @@ events = tracer.query()        # 关闭后仍可读
 
 ```bash
 go build -o ./bin/tracekit ./cmd/tracekit
-./bin/tracekit version        # tracekit 0.4.0
+./bin/tracekit version        # tracekit 0.5.0
 ```
 
 ```bash
@@ -685,7 +685,7 @@ SDK 示例只需要 Go/Python SDK，`tracekit` CLI 是独立二进制，不会�
 
 ```bash
 go build -o ./bin/tracekit ./cmd/tracekit
-./bin/tracekit version        # tracekit 0.4.0
+./bin/tracekit version        # tracekit 0.5.0
 ```
 
 也可以把命令里的 `./bin/tracekit` 换成 `go run ./cmd/tracekit`；从 Release
@@ -698,8 +698,8 @@ go build -o ./bin/tracekit ./cmd/tracekit
 服务按 Step 1 用 `require` + 版本化 `replace` 引入：
 
 ```bash
-go mod edit -require=medivhc/tracekit@v0.4.0
-go mod edit -replace=medivhc/tracekit=github.com/medivhc/tracekit@v0.4.0
+go mod edit -require=medivhc/tracekit@v0.5.0
+go mod edit -replace=medivhc/tracekit=github.com/medivhc/tracekit@v0.5.0
 go mod tidy
 ```
 
