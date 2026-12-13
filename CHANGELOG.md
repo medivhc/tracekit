@@ -11,6 +11,12 @@ version and remains `1`.
 
 ### Added
 
+- 聚合查询示例页（T-21）：新增
+  [`docs/query-aggregation-examples.md`](docs/query-aggregation-examples.md)，
+  按“先看量、再抓现场、后做聚合”的顺序给出 stats 3 条、tail 3 条、agg 5 条
+  可复制命令，附可核对输出与一条完整排障链；新增
+  `TestDocsQueryAggregationExamples` 构建真实 CLI、生成固定 seed 数据并逐条
+  执行，`docs/index.md` 与 mkdocs 导航已加入口。
 - 聚合与基准输出加固（T-20）：为 Go SDK `Aggregate` / `AggregateGroups` 新增
   `agg_hardening_test.go`，覆盖 nearest-rank 边界、数值类型/NaN/Inf 拒绝、
   kv 分组键格式化、`Limit` 截断、并列分组排序、模式大小写与 JSON 线格式；

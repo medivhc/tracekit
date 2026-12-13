@@ -208,6 +208,8 @@ scripts/verify-docs.sh
 ## 6. 相关文档
 
 - [查询示例索引](query-examples.md)：按过滤、导出、管道、SQLite 组织。
+- [聚合查询实战配方](query-aggregation-examples.md)：按排障顺序组织的
+  stats/tail/agg 可复制命令与可核对输出。
 - [query CLI 实战指南](query-cli-guide.md)：权威语法、五个场景与错误表。
 - [查询输出稳定性](query-output-stability.md)：排序、并列与重复运行验证。
 - [CLI API 参考](api-reference/cli.md)：`stats`/`tail`/`query` 全部参数。

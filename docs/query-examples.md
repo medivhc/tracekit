@@ -212,6 +212,7 @@ zcat /var/log/tracekit/old.ndjson.gz \
 | [`example/query-agg`](../example/query-agg/README.md) | `count`、`--group-by`、CSV/JSON 导出的可运行 quickstart |
 | [聚合与导出教程](aggregation-export-tutorial.md) | 从生成数据到 `sum`/`avg`/`p95` 和导出的分步教程，命令有测试守卫 |
 | [stats / tail / agg 命令示例](query-stats-tail-agg.md) | 三类非逐条查询各 ≥2 条可复制命令，含有界快照与 JSON/CSV |
+| [聚合查询实战配方](query-aggregation-examples.md) | stats 3 条、tail 3 条、agg 5 条可复制命令，附可核对输出与排障链 |
 | [查询输出稳定性](query-output-stability.md) | 扫描/并列排序、CSV/JSON 固定顺序与三次运行逐字节验证 |
 | [`example/query-stability`](../example/query-stability/README.md) | 固定时间戳/并列值/缺字段的稳定性数据与端到端测试 |
 | [query CLI 实战指南](query-cli-guide.md) | 语法权威说明、5 个典型场景、性能提示与错误表 |

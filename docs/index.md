@@ -111,6 +111,9 @@
   管道、SQLite”组织的可复制命令，附深入阅读入口。
 - [stats / tail / agg 命令示例](query-stats-tail-agg.md)：三类非逐条查询各
   ≥2 条可复制命令，含有界快照、JSON 输出与 CSV 聚合。
+- [聚合查询实战配方](query-aggregation-examples.md)：按“先看量、再抓现场、后做
+  聚合”的顺序给出 stats 3 条、tail 3 条、agg 5 条可复制命令，附可核对输出与
+  一条完整排障链。
 - [聚合与导出教程](aggregation-export-tutorial.md)：从 `count`、`--group-by`
   到 `sum`/`avg`/`p95`，再到 CSV/JSON 数组导出；命令逐条可运行并有 docsite
   测试守卫预期输出。

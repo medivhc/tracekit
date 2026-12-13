@@ -1,0 +1,256 @@
+# 聚合查询实战配方：stats / tail / agg
+
+> 目标：不逐条翻日志，先用 `stats` 看量和分布，用 `tail` 抓最近现场，再用
+> `tracekit query --agg` 做分组、分位数和求和。本页给出 **stats 3 条、tail 3 条、
+> agg 5 条**可直接复制的命令，每条都说明用途并附可核对输出。
+>
+> 与 [stats / tail / agg 命令示例](query-stats-tail-agg.md)（按命令列语法）互为
+> 补充；过滤语法、参数细节以 [query CLI 实战指南](query-cli-guide.md) 为准。
+
+## 0. 准备一份确定性数据
+
+```bash
+# 构建 CLI
+go build -o ./bin/tracekit ./cmd/tracekit
+
+# 生成 2000 条演示事件（固定 seed，输出可重复）
+go run ./example/demo/seed -dir ./traces -events 2000 -seed 7
+
+# 确认目录可查
+./bin/tracekit stats --dir ./traces --by event --top 3
+```
+
+```text
+segments	3
+events	2000
+...
+event	cache.get=283 db.query=283 ext.call=283
+```
+
+固定 `-seed 7` 下是 2000 条事件、283 条 trace、3 个分段；下文命令都从仓库根
+目录执行。数据里包含 5xx、慢 DB、deadlock、外部调用 timeout 等路径，因此同一条
+聚合命令能看到有意义的分布。
+
+## 1. stats：先确认量、级别和热点
+
+`stats` 不做逐条格式化，适合作为排障第一步。`--by level|event|trace|span`，
+`--top N` 截断（0 = 全部），`--json` 给脚本。
+
+### 1.1 事件量 Top 3：谁在刷屏
+
+```bash
+./bin/tracekit stats --dir ./traces --by event --top 3
+```
+
+```text
+segments	3
+events	2000
+...
+event	cache.get=283 db.query=283 ext.call=283
+```
+
+Top 3 都是 283 条；把 `--top` 调到 5 还会看到 `http.request.start`/`done`，也是
+各 283，与 283 条 trace 一一对应。如果某个事件远高于其它事件，通常是重试循环
+或日志打点重复。
+
+### 1.2 级别分布：错误占比是否异常
+
+```bash
+./bin/tracekit stats --dir ./traces --by level --top 4
+```
+
+```text
+level	info=1347 debug=566 warn=66 error=21
+```
+
+`error` 只占约 1%，`warn` 约 3%；排障时可以先用 `--last 15m` 只看最近窗口，
+再和这个全天分布对照。
+
+### 1.3 每条 trace 的事件数 Top 5：找长链路
+
+```bash
+./bin/tracekit stats --dir ./traces --by trace --top 5
+```
+
+```text
+trace	0x9f00000000000017=8 0x9f0000000000003b=8 0x9f00000000000049=8
+	0x9f0000000000004a=8 0x9f0000000000004c=8
+```
+
+（实际输出为一行，上面为排版折行。）Top 5 都是 8 条事件，说明演示数据里最长的
+请求包含 8 个 span/事件；拿到 trace id 后可直接用
+`query --trace 0x... --format text` 展开全链路。
+
+## 2. tail：抓最近几条现场样本
+
+> `tail` 默认持续跟随（`-f=true`）。本页全部使用 **`-f=false` 有界快照**，
+> 命令执行完就退出，适合复制进脚本或文档。`-n` 是初始匹配行数；`--last`
+> 不支持，时间窗请用 `--since`/`--until`。
+
+### 2.1 最近 4 条 5xx：先看完整错误字段
+
+```bash
+./bin/tracekit tail --dir ./traces -f=false -n 4 \
+  --event 'http.request.done' --kv 'status>=500' --json
+```
+
+```text
+{"v":1,"ts":"...","ts_ns":...,"level":"error","trace":"0x9f00000000000094","span":"0x5a00000000000931","parent":"0","event":"http.request.done","kv":{"bytes":1872,"dur":29195667,"err":"upstream_failed","method":"GET","ok":false,"path":"/api/v1/items/950","peer":"10.5.154.190","status":500,"svc":"gateway"}}
+```
+
+（只展示 1 条，实际输出 4 行。）每条命中都是完整事件；`err=upstream_failed`、
+`svc`、`peer`、`path` 能直接指向失败的服务和上游。接 `jq` 可以只保留关键字段：
+
+```bash
+./bin/tracekit tail --dir ./traces -f=false -n 4 \
+  --event 'http.request.done' --kv 'status>=500' --json \
+  | jq -c '{ts, svc: .kv.svc, status: .kv.status, err: .kv.err, path: .kv.path}'
+```
+
+### 2.2 最近 4 条慢 DB：定位慢查询
+
+```bash
+./bin/tracekit tail --dir ./traces -f=false -n 4 \
+  --event 'db.query' --kv 'dur>=5ms' --json
+```
+
+```text
+{"v":1,"ts":"...","ts_ns":...,"level":"info","trace":"0x9f00000000000118","span":"0x5a00000000001173","parent":"0x5a00000000001171","event":"db.query","kv":{"dur":7403993,"ok":true,"op":"select","rows":10,"svc":"checkout","table":"items"}}
+```
+
+（只展示 1 条，实际输出 4 行。）`dur` 单位是纳秒，`7403993` 即约 7.4 ms；
+`op`、`table`、`rows` 用来判断是全表扫描还是批量读取。命中不足 4 条时会返回
+全部命中，不会报错。
+
+### 2.3 最近 5 条 error：不限定事件名
+
+```bash
+./bin/tracekit tail --dir ./traces -f=false -n 5 --level error --json
+```
+
+```text
+{"v":1,...,"level":"error","event":"db.query","kv":{"err":"deadlock",...}}
+{"v":1,...,"level":"error","event":"http.request.done","kv":{"err":"upstream_failed",...}}
+{"v":1,...,"level":"error","event":"ext.call","kv":{"err":"timeout",...}}
+...
+```
+
+不写 `--event` 时会把 DB deadlock、HTTP 5xx、外部调用 timeout 一起带出来，
+适合在不知道根因事件名时先扫一遍。
+
+## 3. agg：把问题变成分组数字
+
+`--agg count|sum|avg|p95`，`--agg-field` 默认 `dur`，
+`--group-by level|event|trace|span|parent|kv:KEY`，`--top` 在排序后截断。
+`sum`/`avg`/`p95` 只统计数值字段；缺失或非数值会计入 `skipped`。
+
+### 3.1 按状态码看 p95 延迟
+
+```bash
+./bin/tracekit query --dir ./traces --event 'http.request.done' \
+  --agg p95 --agg-field dur --group-by kv:status --top 5 --format text
+```
+
+```text
+p95 dur group=kv:status:404 = 39442169  events=12 samples=12 skipped=0
+p95 dur group=kv:status:500 = 35635444  events=11 samples=11 skipped=0
+p95 dur group=kv:status:200 = 33261873  events=260 samples=260 skipped=0
+```
+
+404/500 的 p95 比 200 高约 7–19%，说明失败请求往往也是慢请求；先修错误路径
+通常能同时改善尾延迟。
+
+### 3.2 错误按事件名计数
+
+```bash
+./bin/tracekit query --dir ./traces --level error \
+  --agg count --group-by event --top 10 --format text
+```
+
+```text
+count group=event:http.request.done = 11  events=11 samples=11 skipped=0
+count group=event:db.query = 6  events=6 samples=6 skipped=0
+count group=event:ext.call = 4  events=4 samples=4 skipped=0
+```
+
+`http.request.done` 的 11 条正好对应 5xx 请求；`db.query` 的 6 条包含
+deadlock，`ext.call` 的 4 条是 timeout。分组后可以判断是入口错误还是依赖错误。
+
+### 3.3 按状态码汇总响应字节（CSV）
+
+```bash
+./bin/tracekit query --dir ./traces --event 'http.request.done' \
+  --agg sum --agg-field bytes --group-by kv:status --format csv
+```
+
+```text
+agg,field,group_by,group,value,events,samples,skipped
+sum,bytes,kv:status,200,1029640,260,260,0
+sum,bytes,kv:status,500,54814,11,11,0
+sum,bytes,kv:status,404,39575,12,12,0
+```
+
+`events` 是命中数，`samples` 是真正参与计算的数值数，`skipped` 是字段缺失或
+非数值的数量。CSV 带表头，可直接重定向到文件或交给表格工具。
+
+### 3.4 按表看 DB 平均耗时
+
+```bash
+./bin/tracekit query --dir ./traces --event 'db.query' \
+  --agg avg --agg-field dur --group-by kv:table --format text
+```
+
+```text
+avg dur group=kv:table:items = 6266658.989399293  events=283 samples=283 skipped=0
+```
+
+演示数据只有 `items` 一张表，平均值约 6.27 ms；换成真实数据后，这个分组能快速
+指出哪张表拖慢了请求。缺失 `table` 字段的事件会归入 `(missing)`，不会丢失。
+
+### 3.5 按服务统计 HTTP 请求量
+
+```bash
+./bin/tracekit query --dir ./traces --event 'http.request.done' \
+  --agg count --group-by kv:svc --top 5 --format text
+```
+
+```text
+count group=kv:svc:search = 75  events=75 samples=75 skipped=0
+count group=kv:svc:checkout = 74  events=74 samples=74 skipped=0
+count group=kv:svc:gateway = 68  events=68 samples=68 skipped=0
+count group=kv:svc:worker = 66  events=66 samples=66 skipped=0
+```
+
+四个服务的请求量接近，说明演示流量是均匀分配的；真实环境里如果某个服务占比
+突然升高，再结合 `p95` 和 `error` 分组就能判断是流量倾斜还是故障扩散。
+
+## 4. 一条排障链
+
+1. `stats --by event --top 3`：确认哪个事件量最大、是否刷屏；
+2. `stats --by level`：看 error/warn 占比是否异常；
+3. `query --level error --agg count --group-by event`：把错误归到事件名；
+4. `query --event ... --agg p95 --group-by kv:status`：确认错误路径是否更慢；
+5. `tail -f=false -n 4 --event ... --kv ... --json`：抓几条完整事件核对字段；
+6. 需要持续观察时再改成 `tail ... -n 0`（`Ctrl-C` 退出）。
+
+## 5. 校验
+
+```bash
+go build ./... && go vet ./...
+go test . -run 'TestDocsQueryAggregationExamples' -v
+scripts/verify-docs.sh
+```
+
+`TestDocsQueryAggregationExamples` 会生成同一份数据、构建真实 CLI，并逐条执行
+本页 stats/tail/agg 示例；`TestDocsLinkIntegrity`、`TestDocsIndexCoversAllDocs`
+与 `TestMkdocsSiteConfig` 保证站内链接、索引入口和 mkdocs 导航没有死链。
+
+## 6. 相关文档
+
+- [stats / tail / agg 命令示例](query-stats-tail-agg.md)：按命令列语法的速查页。
+- [聚合与导出教程](aggregation-export-tutorial.md)：从 `count` 到 `sum`/`avg`/`p95`
+  再到 CSV/JSON 数组的分步教程。
+- [查询示例索引](query-examples.md)：按过滤、导出、管道、SQLite 组织。
+- [query CLI 实战指南](query-cli-guide.md)：权威语法、五个场景与错误表。
+- [CLI API 参考](api-reference/cli.md)：`stats`/`tail`/`query` 全部参数。
+- [查询输出稳定性](query-output-stability.md)：排序、并列与重复运行验证。
