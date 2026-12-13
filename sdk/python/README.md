@@ -423,7 +423,8 @@ Python 侧 3 个具体例子见
 ## 基准
 
 写入与读取都有可复现脚本，数字写入
-[`docs/benchmarks.md` §3](../../docs/benchmarks.md#3-python-embed-sdk)：
+[`docs/benchmarks.md` §3](../../docs/benchmarks.md#3-python-embed-sdk) 与
+[§13](../../docs/benchmarks.md#13-p42-python-sdk-轻量基准emit--query--stats)：
 
 ```bash
 # 写入：内存 ring 与 NDJSON 落盘
@@ -432,9 +433,15 @@ PYTHONPATH=sdk/python python3 sdk/python/bench/bench_emit.py \
 
 # 读取：固定 20k 语料的 scan/query/filter/limit/aggregate
 PYTHONPATH=sdk/python python3 sdk/python/bench/bench_read.py --runs 5
+
+# 轻量三路径（emit/query/stats）与 CI 冒烟
+PYTHONPATH=sdk/python python3 sdk/python/bench/bench_smoke.py --json
+PYTHONPATH=sdk/python python3 sdk/python/bench/bench_smoke.py --quick
 ```
 
-绝对耗时是趋势数据，不是 CI 门槛；热路径请继续用 Go SDK。
+`bench_smoke.py` 会校验 emitted/written/dropped、ring 占用与查询命中数；
+`--quick` 是小负载版本，适合放进发布前检查。绝对耗时是趋势数据，不是 CI
+门槛；热路径请继续用 Go SDK。
 
 ## 测试
 
