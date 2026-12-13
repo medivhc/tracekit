@@ -1,5 +1,8 @@
 # tracekit 文档导航
 
+> 当前版本：**v0.3.2**（[`sdk/VERSION`](../sdk/VERSION) 是唯一版本源；
+> 发布说明见 [v0.3.2](releases/v0.3.2.md)）。
+>
 > 本页是 `docs/` 的静态入口，按“先上手、再接入、后排障”的顺序组织。
 > 所有链接都使用仓库内相对路径：`go test ./...` 中的
 > `TestDocsLinkIntegrity` 会检查链接目标是否存在，

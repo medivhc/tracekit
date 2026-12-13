@@ -78,6 +78,7 @@ def cli_events(directory: str, *args: str) -> List[dict]:
 
 
 class StatsContractTest(unittest.TestCase):
+    @unittest.skipUnless(TRACEKIT_BIN, "TRACEKIT_BIN not set")
     def test_persisted_stats_match_cli_stats(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tracer = write_contract_segments(tmp)

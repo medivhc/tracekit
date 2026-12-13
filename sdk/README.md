@@ -126,6 +126,14 @@ HTTP 中间件），是复制到新项目的模板。
 | [`example/sdk-workers`](../example/sdk-workers) | 并发写入 + ring 满 + 关闭后拒绝 |
 | [`example/sdk-errors`](../example/sdk-errors) | 配置/关闭/查询错误语义可运行示例 |
 
+Python SDK 的三个端到端运维示例同样内置确定性数据，写入后立即读回：
+
+| 示例 | 演示 |
+| --- | --- |
+| [`sdk/python/examples/config_preflight.py`](../sdk/python/examples/config_preflight.py) | 环境变量配置、`min_level`、禁用/仅内存与非法配置 |
+| [`sdk/python/examples/threaded_workers.py`](../sdk/python/examples/threaded_workers.py) | 线程池共用 tracer、每 job 一个 span、关闭后拒绝计数 |
+| [`sdk/python/examples/slo_report.py`](../sdk/python/examples/slo_report.py) | 2xx/4xx/5xx、整体/路由 p95 与最慢请求 |
+
 Go、Python 与 CLI 的快速开始示例共用
 [`testdata/quickstart-events.json`](../testdata/quickstart-events.json)：
 [`example/sdk-quickstart`](../example/sdk-quickstart) 与

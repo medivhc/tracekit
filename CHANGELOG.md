@@ -11,6 +11,16 @@ version and remains `1`.
 
 ### Added
 
+- Python SDK 端到端运维示例（T-17）：新增
+  [`config_preflight.py`](sdk/python/examples/config_preflight.py)、
+  [`threaded_workers.py`](sdk/python/examples/threaded_workers.py) 与
+  [`slo_report.py`](sdk/python/examples/slo_report.py)，分别覆盖环境变量配置/
+  非法配置、线程池共用 tracer 的生命周期与关闭后拒绝计数、以及 2xx/4xx/5xx +
+  整体/路由 p95 的 SLO 报表；`test_examples.py` 逐行校验输出，SDK README 与
+  [`docs/sdk/examples/README.md`](docs/sdk/examples/README.md) 已加入口。
+- 文档站首页版本对齐（T-17）：[`docs/index.md`](docs/index.md) 增加当前版本
+  banner 与发布说明链接，`TestReleaseMetadata` 新增 `docsite homepage` 子测试，
+  保证版本号、CHANGELOG 与文档站首页在发布时同步。
 - Python SDK 文档站（T-16）：新增根目录 [`mkdocs.yml`](mkdocs.yml) 与
   [`requirements-docs.txt`](requirements-docs.txt)，用 mkdocs-material 构建
   文档站；新增 [`docs/python-sdk/index.md`](docs/python-sdk/index.md) 作为
@@ -32,6 +42,9 @@ version and remains `1`.
 
 ### Fixed
 
+- Python 契约测试守卫（T-17）：`test_py_contract.StatsContractTest` 的 CLI 对照
+  用例在未设置 `TRACEKIT_BIN` 时按文档跳过，避免本地 `unittest discover` 因空
+  二进制路径报 `PermissionError`。
 - SDK 文档版本同步（T-16）：`docs/sdk/README.md`、`docs/sdk/go.md`、
   `docs/sdk/python.md` 的当前版本从 `0.3.1` 更新到 `0.3.2`，与
   `sdk/VERSION`、README 和 API 参考保持一致。

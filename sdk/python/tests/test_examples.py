@@ -188,6 +188,63 @@ class ExamplesRunnableTest(unittest.TestCase):
             self.assertIn("http.request.end", names)
             self.assertIn("cache.miss", names)
 
+    def test_operations_examples(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            preflight = Path(tmp) / "preflight"
+            proc = _run("sdk/python/examples/config_preflight.py",
+                        "--dir", preflight)
+            self.assertEqual(proc.stderr, "")
+            lines = proc.stdout.strip().splitlines()
+            self.assertEqual(len(lines), 6)
+            self.assertEqual(
+                lines[0],
+                "config: dir=%s level=warn capacity=128 flush=0.050s "
+                "service=config-preflight" % preflight)
+            self.assertEqual(lines[1],
+                             "persisted: events=2 names=preflight.warn,preflight.error")
+            self.assertEqual(lines[2], "disabled: enabled=False dir='' files=0")
+            self.assertEqual(lines[3], "memory: dir='' persisted=0")
+            self.assertEqual(
+                lines[4],
+                "invalid level: invalid PREFLIGHT_TRACE_LEVEL 'loud' "
+                "(want trace|debug|info|warn|error|fatal)")
+            self.assertRegex(
+                lines[5],
+                r"^invalid dir: tracekit_embed: invalid config: Config\.dir "
+                r"'.+segment\.ndjson' is not a directory")
+            names = [event["event"] for event in load_events(str(preflight))]
+            self.assertEqual(names, ["preflight.warn", "preflight.error"])
+
+            workers = Path(tmp) / "workers"
+            proc = _run("sdk/python/examples/threaded_workers.py",
+                        "--dir", workers)
+            self.assertEqual(proc.stderr, "")
+            self.assertEqual(proc.stdout.strip().splitlines(), [
+                "workers=4 jobs=24",
+                "events: start=24 retry=12 done=12 total=48",
+                "traces=24",
+                "stats: emitted=99 written=99 dropped=0 rejected=1 segments=1",
+            ])
+            names = [event["event"] for event in load_events(str(workers))]
+            self.assertEqual(
+                sum(1 for name in names if name.startswith("worker.")), 48)
+
+            slo = Path(tmp) / "slo"
+            proc = _run("sdk/python/examples/slo_report.py", "--dir", slo)
+            self.assertEqual(proc.stderr, "")
+            self.assertEqual(proc.stdout.strip().splitlines(), [
+                "requests=12 success=8 client_errors=1 server_errors=3",
+                "error_rate=25.0% p95=800ms",
+                "routes:",
+                "  GET:/health requests=2 p95=3ms",
+                "  GET:/items requests=6 p95=700ms",
+                "  GET:/missing requests=1 p95=1ms",
+                "  POST:/items requests=3 p95=800ms",
+                "slowest=POST:/items status=500 dur=800ms",
+            ])
+            names = [event["event"] for event in load_events(str(slo))]
+            self.assertEqual(names.count("slo.request"), 12)
+
     def test_fixture_examples(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             fixture = Path(tmp) / "fixture"
