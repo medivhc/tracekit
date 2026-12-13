@@ -39,14 +39,15 @@ v2 相对 v1 的变化：
 版本一致性由 `TestReleaseMetadata` 与 Python `test_version_sync.py` 校验；
 升级时不要只改 `go.mod` 或 `pyproject.toml` 其中一处。
 
-> **下游现状（2026-12-14 只读回访）**：五个项目仍分别停留在 platoon
+> **下游现状（2026-12-14 定稿回访）**：五个项目仍分别停留在 platoon
 > vendored 0.2.0、tun-cake vendored 0.3.0、agent-runtime v0.2.0、
 > fwdstack v0.1.0、certwarden v0.1.0。v0.5.0 候选对 tracing 面兼容，
-> 但版本升级与 fwdstack CLI 接线仍由下游推进；certwarden 的
-> `internal/certutil` 已修复，但 `internal/api` 在本轮快照上仍有新的
-> 合并构建事故（下游 P0）。
+> 五仓事件覆盖与 tracing 合同均为 5/5 通过；版本升级与 fwdstack CLI
+> 接线仍由下游推进。certwarden 在上一轮记录的 `internal/certutil` 与
+> `internal/api` 合并事故均已修复。
 > 证据与问题回收见
-> [深化-11 五项目接入回访](adoption/deepen-11-sweep.md)。
+> [深化-11 五项目接入回访](adoption/deepen-11-sweep.md) 与
+> [W-T 审计 §14](wt-coverage-audit.md#14-v050-定稿复核p48-v05-final)。
 
 ## 3. 10 分钟接入
 

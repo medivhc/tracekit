@@ -807,3 +807,66 @@ python3 scripts/verify-wt-coverage.py --strict-head
 python3 scripts/verify-wt-regression.py --ref origin/main --strict-main
 python3 scripts/verify-wt-regression.py --ref origin/main --json
 ```
+
+## 14. v0.5.0 定稿复核（p48-v05-final）
+
+> 复核时间：2026-12-14（p48-v05-final）
+> tracekit 基线：`origin/main@ba43397`（`t44-sdk-contract` 已合入）
+> 下游：五仓只读；`main_head` 再次刷新，事件口径与矩阵类别不变
+
+### 14.1 当前 `main` 前沿
+
+`verify-wt-regression.py --ref origin/main` 五项目全部 PASS；刷新
+`main_head` 后 `--strict-main` 恢复 5/5：
+
+| 项目 | `main` | 类别（A–E） | 类别数 | 目录命中 | 快照事件漂移 |
+| --- | --- | --- | ---: | ---: | --- |
+| platoon | `c906eb6` | A/B/E | 3 | 7/7 | 无 |
+| tun-cake | `d09da8e` | A/C/E | 3 | 7/7 | 无 |
+| agent-runtime | `a1bf0f6` | A/B/C/D/E | 5 | 6/6 | `process.stop`、`provider.first_delta`、`session.end` |
+| fwdstack | `90c8f61` | A/B/D/E | 4 | 7/7 | 无 |
+| certwarden | `712f9c1` | A/B/D/E | 4 | 7/7 | 无 |
+
+`--strict-head` 仍为 5/5 PASS，五个 `wt-tracekit` 分支 tip（`e5ca859`、
+`9d36a3b`、`cfcde1a`、`de62409`、`7e1e28a`）未变；说明本轮下游 `main`
+前进没有改变事件覆盖。
+
+### 14.2 矩阵变更
+
+- `generated_at`：保持 `2026-12-14`。
+- `main_head`：platoon `0ad1bf8` → `c906eb6`；tun-cake `d3abb86` →
+  `d09da8e`；agent-runtime `fe1c635` → `a1bf0f6`；fwdstack `ec3fb85` →
+  `90c8f61`；certwarden `e66b418` → `712f9c1`。
+- `head`、`origin_head`、`catalog.missing` 与 `reachable_from_main` 未改。
+
+### 14.3 验收面复跑
+
+用 `git archive origin/main` 导出五仓后，以临时 `go.work`/`PYTHONPATH`
+指向本仓库 `sdk/`，不修改下游工作区：
+
+| 项目 | 检查 | 结果 |
+| --- | --- | --- |
+| platoon | `pytest tests/e2e/test_tracing.py -q` | 6 passed |
+| tun-cake | `go test ./tests/contract -run 'TestTraceVocabularyDocumented\|TestVendorPinGates'` | ok |
+| agent-runtime | `go test ./internal/api -run 'TestTracekitIntegrationKeyEvents'` | ok |
+| fwdstack | `go test ./internal/icmp ./internal/udp ./internal/route -run 'Trace\|Tracekit'` | 3 包 ok |
+| certwarden | `go test ./internal/tracing ./internal/alerts ./internal/backup -run 'Trace\|Tracekit'` | ok |
+| certwarden | `go test ./internal/api -run 'Trace\|Tracekit'` | ok |
+
+certwarden 在 §13 记录的 `internal/api/admin.go` 未定义变量已在
+`712f9c1` 修复，本轮 `internal/api` 重新通过；`internal/certutil` 也保持
+单一 `ValidateLeaf`。**结论：五项目事件覆盖与 tracing 合同本轮均为 5/5
+完整通过。**
+
+依赖形态未变：platoon vendored Python SDK `0.2.0`、tun-cake vendored
+`third_party/tracekit` `0.3.0`、agent-runtime `v0.2.0`、fwdstack/certwarden
+`v0.1.0`；fwdstack CLI 仍未接数据面，agent-runtime 仍缺 `process.stop`
+（3 个旧事件名继续是 warning，不影响类别判定）。
+
+### 14.4 复核命令
+
+```bash
+python3 scripts/verify-wt-coverage.py --strict-head
+python3 scripts/verify-wt-regression.py --ref origin/main --strict-main
+python3 scripts/verify-wt-regression.py --ref origin/main --json
+```

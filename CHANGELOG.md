@@ -12,10 +12,22 @@ version and remains `1`.
 v0.5 是 v0.4 之后的兼容 minor：NDJSON schema 仍为 `v:1`，Go/Python SDK
 只做加法，新增段级索引缓存、流式批量导出与缓存健康检查。发布说明见
 [`docs/releases/v0.5.0.md`](docs/releases/v0.5.0.md)；本小节同时是
-v0.5.0 发布候选（RC）、发布前终检与收尾复跑的验收记录。
+v0.5.0 发布候选（RC）、发布前终检、收尾复跑与定稿的验收记录。
 
 ### Added
 
+- v0.5.0 定稿（P48）：在 `origin/main@ba43397` 上复跑双 SDK 回归、五项目
+  W-T 审计与 tracing 合同（5/5 完整通过，含 certwarden `internal/api`），
+  把 release notes 收口为终稿并记录语义化 tag 准备清单；新增
+  [`docs/p48-v05-final.md`](docs/p48-v05-final.md)，刷新
+  [`testdata/wt-coverage.json`](testdata/wt-coverage.json) 的 `main_head` 并
+  在 [`docs/wt-coverage-audit.md`](docs/wt-coverage-audit.md) 记录 §14。
+- 跨语言 parity 契约（T-44）：新增
+  [`testdata/sdk-parity.json`](testdata/sdk-parity.json) 与
+  `TestSDKCrossLanguageParity`，Go SDK 与 Python SDK 在同一份输入的 query
+  （17 组）、aggregate（6 组）、export（6 种）与 emit `kv` 上直接比较输出；
+  [`docs/contract-matrix.md`](docs/contract-matrix.md) 与两端 README 补齐
+  入口与复现命令。
 - 发布前终检与 release notes 定稿（T-43）：在 `t42` 合并后的
   `origin/main@1eed64e` 上复跑双 SDK 的 import、`stats`/`tail`/`agg` 与
   异常路径回归（Go 16 条异常子用例 + `-race`，Python 22 条异常用例），
