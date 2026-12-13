@@ -1,8 +1,10 @@
 # T-31 · 五项目 wt-tracekit 事件覆盖抽查
 
-> 审计时间：2026-12-13（T-31 初查；T-35 发布前复核见 §7；T-36 回归见 §8）
+> 审计时间：2026-12-13（T-31 初查；T-35 发布前复核见 §7；T-36 回归见 §8；
+> T-37 真实链路抽样见 §9）
 > tracekit 基线：`origin/main@38e51b8`（T-30 与 T-31 bench 均已合入）；T-35
-> 复核基线为 `origin/main@169bea8`；T-36 回归基线为 `origin/main@4032c95`
+> 复核基线为 `origin/main@169bea8`；T-36 回归基线为 `origin/main@4032c95`；
+> T-37 抽样基线为 `origin/main@7fc0fa3`
 > 下游快照：各项目 `wt-tracekit` 分支 HEAD（见 §1）；已合入 main 的项目另列
 > `main` 当前状态
 > 环境：Linux amd64；Go 1.23.1，certwarden 通过 `GOTOOLCHAIN=auto` 使用
@@ -575,3 +577,32 @@ go test -run TestWTCoverageMatrix -count=1 .
 
 默认回归只要求 **≥3 类 + 目录事件齐全**；`--strict-drift` 用于需要
 “快照事件一个都不能少”的发布门槛。
+
+## 9. T-37 真实链路抽样：关键事件落盘复核
+
+> 抽样时间：2026-12-14（T-37）
+> tracekit 基线：`origin/main@7fc0fa3`（T-36 已合入）
+> 方式：五项目只读；真实 CLI/daemon/mux 抽样，NDJSON 逐条解析
+> 脚本：[`scripts/wt-live-smoke.sh`](../scripts/wt-live-smoke.sh)
+> 完整报告：[T-37 五项目真实链路抽样与双 SDK 基准](t37-wt-live.md)
+
+§8 校验的是源码字面量与 ≥3 类覆盖；本节进一步确认这些事件在真实运行
+路径上确实落盘，并带 trace id。
+
+| 项目 | 真实路径 | 事件数 | trace id | 关键事件 | 结果 |
+| --- | --- | ---: | ---: | --- | --- |
+| platoon | `pytest tests/e2e/test_tracing.py` | 47 | 5 | `pipeline.stage.start`、`task.dispatch`、`task.deliver`、`acceptance.result` | PASS |
+| tun-cake | `tun-cake --run` + 临时 TUN | 5 | 1 | `session.start`、`session.stop` | PASS |
+| agent-runtime | `agent-runtime serve` + `/v1/healthz` | 12 | 3 | `process.start`、`api.request` | PASS |
+| fwdstack | UDP mux + 磁盘 tracer（overlay） | 11 | 1 | `udp.mux.open`、`udp.deliver`、`udp.write`、`udp.mux.close` | PASS |
+| certwarden | `warden-server migrate` | 4 | 1 | `process.start`、`process.stop` | PASS |
+
+- **5/5 通过**：每个项目至少命中 2 个目录关键事件，事件均带 trace id。
+- **抽样 HEAD**：platoon `main@34ef417`、tun-cake `main@5cf0e9b`、
+  agent-runtime `main@12527af`、fwdstack `main@1238151`、certwarden
+  `main-dev@8dfe7c9`（高于 `main@ba4fb06`，脚本记录实际分支/HEAD）。
+- **没有修改下游仓**：fwdstack 用 `go test -overlay` 注入一次性探针，
+  其余项目只构建或运行现有入口。
+- **环境依赖**：tun-cake daemon 样本需要 root/CAP_NET_ADMIN；agent-runtime
+  空数据目录会额外产生恢复/只读事件；tun-cake 关闭时的 `runner.error`
+  是 TUN 关闭噪声，不影响 session 生命周期事件。
