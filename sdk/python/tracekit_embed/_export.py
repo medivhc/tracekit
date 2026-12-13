@@ -26,12 +26,12 @@ import json
 import os
 import tempfile
 import time
-from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Sequence, Union
 
 from ._errors import ExportError
 from ._read import (
     Event,
+    ExportStats,
     QueryFilter,
     ScanStats,
     _coerce_filter,
@@ -61,34 +61,6 @@ _FORMAT_ALIASES = {
     "json-arr": EXPORT_JSON_ARRAY,
     "csv": EXPORT_CSV,
 }
-
-
-@dataclass
-class ExportStats:
-    """Counters for one export pass.
-
-    ``bytes`` counts bytes written to the destination (compressed bytes when
-    gzip is enabled). ``skipped`` counts corrupt lines ignored because
-    ``skip_bad`` was set. ``elapsed`` is wall-clock seconds, matching the
-    intent of Go ``ExportStats.Elapsed``.
-    """
-
-    matched: int = 0
-    written: int = 0
-    skipped: int = 0
-    bytes: int = 0
-    errors: int = 0
-    elapsed: float = 0.0
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {
-            "matched": self.matched,
-            "written": self.written,
-            "skipped": self.skipped,
-            "bytes": self.bytes,
-            "errors": self.errors,
-            "elapsed": self.elapsed,
-        }
 
 
 def normalize_export_format(format: str) -> str:
@@ -241,6 +213,7 @@ def export(
     gzip: bool = False,
     columns: Optional[Sequence[str]] = None,
     limit: int = 0,
+    overwrite: bool = False,
     on_progress: Optional[Callable[[ExportStats], None]] = None,
     cancel: Any = None,
     **filter_kwargs: Any,
@@ -251,7 +224,27 @@ def export(
     keyword arguments are read filters. ``limit`` overrides the filter's limit
     when positive, and ``cancel`` may be a callable, a ``threading.Event`` or
     any object with ``is_set()``.
+
+    For compatibility with the documented source-first form, a path-like first
+    argument is treated as the segment source and ``f`` as the destination:
+    ``export("./out", "./out/events.jsonl", event="job.*")``.
     """
+    if isinstance(stream, (str, os.PathLike)):
+        from ._read import export as _export_from_source
+
+        if f is None:
+            raise ExportError("export destination is required")
+        return _export_from_source(
+            stream,
+            f,
+            format=format,
+            gzip=gzip,
+            columns=columns,
+            limit=limit,
+            overwrite=overwrite,
+            progress=on_progress,
+            **filter_kwargs,
+        )
     start = time.monotonic()
     stats = ExportStats()
     if stream is None:

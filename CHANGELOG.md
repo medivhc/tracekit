@@ -37,12 +37,30 @@ version and remains `1`.
   与文档页
   [`docs/python-sdk/cache-export.md`](docs/python-sdk/cache-export.md)，从首页、
   Python SDK 文档站与 mkdocs 导航可达。
+- Go SDK 批量导出基准与跨端差异核对（T-31）：`sdk/go/tracekitx` 新增
+  `BenchmarkSDKExport{JSONL,JSONArray,CSV,JSONLGzip,Filtered,FileJSONL}FixedWorkload`，
+  在同一份 20,000 事件固定语料上度量 `Runtime.Export`/`ExportFile` 的包装开销；
+  [`docs/benchmarks.md`](docs/benchmarks.md) 新增 §21，与 T-30 §20 的核心导出
+  数字做同轮对照（包装层分配与核心路径一致，`ExportFile` 多约 30–40 ms 落盘）。
+  [`docs/contract-matrix.md`](docs/contract-matrix.md) 补齐 v0.5 索引/导出能力
+  对照与有意差异（`elapsed` 单位、进度/取消 API 形态、tail 只在 CLI 等），并
+  更新双端互操作用例入口。
 - 发布后回归与 T-27 规划（T-27）：新增
   [`docs/t27-post-release.md`](docs/t27-post-release.md)，记录 v0.4.0 的
   `bench --json` 契约、mkdocs `--strict` 实际构建、跨端测试与打包核验；
   新增 [`docs/ROADMAP.md`](docs/ROADMAP.md)，规划 T-27 迭代的 SDK 段级索引
   缓存与流式批量导出（`jsonl`/`json-array`/`csv`、gzip、跨语言逐字节一致），
   目标 v0.5.0。文档站导航与首页同步加入两个入口。
+
+### Fixed
+
+- 修复 t30 两条并行线合并后的 Python 导出回归（T-31）：`_read._write_export`
+  用 `ExportStats` 充当扫描计数，触发 `AttributeError: 'ExportStats' object
+  has no attribute 'lines'`；现在扫描使用独立的 `ScanStats` 并复制 `skipped`。
+  同时把 `_export.ExportStats` 统一为 `_read.ExportStats` 的别名，避免
+  `isinstance` 失败；模块级 `export` 兼容 `export(source, dest, ...)` 与
+  `export(stream, f, ...)` 两种调用顺序。`go test ./...` 中的
+  `TestSDKDocPythonExamples/batch_export` 与 249 条 Python 用例恢复全绿。
 
 ## [0.4.0] - 2026-12-13
 

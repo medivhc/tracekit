@@ -189,7 +189,7 @@ KVFilter.parse("status>=500")
 | `ScanStats` | 单次扫描计数：`files`、`lines`、`bad_lines`、`skipped`、`matched` |
 | `EventEncoder(stream, format="jsonl", columns=None)` | 流式编码器；`encode(event)`、`close()` |
 | `ExportStats` | `matched`、`written`、`skipped`、`bytes`、`errors`、`elapsed`；`to_dict()` |
-| `export(stream, f=None, **opts)` | 流式导出到任意文本/二进制流 |
+| `export(stream, f=None, **opts)` / `export(source, dest, **opts)` | 流式导出到任意文本/二进制流或路径；两种调用顺序都兼容 |
 | `export_file(path, f=None, **opts)` | 原子写文件；默认拒绝覆盖 |
 | `normalize_export_format` / `normalize_csv_columns` | 校验格式/CSV 列；非法值抛 `ExportError` |
 | `event_csv_value(column, event)` | 渲染单个 CSV 单元格，与 Go 规则一致 |

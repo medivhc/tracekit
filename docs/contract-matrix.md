@@ -1,6 +1,7 @@
-# 跨端契约矩阵（Go 核心 / Go SDK v0.4 / Python SDK / query CLI）
+# 跨端契约矩阵（Go 核心 / Go SDK / Python SDK / query CLI）
 
-> 基准：Go SDK v0.4（[`sdk-api-v0.4.md`](sdk-api-v0.4.md)）是公开语义的权威；
+> 基准：Go SDK v0.4 公开面 + v0.5 未发布的索引/导出加法
+> （[`sdk-api-v0.4.md`](sdk-api-v0.4.md)）是公开语义的权威；
 > CLI 与 Python SDK 以其为准。
 > 共享 fixture：[`testdata/contract-matrix.json`](../testdata/contract-matrix.json)
 
@@ -39,15 +40,41 @@
 | 空目录 | 返回空结果 | 返回空迭代 | 返回空结果（合法） | 缺失路径仍是错误 |
 | NDJSON 顶层字段 | 固定顺序 `v,ts,ts_ns,level,trace,span,parent,event,kv` | 同顺序；`to_dict()` 同 | 读取时忽略未知字段 | 任一侧改字段/顺序都会让 Go/Python 用例同时失败 |
 
+### 1.1 v0.5 读侧加法：段索引与批量导出
+
+v0.5 的索引/导出只做加法，NDJSON 仍为 `v:1`。下表核对两套 SDK 的实际入口与
+语义；CLI 没有对应能力时标 `N/A`，避免把“只有 SDK 有”误写成跨端契约。
+
+| 契约 | Go SDK | Python SDK | CLI | 共享用例 / 备注 |
+| --- | --- | --- | --- | --- |
+| 索引类型与入口 | `SegmentIndex`/`SegmentInfo`、`Runtime.BuildIndex`/`LoadIndex`、`DefaultSegmentIndexPath` | `SegmentIndex`/`SegmentInfo`、`build_index`/`load_index`、`Reader.build_index`/`load_index`、`default_segment_index_path` | `tracekit index --dir/--out/--force/--json` | 同一份 `.tracekit-index.json`（`version: 1`）；`TestPythonIndexAndExportInterop` 让两端互读 |
+| 索引字段 | `Path/Size/ModTimeNS/Bytes/Lines/BadLines/MinTS/MaxTS/Schema/Events/Levels` | 同名字段（snake_case） | `index --json` 输出同形 | 事件名/级别计数用于跳过整段 |
+| 索引附加方式 | `QueryFilter.Index` | `QueryFilter.index` | `query --index PATH\|auto` | `scan`/`query`/`aggregate`/`export` 共用 |
+| 索引失效回退 | 条目缺失、`size`/`mtime_ns` 变化、坏行、未知版本 | 同 | 同 | 纯优化；结果与无索引逐字段一致，见 `test_index_export.py` |
+| 索引写入 | `SegmentIndex.Save` 临时文件 + 原子 rename | `SegmentIndex.save` 临时文件 + `os.replace` | `tracekit index` 同规则 | 索引名不以 `.ndjson` 结尾，不会被当成业务分段 |
+| 批量导出入口 | `Export`/`ExportFile`、`EventEncoder`、`ExportOptions` | `export`/`export_file`、`EventEncoder`、`ExportStats`；`Reader.export`/`export_file` | `query --format jsonl\|json-array\|csv` | 逐事件流式编码，不物化结果集 |
+| 导出格式字节 | JSONL / JSON 数组 / CSV 与 CLI 逐字节一致 | JSONL 与 CLI 逐字节一致（数字词法保留）；数组/CSV 同列同形 | 三种格式由同一编码规则写出 | `TestRuntimeExportMatchesCore`、`test_python_export_matches_cli_bytes` |
+| gzip | `ExportOptions.Gzip` | `gzip=True` | `N/A` | 标准 gzip 流，两端可互相解压 |
+| CSV 列选择 | `ExportOptions.Columns` | `columns=`；默认 `EVENT_CSV_HEADER` | 固定表头，无列裁剪 | 未知/重复列在两端均报错 |
+| limit / 覆盖保护 | `Limit`；`ExportFile` 的 `Overwrite` | `limit`；`export_file` 的 `overwrite` | `--limit`；CLI 写 stdout 不覆盖文件 | 成功后原子替换目标 |
+| 进度与取消 | `OnProgress`、`Context`（按事件边界检查） | `progress`/`on_progress`、`cancel`（callable/Event/is_set） | `N/A` | 回调拿到的是当次快照，不是活对象 |
+| 导出统计 | `ExportStats{Matched,Written,Skipped,Bytes,Errors,Elapsed time.Duration}` | `ExportStats{matched,written,skipped,bytes,errors,elapsed float64}` | `N/A` | `elapsed` 单位是唯一的字段语义差异 |
+| 导出错误 | `tracekit: export:` 包装的错误 | `ExportError`（`TracekitError`+`RuntimeError`）；坏行仍是 `QueryError` | `tracekit query:` + 退出码 1 | 空流/未知格式/重复列/取消均属导出错误 |
+
+`bytes` 统计的是实际写到目标的字节数；`gzip=True`/`Gzip` 时为压缩后大小。
+`matched` 与 `written` 在无编码错误时相等；`skipped` 只统计 `skip_bad` 忽略的
+坏行，不会把过滤掉的事件算进去。
+
 ## 2. 可执行用例
 
 | Surface | 测试 |
 | --- | --- |
 | Go 核心 | [`contract_matrix_test.go`](../contract_matrix_test.go)：`TestContractMatrixFieldOperators`、`TestContractMatrixEventPatterns`、`TestContractMatrixCoreLevels` |
-| Go SDK | [`sdk/go/tracekitx/contract_matrix_test.go`](../sdk/go/tracekitx/contract_matrix_test.go)：`TestSDKContractFieldOperators`、`TestSDKContractTimeWindowIsInclusive`、`TestSDKContractDefaultsToRuntimeDir`、`TestSDKContractQueryErrorSemantics`、`TestSDKContractCloseSemantics`、`TestSDKContractPythonFieldOperators` |
+| Go SDK | [`sdk/go/tracekitx/contract_matrix_test.go`](../sdk/go/tracekitx/contract_matrix_test.go)：`TestSDKContractFieldOperators`、`TestSDKContractTimeWindowIsInclusive`、`TestSDKContractDefaultsToRuntimeDir`、`TestSDKContractQueryErrorSemantics`、`TestSDKContractCloseSemantics`、`TestSDKContractPythonFieldOperators`；索引/导出见 `cache_export_test.go`：`TestRuntimeExportMatchesCore`、`TestRuntimeExportFileAndIndexErrors` |
 | CLI | [`cmd/tracekit/contract_matrix_test.go`](../cmd/tracekit/contract_matrix_test.go)：`TestCLIContractFieldOperators`、`TestCLIContractEventPatterns`、`TestCLIContractLevelAliases`、`TestCLIContractRelativeTime`、`TestCLIContractErrorSemantics`、`TestCLIContractStreamingBoundaries` |
-| Python SDK | [`sdk/python/tests/test_contract_matrix.py`](../sdk/python/tests/test_contract_matrix.py)：`FieldOperatorMatrixTest`、`LevelMatrixTest`、`EncodingMatrixTest`、`StreamingBoundaryTest`、`ErrorSemanticsTest`、`TimeAndIdentityMatrixTest`；[`test_wire_alignment.py`](../sdk/python/tests/test_wire_alignment.py)：顶层字段顺序/类型、Go 行解码、未知字段忽略 |
+| Python SDK | [`sdk/python/tests/test_contract_matrix.py`](../sdk/python/tests/test_contract_matrix.py)：`FieldOperatorMatrixTest`、`LevelMatrixTest`、`EncodingMatrixTest`、`StreamingBoundaryTest`、`ErrorSemanticsTest`、`TimeAndIdentityMatrixTest`；[`test_wire_alignment.py`](../sdk/python/tests/test_wire_alignment.py)：顶层字段顺序/类型、Go 行解码、未知字段忽略；[`test_export.py`](../sdk/python/tests/test_export.py) 与 [`test_index_export.py`](../sdk/python/tests/test_index_export.py)：导出格式/gzip/原子写/取消与索引回退 |
 | 双端字段对齐 | [`wire_alignment_test.go`](../wire_alignment_test.go)：`TestPythonSDKNDJSONFieldAlignment` 让 Go/Python 各写一个分段，逐行比较顶层 key 顺序并用 `DecodeLine` 读回 |
+| 双端索引/导出互操作 | [`python_index_export_test.go`](../python_index_export_test.go)：`TestPythonIndexAndExportInterop` 验证 Python 建索引 Go 读取、Go 建索引 Python 读取，以及 Python/Go 导出的 JSONL 逐字节一致 |
 
 其中 `TestSDKContractPythonFieldOperators` 会让 Python SDK 用同一份 fixture 写出
 NDJSON，再由 Go SDK 跑全部字段算子，确保编码端与读取端没有各自“自洽但互不
@@ -66,6 +93,18 @@ NDJSON，再由 Go SDK 跑全部字段算子，确保编码端与读取端没有
    调用方按异常类型处理。
 4. **相对时间只在 CLI**：Go/Python SDK 接收绝对时间，避免库层偷偷读时钟；
    CLI 的 `--since 10m` 表示 `now-10m`，纯整数 `0` 表示 Unix epoch。
+5. **导出耗时单位**：Go `ExportStats.Elapsed` 是 `time.Duration`（纳秒），
+   Python `ExportStats.elapsed` 是秒（`float`）；其余统计字段同名同义。
+6. **进度与取消的 API 形态**：Go 用 `ExportOptions.OnProgress` +
+   `context.Context`，Python 用 `progress`/`on_progress` 回调与
+   `cancel`（callable、`threading.Event` 或带 `is_set()` 的对象）。两端都在
+   事件边界检查取消，语义一致。
+7. **写侧性能与 HTTP 集成**：Go `Emit*` 是 0 alloc 热路径并自带
+   `Middleware`（net/http）；Python 每次 emit 做 JSON 编码，HTTP 集成由调用方
+   用 `contextvars`/WSGI 适配，不提供内置 middleware。这是便利优先与热路径
+   优先的取舍，不是线格式差异。
+8. **tail 只在 CLI**：两套 SDK 都不提供 `tail` API；Python 写出的分段可直接
+   用 `tracekit tail --follow=false` 做快照，顺序与 `Reader.scan()` 一致。
 
 ## 4. 验证命令
 
