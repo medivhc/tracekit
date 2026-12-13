@@ -40,6 +40,15 @@ def run_cli(*args: str) -> subprocess.CompletedProcess:
     )
 
 
+def run_cli_bytes(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [TRACEKIT_BIN, *args],
+        check=False,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+
+
 def _identity(event: dict) -> tuple:
     return (
         event["ts_ns"],
@@ -150,6 +159,49 @@ class CLIContractTest(unittest.TestCase):
                         [_identity(event) for event in from_cli],
                         [_identity(event.to_dict()) for event in from_python],
                     )
+
+    def test_python_export_matches_cli_bytes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tracer = Tracer(Config(dir=tmp, service="cli-export", capacity=64))
+            tracer.info(
+                "cli.job", Str("queue", "inbound"), Str("z", "last"),
+                Int("status", 500), Dur("dur", 0.001))
+            tracer.warn("cli.job.retry", Str("queue", "outbound"))
+            tracer.close()
+            # Numbers are opaque tokens in Go's json.Number; keep a raw line
+            # so export parity covers non-canonical spellings too.
+            with open(os.path.join(tmp, "tracekit-000-numbers.ndjson"), "w",
+                      encoding="utf-8") as fh:
+                fh.write(
+                    '{"v":1,"ts":"2026-12-12T00:00:02Z",'
+                    '"ts_ns":1797033602000000000,"level":"info",'
+                    '"trace":"0x5","span":"0x6","parent":"0",'
+                    '"event":"cli.numbers","kv":{"a":1e6,"b":1e-7,'
+                    '"c":0.000001}}\n')
+
+            reader = Reader(tmp)
+            for fmt in ("jsonl", "json-array", "csv"):
+                with self.subTest(format=fmt):
+                    proc = run_cli_bytes(
+                        "query", "--dir", tmp, "--format", fmt)
+                    self.assertEqual(proc.returncode, 0, proc.stderr)
+                    target = os.path.join(tmp, "export-" + fmt.replace("-", "_"))
+                    stats = reader.export(target, format=fmt, overwrite=True)
+                    self.assertGreaterEqual(stats.written, 2)
+                    with open(target, "rb") as fh:
+                        self.assertEqual(fh.read(), proc.stdout)
+
+            # Filters and limit use the same query semantics as the CLI.
+            proc = run_cli_bytes(
+                "query", "--dir", tmp, "--event", "cli.job",
+                "--format", "json-array")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            target = os.path.join(tmp, "export-filtered")
+            stats = reader.export(
+                target, format="json-array", event="cli.job", overwrite=True)
+            self.assertEqual(stats.written, 1)
+            with open(target, "rb") as fh:
+                self.assertEqual(fh.read(), proc.stdout)
 
     def test_python_reader_matches_cli_aggregate(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

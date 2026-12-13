@@ -1716,3 +1716,85 @@ cd ../.. && ./scripts/bench-gate.sh
 - CLI 与 Python SDK 的吞吐/耗时都在上轮区间内，门禁第一轮通过。本轮**不改
   运行时，也不刷新 `bench/baseline.json`**（v0.4.0 指标值沿用 v0.3.2）；
   §14 的 10% 门禁与 §12/§13 基线继续有效。本节不修改 §15–§18 的历史记录。
+
+## 20. T-30 批量导出与段索引基准
+
+> 测量：2026-12-13（T-30 轮次），分支 `t30-sdk-parity-docs`，基于
+> `main@3e71f7f`（t27/t28/t29 合入后）。本机 Go 1.23.1、Python 3.8.10、
+> i7-12700（20 线程）、32 GB、Linux 5.15、NVMe。目的：为 t29 新增的流式
+> 导出和段索引补一条可重复的基准线，供后续 Python 导出移植与索引优化对照。
+>
+> **代码范围**：本节只新增 `bench/workload` 基准和文档；Go 运行时、编码器、
+> 索引实现均未改动，因此没有刷新 `bench/baseline.json`，§14 的 10% 门禁
+> 基线继续有效。
+>
+> **语料**：`bench/workload` 的确定性 20,000 事件（5.15 MB，SHA-256 与
+> §9/§15 相同）。导出基准写入 `io.Discard`，隔离解码与编码成本，不包含
+> 磁盘写入；索引基准把同一语料按 256 KiB 切成 20 个分段，并用
+> `Since = BaseTime + 18s` 只命中最后 2 个分段、2,000 条事件。
+>
+> **环境提示**：本节三轮采样期间磁盘仍有后台负载，导出耗时有约 ±15% 的
+> 轮间抖动；表格给中位和全范围，比较优化时应固定命令重跑，而不是跨机
+> 比较绝对值。
+
+### 20.1 复现命令
+
+```bash
+cd bench/workload
+
+# 导出：JSONL / JSON 数组 / CSV / gzip / 过滤后导出
+go test -run '^$' \
+  -bench 'BenchmarkExport(JSONL|JSONArray|CSV|JSONLGzip|Filtered)FixedWorkload$' \
+  -benchmem -benchtime=1s -count=3 .
+
+# 段索引：冷构建 + 无索引时间窗扫描 + 有索引时间窗扫描
+go test -run '^$' \
+  -bench 'Benchmark(BuildSegmentIndex|ScanWindowUnindexed|ScanWindowIndexed)FixedWorkload$' \
+  -benchmem -benchtime=1s -count=3 .
+```
+
+### 20.2 批量导出（20,000 事件 / 5.15 MB，写入 `io.Discard`）
+
+| 基准 | 3 次中位 | 全范围 | 吞吐 | 分配 |
+| --- | ---: | ---: | ---: | ---: |
+| `ExportJSONLFixedWorkload` | **141.3 ms** | 138.1–141.3 ms | 141k–145k events/s（36–37 MB/s） | 66.3 MB/op，1.30M allocs |
+| `ExportJSONArrayFixedWorkload` | **161.9 ms** | 156.4–184.5 ms | 108k–128k events/s（28–33 MB/s） | 71.7 MB/op，1.34M allocs |
+| `ExportCSVFixedWorkload` | **165.2 ms** | 152.1–174.6 ms | 115k–132k events/s（30–34 MB/s） | 65.3 MB/op，1.34M allocs |
+| `ExportJSONLGzipFixedWorkload` | **233.0 ms** | 218.8–262.6 ms | 76k–91k events/s（20–24 MB/s） | 67.2 MB/op，1.30M allocs |
+| `ExportFilteredFixedWorkload`（warn+http，2,000 条命中） | **124.2 ms** | 113.0–127.3 ms | 15.7k–17.7k matched/s | 48.9 MB/op，922k allocs |
+
+- 四种格式都逐事件流式编码；`B/op` 是整轮累计分配量，不代表峰值内存，导出
+  过程不会把结果集放进 `[]Event` 或 Python `list`。
+- `json-array` 比 `jsonl` 多约 15–20 ms：每行少一次换行写，但编码器要维护
+  首元素逗号并在 `Close` 时补 `]`；CSV 的 `kv` 列需要二次 JSON 编码，耗时
+  与 JSONL 同档。gzip 是 CPU 密集路径，约为未压缩 JSONL 的 1.6–1.9 倍。
+- 过滤导出仍要扫描完整语料（索引不在本轮导出路径上），因此耗时接近全量
+  导出；命中 2,000 条时编码量下降，但解码与 `match` 成本仍在。
+
+### 20.3 段索引（20 个分段 / 2,000 条时间窗命中）
+
+| 基准 | 3 次中位 | 全范围 | 结果 | 说明 |
+| --- | ---: | ---: | ---: | --- |
+| `BuildSegmentIndexFixedWorkload` | **117.1 ms** | 115.7–121.4 ms | 8.2–8.6 indexes/s | 5.78–6.07 ms/segment |
+| `ScanWindowUnindexedFixedWorkload` | **121.2 ms** | 113.0–123.2 ms | 16.2k–17.7k matched/s | 打开并扫描 20 个分段 |
+| `ScanWindowIndexedFixedWorkload` | **14.6 ms** | 13.7–16.4 ms | 122k–146k matched/s | 索引跳过 18 个分段 |
+
+- 索引把时间窗扫描从 121.2 ms 降到 14.6 ms，约 **8.3×**；分配从
+  48.0 MB/op、878k allocs 降到 6.5 MB/op、118k allocs（-86%）。
+- 冷构建索引 117.1 ms，约等于一次全量扫描；对反复查询同一批已封存分段的
+  读多写少场景，第二次查询即可摊平构建成本。索引只是优化：条目缺失、过期
+  或无法证明分段无关时仍会回退读取，正确性不受影响。
+- 构建与扫描使用同一语料，`BuildSegmentIndex` 的 5.8–6.1 ms/segment 与
+  单段约 256 KiB 的顺序读+JSON 解码成本一致，没有额外解析放大。
+
+### 20.4 结论
+
+- T-30 的 Go 运行时没有变化；本节是 t29 导出/索引能力的首个固定负载基准，
+  后续改动可直接用 20.1 的命令对比。
+- 导出路径的重点是**流式、常量级结果集内存**：四种格式都在 5.15 MB 语料上
+  完成 20,000 事件编码，gzip 仍保持 76k+ events/s。
+- 段索引在时间窗选择性高的查询上有数量级收益；当窗口覆盖大部分分段时，
+  收益会收敛到 `Allows` 的逐段判断成本。Python 读侧暂未接入索引，仍按
+  分段顺序扫描，行为与文档 §2.6 一致。
+- `bench/baseline.json` 未刷新，`./scripts/bench-gate.sh` 的门禁项与阈值
+  保持 §14/§19 的定义。

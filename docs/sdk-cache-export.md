@@ -2,10 +2,8 @@
 
 > 适用版本：v0.5.0 起（索引格式 `version: 1`，NDJSON 线格式仍为 `v:1`）
 > 对应迭代：[T-27 路线图](ROADMAP.md) 的 WS1/WS2/WS3
-> 范围：Go SDK、CLI 与 Python SDK 均已落地；Python 的
-> `Reader.build_index`/`SegmentIndex.save/load` 与
-> `Reader.export/export_file` 语义见
-> [Python SDK：段级索引缓存与流式批量导出](python-sdk/cache-export.md)
+> 范围：Go SDK、Python SDK 与 CLI 的导出入口均已落地；索引首轮只在 Go/CLI
+> 提供，Python 读侧暂时直接扫描 NDJSON
 
 本页说明两件读侧能力：
 
@@ -219,6 +217,47 @@ cmp cli.jsonl sdk.jsonl   # 逐字节一致
 
 `text` / `table` / `logfmt` 是 CLI 展示格式，不属于导出契约，保持原样。
 
+### 2.6 Python SDK：流式导出
+
+Python 的 `Reader.export(dest, format=..., ...)` 与 Go 使用同一套格式语义：
+路径模式写临时文件后原子替换，传流则由调用方持有；`jsonl`、`json-array`、
+`csv`、`gzip`、列裁剪、`limit`、`skip_bad` 和进度回调都可用。导出本身不会把
+结果集放进 `list`。
+
+```python
+from tracekit_embed import Reader
+
+reader = Reader("./out")
+stats = reader.export(
+    "./out/errors.csv",
+    format="csv",
+    columns=["ts", "level", "event", "kv"],
+    event="http.*",
+    min_level="warn",
+    overwrite=True,
+)
+print(stats.matched, stats.written, stats.skipped, stats.bytes, stats.elapsed)
+```
+
+写可写流而不落临时文件：
+
+```python
+import io
+from tracekit_embed import export
+
+buffer = io.BytesIO()
+stats = export("./out", buffer, format="json-array", event="http.*", gzip=True)
+```
+
+`ExportStats` 字段为 `matched`、`written`、`skipped`、`bytes`、`errors`、
+`elapsed`；与 Go 的唯一差别是 Python 的 `elapsed` 单位是秒。`kv` 里的数字
+保留原始 JSON 词法（`1e6` 仍是 `1e6`、`1000000.0` 仍是 `1000000.0`），
+与 Go 的 `json.Number` 行为一致。默认
+`overwrite=False`，重复写同一路径会抛 `FileExistsError`。Python 导出与
+`tracekit query --format ...` 的字节一致性由
+`sdk/python/tests/test_cli_contract.py::test_python_export_matches_cli_bytes`
+固定。
+
 ## 3. 排障
 
 | 现象 | 原因 | 处理 |
@@ -243,4 +282,6 @@ python3 -m unittest discover -s sdk/python/tests -t sdk/python
 
 回归测试覆盖：索引与无索引 `Query`/`Aggregate`/`AggregateGroups` 结果一致、
 坏行与 `SkipBad` 行为一致、过期条目回退、索引不被当作分段、三种导出格式、
-gzip 往返、原子写入与覆盖保护、取消清理，以及 CLI 与 SDK 导出逐字节一致。
+gzip 往返、原子写入与覆盖保护、取消清理，以及 CLI 与 Go/Python SDK 导出逐
+字节一致。Python 侧另有 `sdk/python/tests/test_export.py` 覆盖路径/流、
+gzip、列裁剪、覆盖保护与坏行统计。

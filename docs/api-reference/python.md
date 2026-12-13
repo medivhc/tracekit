@@ -10,19 +10,14 @@
 
 ```python
 from tracekit_embed import (
-    AGG_CSV_HEADER, MAX_LINE_BYTES, VERSION,
+    AGG_CSV_HEADER, EVENT_CSV_HEADER, MAX_LINE_BYTES, VERSION,
     Config, Tracer, Reader, QueryFilter, KVFilter,
-    Event, AggResult, AggMode, Stats, Span, Level, Field,
+    Event, ExportStats, AggResult, AggMode, Stats, Span, Level, Field,
     Str, Int, Uint, Bool, Float, Dur,
     FieldBudget, EventCatalog, BudgetIssue,
     default_budget, load_event_catalog, parse_event_catalog, encoded_kv_bytes,
-    SegmentIndex, SegmentInfo, build_segment_index, load_segment_index,
-    build_index, load_index,
-    default_segment_index_path, SEGMENT_INDEX_FILENAME, SEGMENT_INDEX_VERSION,
-    ScanStats, EventEncoder, ExportStats, export, export_file,
-    EVENT_CSV_HEADER, EXPORT_JSONL, EXPORT_JSON_ARRAY, EXPORT_CSV,
-    normalize_export_format, normalize_csv_columns, event_csv_value,
-    ErrClosed, ErrInvalidConfig, ExportError, QueryError, TracekitError,
+    export, decode_line,
+    ErrClosed, ErrInvalidConfig, QueryError, TracekitError,
 )
 ```
 
@@ -33,10 +28,7 @@ from tracekit_embed import (
 | `VERSION` | `"0.4.0"` | 与 `sdk/VERSION` 一致 |
 | `MAX_LINE_BYTES` | `8388608` | 单行 NDJSON 上限（8 MiB） |
 | `AGG_CSV_HEADER` | `["agg","field","group_by","group","value","events","samples","skipped"]` | 聚合 CSV 列顺序，与 CLI `--format csv` 一致 |
-| `EVENT_CSV_HEADER` | `["ts","ts_ns","level","event","trace","span","parent","kv"]` | 事件导出 CSV 列顺序，与 Go `EventCSVHeader` 一致 |
-| `SEGMENT_INDEX_FILENAME` | `".tracekit-index.json"` | 默认段级索引文件名（不以 `.ndjson` 结尾） |
-| `SEGMENT_INDEX_VERSION` | `1` | 索引 schema 版本；未知版本拒绝加载 |
-| `EXPORT_JSONL` / `EXPORT_JSON_ARRAY` / `EXPORT_CSV` | `"jsonl"` / `"json-array"` / `"csv"` | 导出格式常量 |
+| `EVENT_CSV_HEADER` | `["ts","ts_ns","level","event","trace","span","parent","kv"]` | 事件 CSV 列顺序，与 Go `EventCSVHeader` 一致 |
 | `AggMode` | `Literal["count","sum","avg","p95"]` | 聚合模式的类型别名；运行时仍接受字符串，非法值抛 `QueryError` |
 
 ## 2. 写入端
@@ -87,6 +79,7 @@ Config(
 | `query` / `scan` / `count` | `(**kw)` | 读侧快捷方式 |
 | `aggregate` | `(mode="avg", field="dur", **kw) -> AggResult` | 单组聚合 |
 | `aggregate_groups` | `(mode="count", field="dur", group_by="event", top=0, **kw)` | 分组聚合 |
+| `export` | `(dest, **kw) -> ExportStats` | 流式批量导出；等价于 `reader.export(...)` |
 | `root` / `dir` / `service` / `enabled` / `closed` / `last_error` | 属性 | 根 span、配置与诊断 |
 
 `level` 接受 `Level`、整数或字符串；非法字符串抛 `ValueError`，不再静默降级。
@@ -140,13 +133,10 @@ assert not [i for i in issues if not i.warning], issues
 | `count` | `(**kw) -> int` | 命中数 |
 | `aggregate` | `(mode="avg", field="dur", **kw) -> AggResult` | 单组聚合 |
 | `aggregate_groups` | `(mode="count", field="dur", group_by="event", top=0, **kw)` | 分组聚合 |
-| `build_index` | `(**kw) -> SegmentIndex` | 为选中的分段构建索引，不写文件 |
-| `load_index` | `(path) -> SegmentIndex` | 加载 Python/Go/CLI 写出的索引 |
-| `export` | `(stream, *, format="jsonl", gzip=False, columns=None, limit=0, on_progress=None, cancel=None, **kw) -> ExportStats` | 流式导出到文本/二进制流 |
-| `export_file` | `(path, *, format="jsonl", gzip=False, columns=None, limit=0, overwrite=False, on_progress=None, cancel=None, **kw) -> ExportStats` | 原子写文件；默认拒绝覆盖 |
+| `export` | `(dest, format="jsonl", gzip=False, columns=None, limit=0, overwrite=False, progress=None, **kw) -> ExportStats` | 流式导出到路径或可写流 |
 
 `Reader` 也可直接迭代（等价 `scan()`）。模块级 `query`、`scan`、`aggregate`、
-`aggregate_groups` 接受 `QueryFilter`、目录路径、文件序列或 `None`。
+`aggregate_groups`、`export` 接受 `QueryFilter`、目录路径、文件序列或 `None`。
 
 `Tracer.aggregate`/`Reader.aggregate` 与对应的 `*_groups` 的 `mode` 参数类型为
 `AggMode`（`Literal["count","sum","avg","p95"]`），返回类型固定为
@@ -179,6 +169,11 @@ KVFilter.parse("status>=500")
 | `Event` | `version`、`ts`、`ts_ns`、`level`、`trace_id`、`span_id`、`parent_id`、`name`、`kv`、`truncated`；`trace`/`span`/`parent` 十六进制别名、`event` 别名、`get()`、`is_zero()`、`to_dict()`、`to_json()` |
 | `AggResult` | `agg`、`field`、`group_by`、`group`、`events`、`samples`、`skipped`、`value`；`to_dict()`、`to_json()`、`to_csv_row()` |
 | `Stats` | `capacity`、`emitted`、`dropped`、`written`、`write_errors`、`segments`、`ring_len`、`persist`、`rejected`、`closed`、`last_error` |
+| `ExportStats` | `matched`、`written`、`skipped`、`bytes`、`errors`、`elapsed`；`to_dict()` |
+
+`Reader.export` 的 `format` 支持 `jsonl`、`json-array`、`csv`，路径模式默认
+原子写且拒绝覆盖；`gzip=True` 时输出标准 gzip 流。`elapsed` 单位为秒，其余
+字段与 Go `ExportStats` 同名同义。
 
 `agg_results_to_csv(results)` 生成与 CLI 相同列顺序的 CSV 文本。
 
@@ -231,6 +226,7 @@ print(stats.written, stats.bytes, stats.skipped)
 | `parse_level` / `try_parse_level` | `(value, default=Level.TRACE)` | 级别解析；后者非法时返回 `None` |
 | `match_event_name` / `match_event` / `match_kv` | 见签名 | 单事件/字段过滤 |
 | `select_files` | `(QueryFilter) -> List[str]` | 选择、去重并排序分段 |
+| `export` | `(source, dest, **kw) -> ExportStats` | 顶层流式导出入口，参数同 `Reader.export` |
 | `new` | `(service="service", directory="./out") -> Tracer` | 最小写入入口 |
 | `rfc3339_ns` / `wire_id` | `(int) -> str` | 时间戳 / `0x` id 编码 |
 

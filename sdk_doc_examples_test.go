@@ -291,6 +291,7 @@ func TestSDKDocPythonExamples(t *testing.T) {
 
 	querySrc := findDocBlock(t, blocks, `service="query-demo"`)
 	spanSrc := findDocBlock(t, blocks, `service="span-demo"`)
+	exportSrc := findDocBlock(t, blocks, `format="csv"`)
 
 	t.Run("new shortcut", func(t *testing.T) {
 		run(t, blocks[0], "cert.renew.start", "cert.renew.retry")
@@ -302,6 +303,12 @@ func TestSDKDocPythonExamples(t *testing.T) {
 		stdout := run(t, querySrc, "job.start", "job.done")
 		if !strings.Contains(stdout, "job.done p95:") {
 			t.Fatalf("read-after-write example stdout = %q, want p95 result", stdout)
+		}
+	})
+	t.Run("batch export", func(t *testing.T) {
+		stdout := run(t, exportSrc, "job.done")
+		if !strings.Contains(stdout, "written: 1") {
+			t.Fatalf("batch-export example stdout = %q, want statistics", stdout)
 		}
 	})
 	t.Run("child span", func(t *testing.T) {

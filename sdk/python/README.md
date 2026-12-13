@@ -107,8 +107,8 @@ finally:
     tracer.close()
 ```
 
-以上两段，以及「读取与查询」「生命周期」两节新增的写后读与子 span 示例，
-都由仓库根目录的
+以上两段，以及「读取与查询」「生命周期」两节新增的写后读、批量导出与子
+span 示例，都由仓库根目录的
 [`sdk_doc_examples_test.go`](../../sdk_doc_examples_test.go) 直接提取并实跑
 （`go test . -run TestSDKDocPythonExamples`）：会检查 `cert.renew.start`、
 `cert.renew.done`、`job.start`、`job.done`、`job.dequeue` 与 span 事件确实
@@ -225,6 +225,43 @@ from tracekit_embed import agg_results_to_csv
 print(agg_results_to_csv(reader.aggregate_groups(mode="count", group_by="event")))
 ```
 
+### 批量导出
+
+`Reader.export(dest, format=..., ...)` 直接流式写出查询结果，不先把整批事件
+放进 `list`。路径模式默认拒绝覆盖，成功后原子替换；也可以传
+`io.StringIO`/`io.BytesIO` 等可写流，或用 `gzip=True` 压缩：
+
+```python
+from tracekit_embed import Config, Dur, Reader, Str, Tracer
+
+tracer = Tracer(Config(dir="./out", service="export-demo"))
+try:
+    tracer.info("job.done", Str("queue", "inbound"), Dur("dur", 0.25))
+finally:
+    tracer.close()
+
+stats = Reader("./out").export(
+    "./out/jobs.csv", format="csv", event="job.*", overwrite=True)
+assert stats.written == 1, stats.to_dict()
+print("written:", stats.written, "bytes:", stats.bytes)
+```
+
+`format` 支持 `jsonl`（默认）、`json-array`、`csv`；CSV 的列顺序与 CLI 相同，
+可用 `columns=["event", "kv"]` 裁剪。过滤参数与 `scan`/`query` 一致，另有
+`limit`、`skip_bad`、`progress`、`gzip`、`overwrite`。返回的 `ExportStats`
+包含 `matched/written/skipped/bytes/errors/elapsed`，其中 `elapsed` 单位为秒。
+`kv` 数字保留原始 JSON 词法，因此同一批分段经 Python 导出后与
+`tracekit query --format ...` 逐字节一致。
+
+```python
+import io
+
+memory = io.BytesIO()
+stats = Reader("./out").export(
+    memory, format="json-array", min_level="warn", gzip=False)
+print(stats.matched, stats.written, len(memory.getvalue()))
+```
+
 也可以直接用顶层函数或绑定到 tracer：
 
 ```python
@@ -233,6 +270,7 @@ from tracekit_embed import query, scan
 events = query("./out", event="queue.*", kv="dur>=1ms")
 tracer.query(event="trace.*")       # 读取 tracer.dir，close() 后仍可读
 tracer.aggregate_groups(mode="count", group_by="level", top=3)
+tracer.export("./out/jobs.jsonl", event="job.*", overwrite=True)
 ```
 
 `reader.events()`、`reader()`、`for ev in reader` 都复用同一套过滤语义：前两者

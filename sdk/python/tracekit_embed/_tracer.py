@@ -52,7 +52,7 @@ from ._schema import (
 )
 
 if TYPE_CHECKING:  # pragma: no cover - imports for type checkers only
-    from ._read import AggResult, Event, Reader
+    from ._read import AggResult, Event, ExportStats, Reader
 
 DEFAULT_CAPACITY = 65536
 DEFAULT_SEGMENT_BYTES = 8 << 20
@@ -785,6 +785,10 @@ class Tracer:
     def count(self, **kwargs: Any) -> int:
         """Count persisted events matching the filters."""
         return self.reader().count(**kwargs)
+
+    def export(self, dest: Any, **kwargs: Any) -> "ExportStats":
+        """Stream persisted events to a path or writable stream."""
+        return self.reader().export(dest, **kwargs)
 
     def aggregate(self, mode: AggMode = "avg", field: str = "dur",
                   **kwargs: Any) -> "AggResult":

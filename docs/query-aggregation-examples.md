@@ -2,7 +2,7 @@
 
 > 目标：不逐条翻日志，先用 `stats` 看量和分布，用 `tail` 抓最近现场，再用
 > `tracekit query --agg` 做分组、分位数和求和。本页给出 **stats 3 条、tail 3 条、
-> agg 5 条**可直接复制的命令，每条都说明用途并附可核对输出。
+> agg 7 条、事件导出 2 条**可直接复制的命令，每条都说明用途并附可核对输出。
 >
 > 与 [stats / tail / agg 命令示例](query-stats-tail-agg.md)（按命令列语法）互为
 > 补充；过滤语法、参数细节以 [query CLI 实战指南](query-cli-guide.md) 为准。
@@ -225,6 +225,70 @@ count group=kv:svc:worker = 66  events=66 samples=66 skipped=0
 四个服务的请求量接近，说明演示流量是均匀分配的；真实环境里如果某个服务占比
 突然升高，再结合 `p95` 和 `error` 分组就能判断是流量倾斜还是故障扩散。
 
+### 3.6 单组计数：过滤后有多少条
+
+不带 `--group-by` 时只输出一行总数，适合在分组前确认过滤条件命中了多少：
+
+```bash
+./bin/tracekit query --dir ./traces --event 'db.query' --agg count --format text
+```
+
+```text
+count = 283  events=283 samples=283 skipped=0
+```
+
+`events` 是过滤后的命中数；先看这个数，再用 `--group-by` 拆分会更容易判断
+分组是否把数据分干净。
+
+### 3.7 按事件名比较平均耗时
+
+把 `--group-by event` 和 `--agg avg` 组合，可以横向比较不同事件的平均耗时：
+
+```bash
+./bin/tracekit query --dir ./traces --agg avg --agg-field dur --group-by event --top 4 --format text
+```
+
+```text
+avg dur group=event:http.request.done = 22924273.017667845  events=283 samples=283 skipped=0
+avg dur group=event:ext.call = 9873161.392226148  events=283 samples=283 skipped=0
+avg dur group=event:db.query = 6266658.989399293  events=283 samples=283 skipped=0
+avg dur group=event:queue.retry = 3284919.5789473685  events=19 samples=19 skipped=0
+```
+
+入口 HTTP 的平均耗时最高，外部调用次之；`queue.retry` 只有 19 条，样本少，
+结论要结合 `events`/`samples` 一起看。
+
+### 3.8 批量导出：CSV 与 JSON 数组
+
+`query --format csv|json-array` 也是聚合结果的批处理出口；先加 `--limit`
+抽样核对列顺序，再去掉限制重定向到文件。事件 CSV 的 `parent` 在无父 span
+时留空，`kv` 是紧凑 JSON 列。
+
+```bash
+./bin/tracekit query --dir ./traces --event 'http.request.done' --format csv --limit 2
+```
+
+```text
+ts,ts_ns,level,event,trace,span,parent,kv
+2026-...Z,1797158228411601229,info,http.request.done,0x9f00000000000001,0x5a00000000000001,,"{""bytes"":1711,...}"
+2026-...Z,1797158231583543891,info,http.request.done,0x9f00000000000002,0x5a00000000000011,,"{""bytes"":3465,...}"
+```
+
+`json-array` 的整个输出是一个合法 JSON 文档，适合直接交给
+`jq`、BI 或对象存储：
+
+```bash
+./bin/tracekit query --dir ./traces --event 'http.request.done' --format json-array --limit 1
+```
+
+```text
+[{"v":1,"ts":"...","ts_ns":...,"level":"info","trace":"0x9f00000000000001",
+  "span":"0x5a00000000000001","parent":"0","event":"http.request.done","kv":{...}}]
+```
+
+（实际输出为一行。）大结果集建议不带 `--limit` 直接重定向，或改用 Python
+的流式 `Reader.export`（见 4.3），避免先在内存里拼出整批事件。
+
 ## 4. Python SDK 对照：同一份数据，不用起子进程
 
 上面的 CLI 配方都能用 Python SDK 的 `Reader` 直接跑：纯标准库、与 CLI 共享
@@ -302,7 +366,27 @@ sum,bytes,kv:status,404,39575,12,12,0
 可以直接替换输出，而不是自己拼表头。聚合行需要 JSON 时用
 `row.to_json()`（或 `[r.to_dict() for r in rows]` 配合 `json.dumps`）。
 
-### 4.3 CLI → Python SDK 对照表
+### 4.3 批量导出与 CLI 字节一致
+
+`Reader.export` 与 `query --format ...` 共用同一套编码器，路径模式默认原子
+写入且拒绝覆盖，也可以传可写流：
+
+```python
+from tracekit_embed import Reader
+
+stats = Reader("./traces").export(
+    "./http-done.csv", format="csv",
+    event="http.request.done", columns=["ts", "level", "event", "kv"],
+    limit=2, overwrite=True)
+print(stats.matched, stats.written, stats.bytes)
+# 2 2 1804
+```
+
+`format` 支持 `jsonl`、`json-array`、`csv`，`gzip=True` 直接压出 `.gz`；
+过滤参数与 `aggregate_groups` 相同。`ExportStats` 的 `elapsed` 单位为秒，
+其余字段与 Go SDK 同名同义。
+
+### 4.4 CLI → Python SDK 对照表
 
 | CLI | Python SDK |
 | --- | --- |
@@ -315,6 +399,7 @@ sum,bytes,kv:status,404,39575,12,12,0
 | `--format csv` | `agg_results_to_csv(rows)` |
 | `--format jsonl`（聚合行） | `row.to_json()` |
 | `--since 10m --until now` | `since="10m", until="now"` |
+| `--format csv` / `json-array`（事件） | `reader.export(path, format=...)` |
 
 完整可运行示例（自带确定性数据，不依赖本页的 `./traces`）：
 
