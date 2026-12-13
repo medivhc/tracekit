@@ -11,6 +11,7 @@
 | --- | --- | --- |
 | README / 快速开始 | [仓库 README](../README.md) | 安装、三步上手、查询速查、FAQ |
 | SDK | [SDK 总览](../sdk/README.md) | Go/Python API、接入模板、错误语义 |
+| Python SDK | [Python SDK 文档站](python-sdk/index.md) | mkdocs 站点入口：安装、写入/读取、契约、基准 |
 | API 参考 | [API 参考](api-reference.md) | 核心 Go 包、Go/Python SDK、CLI 的符号与参数 |
 | 查询语法 | [query CLI 实战指南](query-cli-guide.md) | 过滤、时间窗、输出格式、聚合 |
 | 查询示例 | [查询示例索引](query-examples.md) | 按任务组织的可复制命令 |
@@ -27,6 +28,7 @@
 - [双语言示例 ecosystem](../example/ecosystem/README.md)：Go gateway + Python worker
   共享 schema、生命周期与版本字段。
 - [五项目接入指南 v2](integration-guide-v2.md)：platoon、tun-cake 等项目的实测配置。
+- [W-T 接入包使用指南 v2](wt-adoption-kit-v2.md)：安装、5 项目落点、事件契约、验证门禁与灰度的一页指南。
 - [5 个项目 10 分钟接入](adoption/README.md)：可复制可跑的最小片段。
 - [T-12 下游接入演示](t12-adoption.md)：指南与 e2e 校验的交付记录。
 
@@ -50,6 +52,7 @@
 - [SDK 使用指南（Go/Python）](sdk/README.md)：选型、5 分钟路径、共通概念与配置变量。
 - [Go `tracekitx` 完整指南](sdk/go.md)：安装、初始化、span/HTTP 埋点、查询与 CSV/JSON 导出、FAQ。
 - [Python `tracekit_embed` 完整指南](sdk/python.md)：安装、contextvars、错误 helper、Reader/聚合/CSV 导出、FAQ。
+- [Python SDK 文档站](python-sdk/index.md)：mkdocs 站点入口，30 秒写入/读取、配置、生命周期与基准速览。
 - [SDK 可运行示例](sdk/examples/README.md)：Go/Python quickstart 与 CLI 读取/导出命令。
 
 ### Go

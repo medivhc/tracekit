@@ -1,6 +1,6 @@
 # tracekit SDK 使用指南
 
-> 适用版本：**tracekit v0.3.1**（`sdk/VERSION`）。
+> 适用版本：**tracekit v0.3.2**（`sdk/VERSION`）。
 > 两个 SDK 写出完全相同的 NDJSON `v:1`，可以共用同一个 `./out` 目录，并用同一个
 > `tracekit query/stats/tail` 查询。
 >
@@ -19,7 +19,7 @@
 
 ## 5 分钟路径
 
-1. **安装**：Go 用 `require + replace` 固定 `medivhc/tracekit v0.3.1`；Python 用
+1. **安装**：Go 用 `require + replace` 固定 `medivhc/tracekit v0.3.2`；Python 用
    `PYTHONPATH=sdk/python` 或 `pip install -e sdk/python`。
 2. **初始化一次**：进程启动时创建 `Runtime`/`Tracer`，退出前关闭。
 3. **每个请求/任务一个 span**：把 `ctx`/`span` 传到所有子调用，写关键事件。

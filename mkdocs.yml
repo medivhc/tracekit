@@ -1,0 +1,124 @@
+site_name: tracekit
+site_description: 舰队统一高性能 trace/日志库（Go + Python SDK + CLI）
+site_url: https://medivhc.github.io/tracekit/
+repo_url: https://github.com/medivhc/tracekit
+repo_name: medivhc/tracekit
+edit_uri: edit/main/docs/
+docs_dir: docs
+site_dir: site
+strict: true
+use_directory_urls: true
+
+# Example sources are shown from the repository, not copied into the published
+# site. Keeping Go files out of site/ also keeps `go test ./...` from treating
+# the generated directory as another Go package.
+exclude_docs: |
+  sdk/examples/go_quickstart/
+
+theme:
+  name: material
+  language: zh
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.tracking
+    - content.code.copy
+    - search.highlight
+  palette:
+    - scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-7
+        name: 切换到深色模式
+    - scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-4
+        name: 切换到浅色模式
+
+plugins:
+  - search
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+
+# The Go test suite owns link validation (TestDocsLinkIntegrity) and sitemap
+# coverage (TestDocsIndexCoversAllDocs). MkDocs still sees a few links that
+# intentionally point outside docs/ (for example ../README.md), so only build
+# errors should fail the site build.
+validation:
+  nav:
+    omitted_files: ignore
+    not_found: ignore
+    absolute_links: ignore
+  links:
+    not_found: ignore
+    absolute_links: ignore
+    unrecognized_links: ignore
+    anchors: ignore
+
+nav:
+  - 首页: index.md
+  - 快速开始:
+      - 三步上手与演示数据: t08-onboarding.md
+      - SDK 接入 5 步: sdk-quickstart.md
+      - 平台支持（Linux/Windows/Android）: PLATFORMS.md
+  - Python SDK:
+      - 文档站首页: python-sdk/index.md
+      - 使用指南: sdk/python.md
+      - 生命周期与关闭语义: t06-python-sdk.md
+      - 读侧契约（stats/tail/agg/异常）: sdk-py-contract.md
+      - 跨语言 SDK 设计: t12-sdk.md
+      - API 参考: api-reference/python.md
+      - 可运行示例: sdk/examples/README.md
+  - Go SDK:
+      - 使用指南: sdk/go.md
+      - v0.3 API 契约: sdk-api-v0.3.md
+      - API 参考: api-reference/go-sdk.md
+  - SDK 总览:
+      - 选型与共同线格式: sdk/README.md
+      - 跨语言线格式契约: sdk-wire-contract.md
+      - 契约矩阵: contract-matrix.md
+  - 接入:
+      - 五项目接入总览: adoption/README.md
+      - W-T 接入包使用指南 v2: wt-adoption-kit-v2.md
+      - 接入指南 v2（实测）: integration-guide-v2.md
+      - platoon（Python）: adoption/platoon.md
+      - tun-cake（Go）: adoption/tun-cake.md
+      - agent-runtime（Go）: adoption/agent-runtime.md
+      - fwdstack（Go）: adoption/fwdstack.md
+      - certwarden（Go）: adoption/certwarden.md
+      - T-12 接入演示: t12-adoption.md
+  - API 参考:
+      - 总览: api-reference.md
+      - 核心 Go 包: api-reference/core.md
+      - CLI: api-reference/cli.md
+  - 查询:
+      - query CLI 实战指南: query-cli-guide.md
+      - 查询示例索引: query-examples.md
+      - stats/tail/agg 速查: query-stats-tail-agg.md
+      - 输出稳定性: query-output-stability.md
+      - 聚合与导出教程: aggregation-export-tutorial.md
+      - SQLite 历史桥: p5-bridge.md
+  - 性能基准:
+      - 基准总览: benchmarks.md
+      - SDK/生态基准方法: t05-sdk-bench.md
+  - 设计与存储:
+      - 设计文档: DESIGN.md
+      - 存储后端: backends.md
+  - 发布:
+      - 发布流程: releasing.md
+      - v0.3.2: releases/v0.3.2.md
+      - v0.3.1: releases/v0.3.1.md
+      - v0.3.0: releases/v0.3.0.md

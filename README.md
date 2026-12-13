@@ -12,7 +12,10 @@
 > 全部文档入口见 [`docs/index.md`](docs/index.md)；按公开面拆分的
 > [`docs/api-reference.md`](docs/api-reference.md) 列出核心 Go 包、Go/Python SDK
 > 与 CLI 的符号和参数，[`docs/query-examples.md`](docs/query-examples.md) 按任务
-> 汇总可复制查询命令。
+> 汇总可复制查询命令。文档站用 mkdocs 构建（先
+> `pip install -r requirements-docs.txt`，再 `mkdocs serve`），Python SDK 入口见
+> [`docs/python-sdk/`](docs/python-sdk/index.md)，W-T 接入包一页指南见
+> [`docs/wt-adoption-kit-v2.md`](docs/wt-adoption-kit-v2.md)。
 
 ## 安装
 
