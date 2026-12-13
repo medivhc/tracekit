@@ -9,6 +9,15 @@ version and remains `1`.
 
 ## [Unreleased]
 
+暂无。
+
+## [0.3.2] - 2026-12-13
+
+v0.3.1 之后的补丁发布：把 p42 的 Python SDK 轻量基准纳入发布基线，并由 T-14
+完成 v0.3.2 版本/文档同步、基准复核和基准脚本的 `--json` 修复。NDJSON 线格式
+仍为 `v:1`，核心库、Go/Python SDK 与 CLI 的运行时行为不变。发布说明见
+[`docs/releases/v0.3.2.md`](docs/releases/v0.3.2.md)。
+
 ### Added
 
 - Python SDK 轻量基准（p42-sdk-bench）：新增
@@ -21,21 +30,26 @@ version and remains `1`.
   对照。Python 写路径约 122k–126k events/s（内存）/ 121k–124k（落盘），单事件
   8.0–8.2 µs，比 Go 0-alloc `Emit` 慢约 70×；读路径 182k–191k events/s
   （仅比 Go 慢 1.1–1.3×），`stats()` 满 ring 约 20–22 µs/次（`O(ring_len)`）。
+- v0.3.2 发布复核（T-14）：在 `main@15f3047` 上用 `bench_smoke.py --json`
+  连续复跑 3 轮，emit 内存 121.5k–123.8k events/s、落盘 119.1k–120.3k，
+  `scan-all` 186.8k–189.5k、`query-filtered` 180.8k–185.0k、
+  `agg-p95-dur` 147.1k–152.5k events/s，`limit=100` 0.57–0.59 ms，
+  `stats()` 空/满 ring 0.88–0.90 / 21.17–22.27 µs；与 P42 同档，详见
+  [`docs/benchmarks.md`](docs/benchmarks.md) §13.6。
 
 ### Fixed
 
-- CLI 退出码/帮助输出流契约（p43-cli-exit-contract）：新增二进制级
-  [`cmd/tracekit/exit_contract_test.go`](cmd/tracekit/exit_contract_test.go)，
-  直接构建 `tracekit` 并校验：成功、空结果、`help`/`version`/`--examples`
-  返回 `0`；参数、过滤、路径与坏行错误返回 `1`，只写 stderr 且带
-  `tracekit <cmd>:` 前缀；只有未知/缺少子命令返回 `2`。修复顶层
-  `help`/`-h`/`--help` 仍写 stderr 的问题，统一写 stdout 并返回 `0`
-  （`query --help` 原本已是 stdout）。`docs/api-reference/cli.md` 新增退出码
-  表格，`docs/contract-matrix.md` 与 query 指南同步措辞；文档表格也由该测试
-  校验，避免再次漂移。
+- 基准脚本 `--json` 输出（T-14）：此前 `bench_smoke.py --json` 把人类可读进度
+  和 JSON 摘要都写到 stdout，输出不是合法 JSON。现在进度改走 stderr，stdout
+  只保留单一 JSON 文档，并新增
+  `test_benchmark_smoke_json_is_machine_readable` 固定该契约。
+- `stats()` 口径（T-14）：`bench_smoke.py` 的 stats 行改用观测到的 `ring_len`
+  （调用方零写入的“空”ring 实际为 2，含 `trace.start`/`span.start` 内部事件），
+  [`docs/benchmarks.md`](docs/benchmarks.md) §13.4/§13.6 同步修正，避免把请求
+  占用误写成 ring 长度。
 - 文档版本同步：`docs/api-reference.md` 与 `docs/api-reference/*.md` 里的模块
-  版本从 `0.3.0` 更新为 `sdk/VERSION` 的 `0.3.1`，修复 `TestReleaseMetadata`
-  在 `main` 上已有的 api-reference 版本漂移失败（P42 轮次顺带修正）。
+  版本对齐到当时的 `sdk/VERSION`（`0.3.1`），修复 `TestReleaseMetadata` 在
+  `main` 上已有的 api-reference 版本漂移失败（P42 轮次顺带修正）。
 
 ## [0.3.1] - 2026-12-13
 

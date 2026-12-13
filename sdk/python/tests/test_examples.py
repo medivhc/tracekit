@@ -250,6 +250,21 @@ class ExamplesRunnableTest(unittest.TestCase):
         self.assertIn("stats()", proc.stdout)
         self.assertIn("bench_smoke: ok", proc.stdout)
 
+    def test_benchmark_smoke_json_is_machine_readable(self) -> None:
+        proc = _run("sdk/python/bench/bench_smoke.py", "--quick", "--json")
+        payload = json.loads(proc.stdout)
+        self.assertTrue(payload["ok"])
+        # Progress lines must not pollute the JSON document on stdout.
+        self.assertNotIn("== emit ==", proc.stdout)
+        self.assertIn("== emit ==", proc.stderr)
+        # "empty" means zero caller emits, but the tracer still owns its two
+        # internal trace.start/span.start events; report the observed length.
+        empty = payload["stats"]["cases"]["empty"]
+        self.assertEqual(empty["occupancy"], 0)
+        self.assertEqual(empty["ring_len"], 2)
+        self.assertEqual(payload["stats"]["cases"]["full"]["ring_len"],
+                         payload["stats"]["capacity"])
+
 
 if __name__ == "__main__":
     unittest.main()
