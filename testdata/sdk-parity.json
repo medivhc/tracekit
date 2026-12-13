@@ -1,0 +1,169 @@
+{
+  "version": 1,
+  "fixture": "contract-matrix.json",
+  "query": [
+    {
+      "id": "all",
+      "want": ["e-http-error", "e-http-ok", "e-queue", "e-db", "e-bare"]
+    },
+    {
+      "id": "event-http",
+      "event": "http.*",
+      "want": ["e-http-error", "e-http-ok"]
+    },
+    {
+      "id": "event-drop",
+      "event": "*drop*",
+      "want": ["e-queue"]
+    },
+    {
+      "id": "kv-duration-range",
+      "kv": ["dur>=1ms", "dur<2ms"],
+      "want": ["e-http-error"]
+    },
+    {
+      "id": "kv-and-status-path",
+      "kv": ["status=500", "path=/api/x"],
+      "want": ["e-http-error"]
+    },
+    {
+      "id": "kv-exists-note",
+      "kv": ["note"],
+      "want": ["e-http-error", "e-http-ok"]
+    },
+    {
+      "id": "kv-not-exists-note",
+      "kv": ["!note"],
+      "want": ["e-queue", "e-db", "e-bare"]
+    },
+    {
+      "id": "kv-ne-number",
+      "kv": ["status!=500"],
+      "want": ["e-http-ok", "e-queue", "e-db", "e-bare"]
+    },
+    {
+      "id": "kv-substring",
+      "kv": ["path~/api"],
+      "want": ["e-http-error"]
+    },
+    {
+      "id": "kv-float-gt",
+      "kv": ["ratio>1"],
+      "want": ["e-db"]
+    },
+    {
+      "id": "min-level-error",
+      "min_level": "error",
+      "want": ["e-http-error"]
+    },
+    {
+      "id": "levels-warn",
+      "levels": ["warn"],
+      "want": ["e-queue"]
+    },
+    {
+      "id": "window-inclusive",
+      "since_ns": 1700000001000000000,
+      "until_ns": 1700000002000000000,
+      "want": ["e-http-ok", "e-queue"]
+    },
+    {
+      "id": "limit-2",
+      "limit": 2,
+      "want": ["e-http-error", "e-http-ok"]
+    },
+    {
+      "id": "trace-1",
+      "trace": "0x1",
+      "want": ["e-http-error", "e-http-ok"]
+    },
+    {
+      "id": "span-22",
+      "span": "0x22",
+      "want": ["e-db"]
+    },
+    {
+      "id": "parent-11",
+      "parent": "0x11",
+      "want": ["e-http-ok"]
+    }
+  ],
+  "aggregate": [
+    {
+      "id": "sum-dur-http",
+      "event": "http.*",
+      "mode": "sum",
+      "field": "dur",
+      "want": [
+        {"group": "", "events": 2, "samples": 2, "skipped": 0, "value": 1600000}
+      ]
+    },
+    {
+      "id": "avg-ratio-all",
+      "mode": "avg",
+      "field": "ratio",
+      "want": [
+        {"group": "", "events": 5, "samples": 2, "skipped": 3, "value": 0.875}
+      ]
+    },
+    {
+      "id": "p95-dur-all",
+      "mode": "p95",
+      "field": "dur",
+      "want": [
+        {"group": "", "events": 5, "samples": 2, "skipped": 3, "value": 1500000}
+      ]
+    },
+    {
+      "id": "count-all",
+      "mode": "count",
+      "field": "",
+      "want": [
+        {"group": "", "events": 5, "samples": 5, "skipped": 0, "value": 5}
+      ]
+    },
+    {
+      "id": "groups-count-event",
+      "mode": "count",
+      "field": "",
+      "group_by": "event",
+      "want": [
+        {"group": "http.request", "events": 2, "samples": 2, "skipped": 0, "value": 2},
+        {"group": "bare", "events": 1, "samples": 1, "skipped": 0, "value": 1},
+        {"group": "db.query", "events": 1, "samples": 1, "skipped": 0, "value": 1},
+        {"group": "queue.drop", "events": 1, "samples": 1, "skipped": 0, "value": 1}
+      ]
+    },
+    {
+      "id": "groups-avg-dur-level",
+      "mode": "avg",
+      "field": "dur",
+      "group_by": "level",
+      "want": [
+        {"group": "error", "events": 1, "samples": 1, "skipped": 0, "value": 1500000},
+        {"group": "info", "events": 2, "samples": 1, "skipped": 1, "value": 100000},
+        {"group": "debug", "events": 1, "samples": 0, "skipped": 1, "value": 0},
+        {"group": "warn", "events": 1, "samples": 0, "skipped": 1, "value": 0}
+      ]
+    }
+  ],
+  "export": [
+    {"id": "jsonl-all", "format": "jsonl"},
+    {"id": "jsonl-http", "event": "http.*", "format": "jsonl"},
+    {"id": "json-array-all", "format": "json-array"},
+    {"id": "csv-all", "format": "csv"},
+    {"id": "csv-warn", "min_level": "warn", "format": "csv"},
+    {"id": "jsonl-limit-2", "limit": 2, "format": "jsonl"}
+  ],
+  "emit": {
+    "event": "parity.event",
+    "level": "info",
+    "kv": {
+      "domain": "edge.example",
+      "len": 42,
+      "wait": 1500000,
+      "ok": true,
+      "ratio": 0.25
+    }
+  }
+}

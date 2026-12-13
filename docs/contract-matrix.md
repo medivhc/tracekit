@@ -3,7 +3,8 @@
 > 基准：Go SDK v0.5 公开面（含索引/导出加法）
 > （[`sdk-api-v0.5.md`](sdk-api-v0.5.md)）是公开语义的权威；
 > CLI 与 Python SDK 以其为准。
-> 共享 fixture：[`testdata/contract-matrix.json`](../testdata/contract-matrix.json)
+> 共享 fixture：[`testdata/contract-matrix.json`](../testdata/contract-matrix.json)；
+> 同输入同输出用例：[`testdata/sdk-parity.json`](../testdata/sdk-parity.json)
 
 本矩阵把“同一份事件在不同入口下必须得到同一结果”的部分固定为一份 fixture，
 并在 Go 核心、Go SDK、CLI、Python SDK 四处分别跑断言。相对时间、错误文本和
@@ -75,11 +76,18 @@ v0.5 的索引/导出只做加法，NDJSON 仍为 `v:1`。下表核对两套 SDK
 | Python SDK | [`sdk/python/tests/test_contract_matrix.py`](../sdk/python/tests/test_contract_matrix.py)：`FieldOperatorMatrixTest`、`LevelMatrixTest`、`EncodingMatrixTest`、`StreamingBoundaryTest`、`ErrorSemanticsTest`、`TimeAndIdentityMatrixTest`；[`test_wire_alignment.py`](../sdk/python/tests/test_wire_alignment.py)：顶层字段顺序/类型、Go 行解码、未知字段忽略；[`test_export.py`](../sdk/python/tests/test_export.py) 与 [`test_index_export.py`](../sdk/python/tests/test_index_export.py)：导出格式/gzip/原子写/取消与索引回退 |
 | 双端字段对齐 | [`wire_alignment_test.go`](../wire_alignment_test.go)：`TestPythonSDKNDJSONFieldAlignment` 让 Go/Python 各写一个分段，逐行比较顶层 key 顺序并用 `DecodeLine` 读回 |
 | 双端索引/导出互操作 | [`python_index_export_test.go`](../python_index_export_test.go)：`TestPythonIndexAndExportInterop` 验证 Python 建索引 Go 读取、Go 建索引 Python 读取，以及 Python/Go 导出的 JSONL 逐字节一致 |
+| 双端同输入同输出（parity） | [`sdk/go/tracekitx/parity_test.go`](../sdk/go/tracekitx/parity_test.go)：`TestSDKCrossLanguageParity` 用 [`testdata/sdk-parity.json`](../testdata/sdk-parity.json) 的 query/aggregate/export/emit 四组用例，分别跑 Go SDK 与 [`parity_probe.py`](../sdk/python/tests/parity_probe.py)，比较命中 id 序列、聚合行、导出字节与 emit `kv` |
 
 其中 `TestSDKContractPythonFieldOperators` 会让 Python SDK 用同一份 fixture 写出
 NDJSON，再由 Go SDK 跑全部字段算子，确保编码端与读取端没有各自“自洽但互不
 兼容”的实现；`test_contract_matrix.py` 的 `EncodingMatrixTest` 则验证 Python
 自己编码后再用 Python 读端得到同一结果。
+
+`TestSDKCrossLanguageParity` 与上面的“各自对照 fixture”不同：它不再比较两端
+各自声明的期望值，而是把 Go SDK 与 Python SDK 在**同一份输入**上的实际输出
+直接对比。因此即使 fixture 的 `want` 被一起改错，只要两端行为分叉，测试仍会
+失败。用例分为 query（17 组）、aggregate（6 组，含分组）、export（6 种格式/
+过滤组合，逐字节比较）和 emit（同一组字段类型的 KV 编码）四类。
 
 ## 3. 有意差异（不是 bug）
 
@@ -114,6 +122,7 @@ go test ./...
 go test . -run 'Contract' -v
 go test ./cmd/tracekit -run 'Contract' -v
 go test ./sdk/go/tracekitx -run 'Contract' -v
+go test ./sdk/go/tracekitx -run 'CrossLanguageParity' -v
 
 # Python（含共享 fixture）
 PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -t sdk/python -v
