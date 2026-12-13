@@ -114,7 +114,8 @@ tracekit query --dir ./traces --last 10m
 | `--format logfmt` | 一行一个 `key=value`，适合 `grep`/`awk`/`cut` |
 
 六种格式只改变展示，不改变过滤、顺序或 `--limit` 语义。`json`/`ndjson` 仍是
-`jsonl` 的别名，保持旧脚本兼容。
+`jsonl` 的别名，保持旧脚本兼容。扫描顺序、并列排序、KV key 顺序与重复运行的
+逐字节稳定性见[查询输出稳定性](query-output-stability.md)。
 
 `csv` 的列固定为 `ts,ts_ns,level,event,trace,span,parent,kv`。任意 kv 字段
 无法安全地摊平成固定列，因此整张 kv 表作为紧凑 JSON 放在最后一列，保证导出
@@ -617,5 +618,6 @@ go test ./cmd/tracekit -run 'TestQuery' -v
 - 输出格式/stdin：[`p3-query-ux.md`](p3-query-ux.md)、
   [`t07-query-cli-ux.md`](t07-query-cli-ux.md)
 - 聚合与 SDK 错误语义：[`t09-query-polish.md`](t09-query-polish.md)
+- 输出稳定性与重复运行验证：[`query-output-stability.md`](query-output-stability.md)
 - 基准与复现：[`benchmarks.md`](benchmarks.md)
 - 历史 SQLite 查询：[`p5-bridge.md`](p5-bridge.md)

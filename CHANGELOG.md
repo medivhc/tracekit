@@ -9,6 +9,19 @@ version and remains `1`.
 
 ## [Unreleased]
 
+### Added
+
+- 查询输出稳定性（p30-query-stability-iter）：新增
+  [`docs/query-output-stability.md`](docs/query-output-stability.md) 与可运行的
+  [`example/query-stability`](example/query-stability/README.md)。示例先写
+  `segment-02` 再写 `segment-01`，用并列聚合值、缺失字段和反序创建验证扫描按
+  文件名排序、聚合按 value 降序/组名升序、`skipped` 语义、CSV/JSON 字段顺序；
+  `example/query-stability` 测试要求数据集逐字节可复现、每个文档命令连续运行
+  3 次 stdout 相同、stdin 与 `--dir` 等价，`TestDocsQueryStability` 从文档抓取
+  命令并比对预期输出。文档同时记录 `fix-hotpath-budget` 的审阅结论：分配采样
+  用 `testing.AllocsPerRun`（采样时 `GOMAXPROCS(1)`）并 5 轮取最优，仅影响测试，
+  不改变 CLI 输出。
+
 ### Fixed
 
 - 热路径预算测试（P-fix-hotpath）：`TestEmitHotPathBudget` 改用

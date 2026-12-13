@@ -14,6 +14,7 @@
 | API 参考 | [API 参考](api-reference.md) | 核心 Go 包、Go/Python SDK、CLI 的符号与参数 |
 | 查询语法 | [query CLI 实战指南](query-cli-guide.md) | 过滤、时间窗、输出格式、聚合 |
 | 查询示例 | [查询示例索引](query-examples.md) | 按任务组织的可复制命令 |
+| 输出稳定性 | [查询输出稳定性](query-output-stability.md) | 扫描/并列排序、序列化顺序与重复运行验证 |
 | 性能基准 | [性能基准](benchmarks.md) | ring 写入、Query QPS、CLI/SDK/桥端到端、固定负载集 ingest/query |
 
 ## 快速开始
@@ -98,6 +99,9 @@
   测试守卫预期输出。
 - [聚合与导出示例](../example/query-agg/README.md)：可运行的 `count`/`--group-by`
   与 CSV/JSON 数组导出 quickstart。
+- [查询输出稳定性](query-output-stability.md)：扫描/并列排序、CSV/JSON 固定
+  字段顺序、stdin 等价与三次运行逐字节验证；配套
+  [`example/query-stability`](../example/query-stability/README.md)。
 - [README 查询 CLI](../README.md#查询-cli)：最小可复制命令速查。
 - [P1 查询扩展](p1-query-extras.md)：`--limit`、`--skip-bad`、stdin 等基础能力。
 - [P2 查询加固](p2-query-hardening.md)：8 MiB 行上限、坏行定位、边界行为。
@@ -137,6 +141,8 @@
   类型对齐与 `emit_error*` helper。
 - [P29 文档站第三轮迭代](api-reference.md)：新增核心 Go 包、Go SDK、Python SDK、
   CLI 四类 API 参考页与查询示例索引，补齐索引导航与断链检查。
+- [P30 查询输出稳定性](query-output-stability.md)：固定数据/并列值/缺字段的
+  端到端示例，验证扫描顺序、并列排序与重复运行逐字节一致。
 - [T-07 集成审计](integration-audit-t07.md)：原始五项目审计的过程与结论。
 - [集成审计整改回访](integration-audit-followup.md)：T-07 整改项在 v0.2.0 后的复核。
 - [T-14 v0.2 发布准备](t14-release-v02.md)：版本/发布元数据对齐、CLI 查询基线

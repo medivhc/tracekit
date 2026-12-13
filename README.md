@@ -316,6 +316,7 @@ print(agg_results_to_csv(reader.aggregate_groups(
 | [`sdk/python/examples/trace_timeline.py`](sdk/python/examples/trace_timeline.py) | Python 单 trace 层级时间线 |
 | [`example/sdk-quickstart`](example/sdk-quickstart) | Go/Python 5 步接入示例，与 `docs/sdk-quickstart.md` 逐字一致 |
 | [`example/query-agg`](example/query-agg) | 聚合/导出 quickstart：`count`、`--group-by`、CSV 与 JSON 数组；分步教程见 [`docs/aggregation-export-tutorial.md`](docs/aggregation-export-tutorial.md) |
+| [`example/query-stability`](example/query-stability) | 固定数据/并列值/缺字段的输出稳定性示例：三次运行逐字节一致，stdin 与 `--dir` 等价 |
 
 上手先看 [`docs/sdk-quickstart.md`](docs/sdk-quickstart.md)（5 步接入、五项目事件
 速查、常见错误）；SDK 设计见 [`sdk/README.md`](sdk/README.md)、
