@@ -63,6 +63,19 @@ class PythonSyntaxTest(unittest.TestCase):
 
 
 class ExamplesRunnableTest(unittest.TestCase):
+    def test_docs_sdk_python_quickstart(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "docs"
+            proc = _run("docs/sdk/examples/python_quickstart.py", "--dir", out)
+            self.assertEqual(proc.stderr, "")
+            self.assertIn("events=9 demo_events=4", proc.stdout)
+            self.assertIn(
+                "p95 events=4 samples=2 skipped=2 value=12000000", proc.stdout)
+            self.assertIn("p95,dur,,,12000000,4,2,2", proc.stdout)
+            names = [event["event"] for event in load_events(str(out))]
+            self.assertEqual(
+                sum(1 for name in names if name.startswith("demo.")), 4)
+
     def test_sdk_quickstart_and_reader_examples(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             quick = Path(tmp) / "quick"

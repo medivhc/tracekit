@@ -20,6 +20,13 @@ v0.3.1 之后的补丁发布：把 p42 的 Python SDK 轻量基准纳入发布�
 
 ### Added
 
+- SDK 使用文档深化（T-15）：新增 [`docs/sdk/`](docs/sdk/README.md) 入口与
+  [Go `tracekitx`](docs/sdk/go.md)、[Python `tracekit_embed`](docs/sdk/python.md)
+  两份完整使用指南，覆盖安装、初始化、关键事件/span/HTTP 埋点、错误 helper、
+  NDJSON 落盘与 CLI CSV/JSON/聚合导出、逐症状 FAQ；附带可运行的
+  [`go_quickstart`](docs/sdk/examples/go_quickstart/main.go)（含测试）与
+  [`python_quickstart.py`](docs/sdk/examples/python_quickstart.py)，两者写同一组
+  `demo.*` 事件。`docs/index.md` 与 `sdk/README.md` 已加入导航。
 - Python SDK 轻量基准（p42-sdk-bench）：新增
   [`sdk/python/bench/bench_smoke.py`](sdk/python/bench/bench_smoke.py)，用一份
   轻量脚本覆盖 `emit`（内存 ring + NDJSON 落盘）、`query`
