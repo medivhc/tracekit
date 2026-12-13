@@ -1,13 +1,15 @@
 # T-31 · 五项目 wt-tracekit 事件覆盖抽查
 
 > 审计时间：2026-12-13
-> tracekit 基线：`origin/main@dd19e06`（T-30 三分支已合入）
+> tracekit 基线：`origin/main@38e51b8`（T-30 与 T-31 bench 均已合入）
 > 下游快照：各项目 `wt-tracekit` 分支 HEAD（见 §1）；已合入 main 的项目另列
 > `main` 当前状态
 > 环境：Linux amd64；Go 1.23.1，certwarden 通过 `GOTOOLCHAIN=auto` 使用
 > go1.25.5；Python 3.13.5（platoon `.venv`）
 > 方式：用 `git archive` 只读导出各项目分支到 `/tmp/t31-audit`，不修改五项目
 > 代码；事件名通过源码字面量、调用点和 tracing 测试交叉核对
+> 机器可读矩阵：[`testdata/wt-coverage.json`](../testdata/wt-coverage.json)；
+> `TestWTCoverageMatrix` 与 `scripts/verify-wt-coverage.py` 强制 ≥3 类规则
 
 本页回答 T-31 的两个问题：
 
@@ -43,11 +45,11 @@
 
 | 项目 | `main` | 目录命中 | 说明 |
 | --- | --- | ---: | --- |
-| platoon | `05a131a` | 7/7 | 仍只有 A/B/E 三类 |
-| tun-cake | `632df96` | 7/7 | 已补 `flow.new`、`runtime.export` |
-| agent-runtime | `e272301` | 6/6 | 已补 `api.request` 的 trace 事件 |
-| fwdstack | `4d80374` | 7/7 | 已补 `trace.degraded`、`tcp.conn.recover` |
-| certwarden | `f41a788` | 7/7（1 个名称漂移） | `renewal.failed` 实际 trace 名为 `alert.renewal.failed` |
+| platoon | `7b586ec` | 7/7 | 仍只有 A/B/E 三类 |
+| tun-cake | `082203b` | 7/7 | 已补 `flow.new`、`runtime.export` |
+| agent-runtime | `7c10bb8` | 6/6 | 已补 `api.request` 的 trace 事件 |
+| fwdstack | `bd450c0` | 7/7 | 已补 `trace.degraded`、`tcp.conn.recover` |
+| certwarden | `e5b8971` | 7/7（1 个名称漂移） | `renewal.failed` 实际 trace 名为 `alert.renewal.failed` |
 
 ## 2. 判定口径
 
@@ -67,6 +69,10 @@
   单独标注。
 - **目录命中**以 `testdata/event-catalog.json` 的 35 个事件名为基线，但只统计
   真正通过 tracekit 发出的调用点。审计动作、配置键、文件名不算事件。
+- **机器核对**：[`testdata/wt-coverage.json`](../testdata/wt-coverage.json) 记录
+  每个项目的类别事件、分支 head 和目录缺口；
+  `go test -run TestWTCoverageMatrix .` 校验每个项目 ≥3 类且缺口与目录一致；
+  `scripts/verify-wt-coverage.py` 在本地五仓存在时逐项复核源码字面量。
 - 本页只读五项目代码，不修改、不提 PR、不推送五项目分支。
 
 ## 3. 逐项目证据
@@ -74,7 +80,7 @@
 ### 3.1 platoon — ✅ A/B/E（3 类，目录 7/7）
 
 **快照**：本地 `wt-tracekit@e5ca859`，没有 `origin/wt-tracekit`；该提交已是
-`main@05a131a` 的祖先。生产入口在 `api.launch` / `api.replay` 调
+`main@7b586ec` 的祖先。生产入口在 `api.launch` / `api.replay` 调
 `ensure_configured`，CLI 在 `finally` 中 `shutdown`，另有 `atexit` 兜底。
 
 | 类别 | 实际事件 | 代码证据 |
@@ -107,7 +113,7 @@ agent.turn）、`task.dispatch`、`task.deliver`、`acceptance.result`，以及�
 ### 3.2 tun-cake — ✅ A/C/E（3 类，目录 5/7）
 
 **快照**：本地与 `origin/wt-tracekit` 均为 `9d36a3b`，是
-`main@632df96` 的祖先。生产入口 `cmd/tun-cake/main.go` 的 `initTrace` 创建
+`main@082203b` 的祖先。生产入口 `cmd/tun-cake/main.go` 的 `initTrace` 创建
 `tun-cake.session` 根 span，退出时 `session.stop` 并 `Close()`。
 
 | 类别 | 实际事件 | 代码证据 |
@@ -144,7 +150,7 @@ ok  github.com/medivhc/tun-cake/internal/engine
 ### 3.3 agent-runtime — ✅ A/B/C/D/E（5 类，目录本地 5/6 / origin 4/6）
 
 **快照**：本地 `wt-tracekit@cfcde1a`；`origin/wt-tracekit@032d9ec` 比本地少
-16 个提交。该分支不是 `main@e272301` 的祖先，但 main 已有等价 tracing 接线。
+16 个提交。该分支不是 `main@7c10bb8` 的祖先，但 main 已有等价 tracing 接线。
 生产入口 `cmd/agent-runtime/main.go:48-66` 对 `serve/run/replay/doctor`
 初始化 tracer，写 `process.start/stop`。
 
@@ -196,7 +202,7 @@ ok  .../internal/engine
 ### 3.4 fwdstack — ⚠️ A/B/D/E（包级 4 类，目录 5/7）
 
 **快照**：本地与 `origin/wt-tracekit` 均为 `de62409`，是
-`main@4d80374` 的祖先。埋点分布在 `internal/trace`、`internal/route`、
+`main@bd450c0` 的祖先。埋点分布在 `internal/trace`、`internal/route`、
 `internal/udp`、`internal/icmp`，由调用方把 `*trace.Tracer` 注入。
 
 | 类别 | 实际事件 | 代码证据 |
@@ -232,7 +238,7 @@ ok  .../internal/route
 ### 3.5 certwarden — ⚠️ A/B/D/E（4 类，目录 4/7）
 
 **快照**：本地与 `origin/wt-tracekit` 均为 `7e1e28a`，是
-`main@f41a788` 的祖先。`cmd/warden-server` / `cmd/warden-agent` 入口初始化
+`main@e5b8971` 的祖先。`cmd/warden-server` / `cmd/warden-agent` 入口初始化
 tracer 并写 `process.start/stop`；HTTP 中间件、ACME、证书仓库、备份各自埋点。
 
 | 类别 | 实际事件 | 代码证据 |
@@ -309,6 +315,17 @@ ok  .../cmd/warden-server
   `alert.renewal.failed`，或在目录中标注 alert 类型与 trace 事件的区别。
 
 ## 5. 复现方式
+
+机器核对（矩阵可离线跑；本地五仓存在时再核对源码）：
+
+```bash
+# ≥3 类规则与目录缺口：无需下游仓库
+go test -run TestWTCoverageMatrix .
+
+# 逐项目读取 wt-tracekit 记录提交，核对事件字面量与目录缺口
+./scripts/verify-wt-coverage.py
+WT_ROOT=/path/to/repos ./scripts/verify-wt-coverage.py --strict-head
+```
 
 导出五个分支快照（只读）：
 
