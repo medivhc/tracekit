@@ -11,6 +11,16 @@ version and remains `1`.
 
 ### Added
 
+- 双 SDK 稳定性 sweep 与错误信息打磨（T-41）：Go/Python 各 10 轮独立进程
+  重复测试 + `-race` 巡检 30/30 通过（281 个 Python 用例，22 skipped），
+  数字与复现命令入档
+  [`docs/t41-sdk-sweep.md`](docs/t41-sdk-sweep.md)。错误信息中回显的非法
+  用户输入统一裁剪到 120 UTF-8 字节并追加 `...`：Go 核心
+  `quoteDiagnostic`、Go SDK `errValue`、CLI `quoteDiag`、Python
+  `_errors.error_value`；覆盖 id/time/duration、级别、导出格式与 CSV 列、
+  `agg`/`group_by`、`<PREFIX>_TRACE*` 环境变量、`--event`/`--kv` 等。
+  路径和分段内容保持完整。新增 Go `ExampleParseID`、Python
+  `error_value` doctest 与 `test_error_truncation.py`（13 例）。
 - W-T 覆盖率巡检加固（T-40）：`scripts/wt_coverage_lib.py` 新增
   `validate_matrix()` 与事件名/级别/短哈希校验，两个巡检脚本在扫描前先校验
   `testdata/wt-coverage.json` 与 `testdata/event-catalog.json` 的 schema；

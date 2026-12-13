@@ -23,6 +23,7 @@
 | v0.4 规划 | [v0.4 路线图](v04-roadmap.md) | 兼容 minor 的范围、里程碑、五项目升级顺序与开放问题 |
 | 后续路线图 | [v0.4 之后的路线图](ROADMAP.md) | T-27 缓存/导出与 T-39 接入反馈修复、SDK 易用性 |
 | v0.5 收口 | [T-40 v0.5 收口](t40-v05-closeout.md) | 缓存健康检查、W-T 巡检加固、文档站预算与退出标准 |
+| SDK 稳定性 | [T-41 双 SDK sweep 与错误截断](t41-sdk-sweep.md) | Go/Python 重复测试、race 巡检与 120 字节错误值上限 |
 | 缓存与批量导出 | [SDK 段级索引缓存与流式批量导出](sdk-cache-export.md) | `tracekit index`、Go `QueryFilter.Index`、`Runtime.Export/ExportFile` |
 | Python 缓存与导出 | [Python SDK：索引缓存与流式导出](python-sdk/cache-export.md) | `Reader.build_index`、`SegmentIndex.save/load`、`Reader.export/export_file` |
 
@@ -97,6 +98,8 @@
   加法兼容、Python 读写错误文案与 `emit_error*` 语义。
 - [T-03 SDK 设计](t03-sdk.md)：值类型、span、上下文与 wire schema。
 - [T-04 SDK 健壮性](t04-sdk-robust.md)：ring 满、并发 writer、Close 竞态。
+- [T-41 双 SDK 稳定性 sweep 与错误截断](t41-sdk-sweep.md)：Go/Python 各 10 轮
+  重复测试、race 巡检，以及错误中回显值的 120 字节上限。
 - [存储后端 Backend/Sink](backends.md)：可插拔落盘目标、默认 NDJSON 实现与自定义示例。
 - [P7 SDK 生态迭代](p7-ecosystem.md)：版本号统一、双语言示例与审计回访。
 

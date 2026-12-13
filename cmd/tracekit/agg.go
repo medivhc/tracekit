@@ -36,7 +36,7 @@ func validateAgg(mode string) error {
 	case "count", "sum", "avg", "p95":
 		return nil
 	default:
-		return fmt.Errorf(`--agg: unknown %q (want "count", "sum", "avg", or "p95")`, mode)
+		return fmt.Errorf(`--agg: unknown %s (want "count", "sum", "avg", or "p95")`, quoteDiag(mode))
 	}
 }
 
@@ -54,11 +54,11 @@ func normalizeGroupBy(group string) (string, error) {
 	if strings.HasPrefix(group, "kv:") {
 		key := strings.TrimSpace(strings.TrimPrefix(group, "kv:"))
 		if key == "" {
-			return "", fmt.Errorf("--group-by %q: missing kv field name (want kv:KEY)", group)
+			return "", fmt.Errorf("--group-by %s: missing kv field name (want kv:KEY)", quoteDiag(group))
 		}
 		return "kv:" + key, nil
 	}
-	return "", fmt.Errorf("--group-by: unknown %q (want level|event|trace|span|parent|kv:KEY)", group)
+	return "", fmt.Errorf("--group-by: unknown %s (want level|event|trace|span|parent|kv:KEY)", quoteDiag(group))
 }
 
 func groupKey(ev tracekit.Event, groupBy string) string {

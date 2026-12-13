@@ -341,7 +341,7 @@ func parseProjects(names []string) ([]string, map[string]struct{}, error) {
 	set := make(map[string]struct{}, len(names))
 	for _, name := range names {
 		if !projectNameRE.MatchString(name) {
-			return nil, nil, fmt.Errorf("invalid --project %q (want a single directory name)", name)
+			return nil, nil, fmt.Errorf("invalid --project %s (want a single directory name)", quoteDiag(name))
 		}
 		if _, dup := set[name]; dup {
 			continue

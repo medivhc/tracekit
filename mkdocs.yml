@@ -100,6 +100,7 @@ nav:
   - SDK 总览:
       - 选型与共同线格式: sdk/README.md
       - 跨语言线格式契约: sdk-wire-contract.md
+      - T-41 双 SDK sweep 与错误截断: t41-sdk-sweep.md
       - 契约矩阵: contract-matrix.md
       - 生态与多语言: p7-ecosystem.md
       - SDK 设计: t03-sdk.md

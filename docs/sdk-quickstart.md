@@ -322,6 +322,7 @@ TRACE=$(./bin/tracekit query --dir ./out --event span.start \
 | 查询报 `is a file` 或结果为空 | 把单个 `*.ndjson` 当成 `--dir` / `QueryFilter.Dir` | CLI 用 `--file`；Go 用 `QueryFilter.Files`；Python 用 `Reader(files=[...])` |
 | SDK 查询拼错目录却返回空 | 缺失目录默认是“暂无分段” | Go 用 `QueryFilter{Dir: dir, RequireDir: true}`；Python 用 `Reader(dir, require_dir=True)` |
 | 错误正文看起来被截断 | `EmitError`/`emit_error` 只保留 160 UTF-8 字节 | 看事件 kv 的 `trunc_error=true`；需要完整正文时写业务日志 |
+| 错误里的参数只显示前半段 | 非法输入回显上限 120 字节（T-41） | 用 `...` 前的片段定位；超长参数先落盘再排查 |
 | 查询结果为空 | `--dir` 指错、事件名 glob 不匹配、时间窗排除 | 先 `stats --dir` 确认目录；用 `--event '*'` 和 `--last 1h` 缩小问题 |
 | 记录敏感信息 | 把 goal 正文、CSR、私钥、token 写进 kv | 只记录稳定标识、长度、状态；正文放日志而非 trace |
 | HTTP panic 被吞 | 中间件 recover 后没有重新抛出 | 记录 `http.request.panic` 后继续 `panic`，保持原行为 |
@@ -329,7 +330,8 @@ TRACE=$(./bin/tracekit query --dir ./out --event span.start \
 ### 7.1 Python 侧常见错误（3 例）
 
 下面三条是接入 Python SDK 时最常见的失败；T17 后错误文本会直接指出字段、
-文件行号和可执行的修复方式。
+文件行号和可执行的修复方式。T-41 起，错误中回显的非法输入（级别、格式、
+id、duration 等）最多保留 120 UTF-8 字节并加 `...`；路径和分段内容不裁剪。
 
 **1. `ModuleNotFoundError: No module named 'tracekit_embed'`**
 

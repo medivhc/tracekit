@@ -268,32 +268,32 @@ func InitFromEnv(prefix, service string) (*Runtime, error) {
 	if raw := get("_TRACE_LEVEL"); raw != "" {
 		level, ok := tracekit.ParseLevel(strings.ToLower(raw))
 		if !ok {
-			return nil, fmt.Errorf("%w: %s_TRACE_LEVEL=%q (want trace|debug|info|warn|error|fatal)",
-				ErrInvalidConfig, prefix, raw)
+			return nil, fmt.Errorf("%w: %s_TRACE_LEVEL=%s (want trace|debug|info|warn|error|fatal)",
+				ErrInvalidConfig, prefix, errValue(raw))
 		}
 		cfg.MinLevel = level
 	}
 	if raw := get("_TRACE_CAPACITY"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 0 {
-			return nil, fmt.Errorf("%w: %s_TRACE_CAPACITY=%q (want a non-negative integer)",
-				ErrInvalidConfig, prefix, raw)
+			return nil, fmt.Errorf("%w: %s_TRACE_CAPACITY=%s (want a non-negative integer)",
+				ErrInvalidConfig, prefix, errValue(raw))
 		}
 		cfg.Capacity = n
 	}
 	if raw := get("_TRACE_SEGMENT_BYTES"); raw != "" {
 		n, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || n < 0 {
-			return nil, fmt.Errorf("%w: %s_TRACE_SEGMENT_BYTES=%q (want a non-negative integer)",
-				ErrInvalidConfig, prefix, raw)
+			return nil, fmt.Errorf("%w: %s_TRACE_SEGMENT_BYTES=%s (want a non-negative integer)",
+				ErrInvalidConfig, prefix, errValue(raw))
 		}
 		cfg.SegmentBytes = n
 	}
 	if raw := get("_TRACE_FLUSH"); raw != "" {
 		d, err := time.ParseDuration(raw)
 		if err != nil || d <= 0 {
-			return nil, fmt.Errorf("%w: %s_TRACE_FLUSH=%q (want a positive duration such as 100ms)",
-				ErrInvalidConfig, prefix, raw)
+			return nil, fmt.Errorf("%w: %s_TRACE_FLUSH=%s (want a positive duration such as 100ms)",
+				ErrInvalidConfig, prefix, errValue(raw))
 		}
 		cfg.FlushInterval = d
 	}

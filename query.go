@@ -3,6 +3,7 @@ package tracekit
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -201,7 +202,8 @@ func mustParseWireID(s string) uint64 {
 	return id
 }
 
-// ParseID parses a decimal or 0x-prefixed hexadecimal id.
+// ParseID parses a decimal or 0x-prefixed hexadecimal id. On failure the
+// error quotes the input up to 120 bytes, appending "..." when clipped.
 func ParseID(s string) (uint64, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -214,13 +216,22 @@ func ParseID(s string) (uint64, error) {
 	}
 	v, err := strconv.ParseUint(s, base, 64)
 	if err != nil {
-		return 0, fmt.Errorf("tracekit: parse id %q: want decimal or 0x-prefixed hex: %w", s, err)
+		// strconv includes the whole input in its NumError; rebuild the
+		// message around its sentinel so a long id cannot bypass the
+		// quoteDiagnostic budget. errors.Is(err, strconv.ErrSyntax/ErrRange)
+		// keeps working on the returned error.
+		reason := error(strconv.ErrSyntax)
+		if errors.Is(err, strconv.ErrRange) {
+			reason = strconv.ErrRange
+		}
+		return 0, fmt.Errorf("tracekit: parse id %s: want decimal or 0x-prefixed hex: %w", quoteDiagnostic(s), reason)
 	}
 	return v, nil
 }
 
 // ParseTime accepts RFC3339/RFC3339Nano, a date (2006-01-02), a Unix second
-// timestamp or a Unix nanosecond timestamp.
+// timestamp or a Unix nanosecond timestamp. Invalid input is quoted up to
+// 120 bytes so a very long argument cannot dominate the error message.
 func ParseTime(s string) (time.Time, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -237,7 +248,7 @@ func ParseTime(s string) (time.Time, error) {
 		}
 		return time.Unix(v, 0), nil
 	}
-	return time.Time{}, fmt.Errorf("tracekit: parse time %q: want RFC3339, 2006-01-02, Unix seconds or Unix nanoseconds", s)
+	return time.Time{}, fmt.Errorf("tracekit: parse time %s: want RFC3339, 2006-01-02, Unix seconds or Unix nanoseconds", quoteDiagnostic(s))
 }
 
 func (f *QueryFilter) match(ev Event) bool {

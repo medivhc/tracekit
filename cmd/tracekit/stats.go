@@ -52,7 +52,7 @@ func runStats(args []string, stdout, stderr io.Writer) error {
 	switch *by {
 	case "", "level", "event", "span", "trace", "none":
 	default:
-		return fmt.Errorf("unknown --by %q (want level|event|span|trace|none)", *by)
+		return fmt.Errorf("unknown --by %s (want level|event|span|trace|none)", quoteDiag(*by))
 	}
 
 	files, err := tracekit.Files(f)

@@ -28,7 +28,7 @@ import tempfile
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Union
 
-from ._errors import ExportError
+from ._errors import ExportError, error_value
 from ._read import (
     Event,
     ExportStats,
@@ -70,8 +70,8 @@ def normalize_export_format(format: str) -> str:
         return _FORMAT_ALIASES[name]
     except KeyError:
         raise ExportError(
-            'unknown export format %r (want "jsonl", "json-array", or "csv")'
-            % (format,)) from None
+            'unknown export format %s (want "jsonl", "json-array", or "csv")'
+            % error_value(format)) from None
 
 
 def normalize_csv_columns(columns: Optional[Sequence[str]]) -> List[str]:
@@ -83,9 +83,9 @@ def normalize_csv_columns(columns: Optional[Sequence[str]]) -> List[str]:
     for column in columns:
         name = str(column)
         if name not in EVENT_CSV_HEADER:
-            raise ExportError("unknown CSV column %r" % (name,))
+            raise ExportError("unknown CSV column %s" % error_value(name))
         if name in seen:
-            raise ExportError("duplicate CSV column %r" % (name,))
+            raise ExportError("duplicate CSV column %s" % error_value(name))
         seen.add(name)
         out.append(name)
     return out
@@ -146,7 +146,7 @@ class EventEncoder:
             # is reported at the row that failed, matching Go.
             self._csv_sink.flush()
         else:  # pragma: no cover - normalize_export_format is exhaustive
-            raise ExportError("unsupported format %r" % (self.format,))
+            raise ExportError("unsupported format %s" % error_value(self.format))
 
     def close(self) -> None:
         """Flush buffered data and close a JSON array. Idempotent."""

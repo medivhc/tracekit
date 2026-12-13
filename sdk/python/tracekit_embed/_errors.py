@@ -29,6 +29,41 @@ Catch a specific class when the fix depends on the failure, or
 
 from __future__ import annotations
 
+from typing import Any
+
+# MAX_ERROR_VALUE_BYTES matches the Go core's diagnostic budget. Values that a
+# caller supplied and that are echoed because they were invalid are clipped to
+# this many UTF-8 bytes; filesystem paths and segment contents are not clipped,
+# because an error that cannot name the file is harder to act on.
+MAX_ERROR_VALUE_BYTES = 120
+
+
+def _clip_utf8(text: str, limit: int) -> str:
+    raw = text.encode("utf-8")
+    if len(raw) <= limit:
+        return text
+    return raw[:limit].decode("utf-8", "ignore")
+
+
+def error_value(value: Any) -> str:
+    """Render a user-supplied value for an error message, bounded in size.
+
+    Short values render exactly like ``repr(value)``, so existing messages and
+    doctests keep their wording. Longer values are clipped to
+    :data:`MAX_ERROR_VALUE_BYTES` and marked with ``...`` so one malformed
+    megabyte-sized argument cannot turn an error into a megabyte of logs.
+
+    >>> error_value("loud")
+    "'loud'"
+    >>> error_value("x" * 200).endswith("...'")
+    True
+    """
+    text = value if isinstance(value, str) else repr(value)
+    if len(text.encode("utf-8")) <= MAX_ERROR_VALUE_BYTES:
+        return repr(value)
+    clipped = _clip_utf8(text, MAX_ERROR_VALUE_BYTES - 3) + "..."
+    return repr(clipped)
+
 
 class TracekitError(Exception):
     """Base class for every exception raised by :mod:`tracekit_embed`."""

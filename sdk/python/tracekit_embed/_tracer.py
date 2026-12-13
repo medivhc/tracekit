@@ -34,7 +34,7 @@ from typing import (
     Type,
 )
 
-from ._errors import ErrClosed, ErrInvalidConfig
+from ._errors import ErrClosed, ErrInvalidConfig, error_value
 from ._read import AggMode
 from ._schema import (
     Bool,
@@ -113,9 +113,9 @@ class Config:
             level = try_parse_level(get("_TRACE_LEVEL"))
             if level is None:
                 raise ErrInvalidConfig(
-                    "invalid %s_TRACE_LEVEL %r "
+                    "invalid %s_TRACE_LEVEL %s "
                     "(want trace|debug|info|warn|error|fatal)"
-                    % (env_prefix, get("_TRACE_LEVEL"))
+                    % (env_prefix, error_value(get("_TRACE_LEVEL")))
                 )
             cfg.min_level = level
         if get("_TRACE_CAPACITY"):
@@ -130,12 +130,12 @@ class Config:
                 cfg.flush_interval = parse_duration(raw)
             except (TypeError, ValueError) as exc:
                 raise ErrInvalidConfig(
-                    "invalid %s_TRACE_FLUSH %r (want seconds or a duration such as 100ms)"
-                    % (env_prefix, raw)) from exc
+                    "invalid %s_TRACE_FLUSH %s (want seconds or a duration such as 100ms)"
+                    % (env_prefix, error_value(raw))) from exc
             if cfg.flush_interval <= 0:
                 raise ErrInvalidConfig(
-                    "invalid %s_TRACE_FLUSH %r (want a positive duration)"
-                    % (env_prefix, raw))
+                    "invalid %s_TRACE_FLUSH %s (want a positive duration)"
+                    % (env_prefix, error_value(raw)))
         for key, value in overrides.items():
             if value is not None:
                 setattr(cfg, key, value)
@@ -147,12 +147,12 @@ def _parse_nonnegative_int(raw: str, name: str) -> int:
         value = int(raw)
     except ValueError:
         raise ErrInvalidConfig(
-            "invalid %s %r (want an integer >= 0; 0 selects the default)"
-            % (name, raw))
+            "invalid %s %s (want an integer >= 0; 0 selects the default)"
+            % (name, error_value(raw)))
     if value < 0:
         raise ErrInvalidConfig(
-            "invalid %s %r (want an integer >= 0; 0 selects the default)"
-            % (name, raw))
+            "invalid %s %s (want an integer >= 0; 0 selects the default)"
+            % (name, error_value(raw)))
     return value
 
 
@@ -198,16 +198,16 @@ def parse_duration(value: "str | float | int") -> float:
         text = text[1:]
     if not text:
         raise ValueError(
-            "invalid duration %r (want a duration such as 100ms or 1h30m)"
-            % (value,))
+            "invalid duration %s (want a duration such as 100ms or 1h30m)"
+            % error_value(value))
     total = 0.0
     index = 0
     while index < len(text):
         match = _DURATION_RE.match(text, index)
         if match is None:
             raise ValueError(
-                "invalid duration %r (want a duration such as 100ms or 1h30m)"
-                % (value,))
+                "invalid duration %s (want a duration such as 100ms or 1h30m)"
+                % error_value(value))
         total += float(match.group(1)) * _DURATION_UNITS[match.group(2)]
         index = match.end()
     return sign * total
@@ -448,20 +448,20 @@ class Tracer:
         level = Level.TRACE if raw_level is None or raw_level == "" else try_parse_level(raw_level)
         if level is None:
             raise ErrInvalidConfig(
-                "tracekit_embed: invalid config: Config.min_level %r is not a "
+                "tracekit_embed: invalid config: Config.min_level %s is not a "
                 "valid level (want trace|debug|info|warn|error|fatal)"
-                % (raw_level,))
+                % error_value(raw_level))
         self.config.min_level = level
         if self.config.capacity < 0:
             raise ErrInvalidConfig(
                 "tracekit_embed: invalid config: Config.capacity must be >= 0 "
-                "(0 selects the default %d), got %d"
-                % (DEFAULT_CAPACITY, self.config.capacity))
+                "(0 selects the default %d), got %s"
+                % (DEFAULT_CAPACITY, error_value(self.config.capacity)))
         if self.config.segment_bytes < 0:
             raise ErrInvalidConfig(
                 "tracekit_embed: invalid config: Config.segment_bytes must be "
-                ">= 0 (0 selects the default %d), got %d"
-                % (DEFAULT_SEGMENT_BYTES, self.config.segment_bytes))
+                ">= 0 (0 selects the default %d), got %s"
+                % (DEFAULT_SEGMENT_BYTES, error_value(self.config.segment_bytes)))
         if self.config.flush_interval < 0:
             raise ErrInvalidConfig(
                 "tracekit_embed: invalid config: Config.flush_interval must be "
@@ -549,8 +549,9 @@ class Tracer:
         parsed = try_parse_level(level)
         if parsed is None:
             raise ValueError(
-                "tracekit_embed: invalid level %r "
-                "(want trace|debug|info|warn|error|fatal)" % (level,))
+                "tracekit_embed: invalid level %s "
+                "(want trace|debug|info|warn|error|fatal)"
+                % error_value(level))
         return parsed
 
     def _append(self, span: Span, level: Level, event: str,
@@ -566,8 +567,8 @@ class Tracer:
         if not isinstance(event, str) or not event:
             raise ValueError(
                 "tracekit_embed: event name must be a non-empty string, got "
-                "%s: %r (use 'module.action', for example 'queue.enqueue')"
-                % (type(event).__name__, event))
+                "%s: %s (use 'module.action', for example 'queue.enqueue')"
+                % (type(event).__name__, error_value(event)))
         prepared = []
         seen = set()
         for item in fields:
@@ -576,17 +577,17 @@ class Tracer:
             if not isinstance(item, Field):
                 raise TypeError(
                     "tracekit_embed: emit fields must be Field values; use "
-                    "Str/Int/Uint/Bool/Float/Dur or **kwargs, got %s: %r"
-                    % (type(item).__name__, item))
+                    "Str/Int/Uint/Bool/Float/Dur or **kwargs, got %s: %s"
+                    % (type(item).__name__, error_value(item)))
             if not isinstance(item.key, str) or not item.key:
                 raise ValueError(
                     "tracekit_embed: field key must be a non-empty string, "
-                    "got %s: %r" % (type(item.key).__name__, item.key))
+                    "got %s: %s" % (type(item.key).__name__, error_value(item.key)))
             if item.key in seen:
                 raise ValueError(
-                    "tracekit_embed: duplicate field key %r; positional "
+                    "tracekit_embed: duplicate field key %s; positional "
                     "Field values and **kwargs must not repeat a key"
-                    % (item.key,))
+                    % error_value(item.key))
             seen.add(item.key)
             prepared.append(item)
         line = encode_event(span if not span.is_zero() else self._root,
