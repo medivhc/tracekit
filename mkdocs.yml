@@ -102,6 +102,7 @@ nav:
   - 接入:
       - 五项目接入总览: adoption/README.md
       - W-T 接入包使用指南 v2: wt-adoption-kit-v2.md
+      - 事件目录与字段预算: event-catalog.md
       - 接入指南 v2（实测）: integration-guide-v2.md
       - 回访：五项目接入（2026-12）: adoption/sweep-2026-12.md
       - 接入方坑清单: p18-adoption-iter.md
