@@ -119,7 +119,7 @@ func buildSegmentInfo(name string) (SegmentInfo, error) {
 			}
 			if errors.Is(err, tkwire.ErrLineTooLong) {
 				info.BadLines++
-				if err := drainLine(r); err != nil {
+				if err := tkwire.DrainLine(r); err != nil {
 					return info, fmt.Errorf("tracekit: index %s: %w", abs, err)
 				}
 				continue
@@ -153,22 +153,6 @@ func buildSegmentInfo(name string) (SegmentInfo, error) {
 		info.Levels[ev.Level.String()]++
 	}
 	return info, nil
-}
-
-func drainLine(r *bufio.Reader) error {
-	for {
-		_, err := r.ReadSlice('\n')
-		switch {
-		case err == nil:
-			return nil
-		case errors.Is(err, bufio.ErrBufferFull):
-			continue
-		case errors.Is(err, io.EOF):
-			return nil
-		default:
-			return err
-		}
-	}
 }
 
 // Save writes idx atomically: a temporary file in the same directory is

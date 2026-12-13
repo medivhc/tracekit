@@ -119,7 +119,7 @@ func scanFile(name string, f *QueryFilter, fn func(Event) error, stats *ScanStat
 					return fmt.Errorf("%s:%d: %w (%d bytes)", name, line+1, err, tkwire.MaxLineBytes)
 				}
 				stats.Skipped++
-				if err := drainLine(r); err != nil {
+				if err := tkwire.DrainLine(r); err != nil {
 					return err
 				}
 				line++

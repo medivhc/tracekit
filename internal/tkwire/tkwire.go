@@ -41,6 +41,25 @@ func TrimLine(line []byte) []byte {
 	return line
 }
 
+// DrainLine discards the remainder of an oversized line after ReadLine
+// returned ErrLineTooLong, leaving the reader positioned at the start of the
+// next line. EOF is treated as success: a writer may have stopped mid-line.
+func DrainLine(r *bufio.Reader) error {
+	for {
+		_, err := r.ReadSlice('\n')
+		switch {
+		case err == nil:
+			return nil
+		case errors.Is(err, bufio.ErrBufferFull):
+			continue
+		case errors.Is(err, io.EOF):
+			return nil
+		default:
+			return err
+		}
+	}
+}
+
 // ReadLine reads one newline-terminated line with a hard size cap. complete is
 // false when EOF arrived before the newline (a partial line still being
 // written). consumed is the number of bytes taken from the reader, including
