@@ -13,7 +13,9 @@ v0.3.x 的加法 API，不改变 NDJSON schema。
 > 跨语言约束：`sdk/python/tests/test_go_alignment.py`、
 > `sdk/python/tests/test_reader.py`、`test_cli_contract.py` +
 > 仓库根目录 `TestPythonSDKInterop` / `TestPythonReadSDKInterop`。
-> 设计说明见 [`docs/t12-sdk.md`](../../docs/t12-sdk.md)。
+> 设计说明见 [`docs/t12-sdk.md`](../../docs/t12-sdk.md)；
+> stats/tail/agg/异常路径的 14 条跨端契约见
+> [`docs/sdk-py-contract.md`](../../docs/sdk-py-contract.md)。
 
 ## 5 步接入
 
@@ -455,6 +457,10 @@ PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -t sdk/py
   错误语义。
 - `test_cli_contract.py`：设置 `TRACEKIT_BIN` 后对比 Python Reader 与
   `tracekit query` 的过滤结果和聚合输出。
+- `test_py_contract.py`：stats/tail/agg/异常路径的 14 条跨端契约用例，
+  固定生命周期计数、tail 顶层字段顺序、聚合排序/`skipped`/CSV 字节与
+  `TracekitError` 层次；说明见
+  [`docs/sdk-py-contract.md`](../../docs/sdk-py-contract.md)。
 - `test_wire_alignment.py`：NDJSON 顶层字段顺序/类型、Go 行解码、未知
   加法字段忽略、`trunc_kv`/`trunc_name`/legacy `trunc`、缺省字段、空 `kv`
   与零 id、Unicode/控制字符往返、uint64 id。

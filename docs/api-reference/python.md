@@ -180,6 +180,9 @@ for ev in Reader("./out").scan(event="queue.*", kv=["len>=64"]):
 
 ## 7. 验证
 
+stats/tail/agg/异常路径的跨端契约与 14 条用例见
+[Python SDK 契约](../sdk-py-contract.md)。
+
 ```bash
 PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -t sdk/python
 PYTHONPATH=sdk/python python3 -m doctest sdk/python/tracekit_embed/_read.py

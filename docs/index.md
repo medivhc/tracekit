@@ -58,6 +58,8 @@
 ### Python
 
 - [Python SDK README](../sdk/python/README.md)：零依赖写入端、`Reader` 读端、代码示例。
+- [Python SDK 契约（stats/tail/agg/异常）](sdk-py-contract.md)：14 条跨端用例，
+  固定统计计数、tail 快照顺序、聚合排序/`skipped`/CSV 与异常层次。
 - [跨语言 SDK 设计与 Python 读写](t12-sdk.md)：为什么以 NDJSON 为唯一契约。
 - [Python 生命周期对齐](t06-python-sdk.md)：与 Go v0.2 的关闭/拒绝语义。
 

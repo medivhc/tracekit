@@ -11,6 +11,14 @@ version and remains `1`.
 
 ### Added
 
+- Python SDK 读侧契约（p31-sdk-py-contract）：新增
+  [`sdk/python/tests/test_py_contract.py`](sdk/python/tests/test_py_contract.py)
+  与 [`docs/sdk-py-contract.md`](docs/sdk-py-contract.md)，用 14 条用例固定
+  `Tracer.stats()` 计数/持久化/关闭语义、`tracekit tail --follow=false` 的
+  扫描顺序与顶层字段顺序、`count/sum/avg/p95` 的 `events/samples/skipped`、
+  分组排序/`top`/缺键 `(missing)`/CSV 字节，以及 `ErrInvalidConfig`/
+  `ErrClosed`/`QueryError`/非法过滤的异常层次。CLI 用例需设置
+  `TRACEKIT_BIN`；Python SDK README 与 API 参考页已加入契约入口。
 - 文档站查询命令页（p31-docsite-iter）：新增
   [`docs/query-stats-tail-agg.md`](docs/query-stats-tail-agg.md)，按
   `stats`/`tail`/`agg` 三类各给出至少 2 条可直接复制的命令，覆盖有界快照
