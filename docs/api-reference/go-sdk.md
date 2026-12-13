@@ -75,6 +75,14 @@ nil 或禁用 runtime 上都是 no-op。
 | `Dropped` / `Rejected` | `() uint64` | ring 丢弃数 / 关闭后拒绝数 |
 | `Snapshot` | `() []Event` | ring 当前内容 |
 | `Query` | `(tracekit.QueryFilter) ([]Event, error)` | 读取分段；`Dir` 为空时默认 runtime 目录 |
+| `Aggregate` | `(tracekit.QueryFilter, mode, field string) (AggResult, error)` | 单组 `count`/`sum`/`avg`/`p95`；空过滤器默认 runtime 目录；流式扫描 |
+| `AggregateGroups` | `(tracekit.QueryFilter, mode, field, groupBy string, top int) ([]AggResult, error)` | 按 `level`/`event`/`trace`/`span`/`parent`/`kv:KEY` 分组；`top>0` 截断 |
+
+`Aggregate` 与 `AggregateGroups` 是 v0.4 的加法 API，输出字段与 CLI
+`tracekit query --agg --format json-array`、Python `AggResult` 一致；`count`
+模式忽略 `field` 并把每个命中事件计为 sample，缺失/非数值/非有限值计入
+`skipped`。`AggregateGroups` 的结果按 `value` 降序、`group` 升序排列，空的
+`group_by` 视为参数错误（单行结果请用 `Aggregate`）。
 
 ### 3.4 HTTP 中间件
 
@@ -112,6 +120,8 @@ panic 记录 `http.request.panic` 后重新抛出。完整字段见
 | --- | --- |
 | `Level`、`Span`、`Field`、`Stats`、`Event` | `tracekit` |
 | `QueryFilter`、`KVFilter` | `tracekit` 读侧过滤类型 |
+| `AggResult` | 聚合结果行：`Agg`、`Field`、`GroupBy`、`Group`、`Events`、`Samples`、`Skipped`、`Value`；JSON 与 CLI/Python 对齐 |
+| `AggCount` / `AggSum` / `AggAvg` / `AggP95` | 聚合模式常量，值分别为 `count`/`sum`/`avg`/`p95` |
 | `Backend`、`BackendConfig`、`Sink`、`NDJSONBackend`、`SinkStats`、`SinkStatser` | `tracekit` 存储后端 |
 | `Str` / `Int` / `Uint` / `Bool` / `Float` / `Dur` | 零分配字段构造器 |
 | `Clip` | `func Clip(s string, n int) string`，按 UTF-8 边界截断 |

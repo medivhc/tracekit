@@ -11,6 +11,17 @@ version and remains `1`.
 
 ### Added
 
+- Go SDK 类型化聚合（T-19）：`tracekitx.Runtime` 新增 `Aggregate` /
+  `AggregateGroups` 与 `AggResult`、`AggCount`/`AggSum`/`AggAvg`/`AggP95`
+  常量，补齐 Python `Reader.aggregate` / `aggregate_groups` 已有的读侧能力。
+  输出字段与 CLI `tracekit query --agg --format json-array`、Python
+  `AggResult` 对齐；`count` 忽略字段，缺失/非数值/非有限值计入 `skipped`，
+  分组按 value 降序、group 升序并支持 `top` 截断。新增跨语言测试
+  `TestAggregateMatchesPythonSDK`，用同一批分段对比 Go/Python 的四种模式与
+  分组结果。
+- Python 聚合类型标注（T-19）：新增公开的 `AggMode`（`Literal["count",
+  "sum", "avg", "p95"]`）并用于 `Reader`/`Tracer`/模块级聚合函数的 `mode`
+  参数；运行时行为不变，`AggResult` 返回类型继续由类型契约测试固定。
 - v0.4 规划（T-18）：新增 [`docs/v04-roadmap.md`](docs/v04-roadmap.md)，把
   v0.3.2 之后的兼容 minor 范围、五项目升级顺序、文档站/门禁工作流、里程碑、
   风险与非目标写清楚；M0 只完成规划与验收起步，不提前发布 v0.4。

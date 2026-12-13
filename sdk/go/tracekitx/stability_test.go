@@ -26,28 +26,30 @@ var (
 	_ func(context.Context) string      = TraceID
 	_ func(string, int) string          = Clip
 
-	_ func(*Runtime) bool                                             = (*Runtime).Enabled
-	_ func(*Runtime) bool                                             = (*Runtime).Closed
-	_ func(*Runtime) Span                                             = (*Runtime).Root
-	_ func(*Runtime) string                                           = (*Runtime).Dir
-	_ func(*Runtime) string                                           = (*Runtime).Service
-	_ func(*Runtime, Span, string) Span                               = (*Runtime).Child
-	_ func(*Runtime, context.Context, string) (context.Context, Span) = (*Runtime).Start
-	_ func(*Runtime, Span)                                            = (*Runtime).End
-	_ func(*Runtime, context.Context)                                 = (*Runtime).EndContext
-	_ func(*Runtime, Span, Level, string, ...Field)                   = (*Runtime).Emit
-	_ func(*Runtime, Level, string, ...Field)                         = (*Runtime).EmitRoot
-	_ func(*Runtime, Span, Level, string, ...Field)                   = (*Runtime).EmitSpan
-	_ func(*Runtime, context.Context, Level, string, ...Field)        = (*Runtime).EmitContext
-	_ func(*Runtime, context.Context, string, error, ...Field)        = (*Runtime).EmitError
-	_ func(*Runtime) error                                            = (*Runtime).Flush
-	_ func(*Runtime) []Event                                          = (*Runtime).Snapshot
-	_ func(*Runtime, tracekit.QueryFilter) ([]Event, error)           = (*Runtime).Query
-	_ func(*Runtime) Stats                                            = (*Runtime).Stats
-	_ func(*Runtime) error                                            = (*Runtime).LastError
-	_ func(*Runtime) uint64                                           = (*Runtime).Dropped
-	_ func(*Runtime) uint64                                           = (*Runtime).Rejected
-	_ func(*Runtime) error                                            = (*Runtime).Close
+	_ func(*Runtime) bool                                                                    = (*Runtime).Enabled
+	_ func(*Runtime) bool                                                                    = (*Runtime).Closed
+	_ func(*Runtime) Span                                                                    = (*Runtime).Root
+	_ func(*Runtime) string                                                                  = (*Runtime).Dir
+	_ func(*Runtime) string                                                                  = (*Runtime).Service
+	_ func(*Runtime, Span, string) Span                                                      = (*Runtime).Child
+	_ func(*Runtime, context.Context, string) (context.Context, Span)                        = (*Runtime).Start
+	_ func(*Runtime, Span)                                                                   = (*Runtime).End
+	_ func(*Runtime, context.Context)                                                        = (*Runtime).EndContext
+	_ func(*Runtime, Span, Level, string, ...Field)                                          = (*Runtime).Emit
+	_ func(*Runtime, Level, string, ...Field)                                                = (*Runtime).EmitRoot
+	_ func(*Runtime, Span, Level, string, ...Field)                                          = (*Runtime).EmitSpan
+	_ func(*Runtime, context.Context, Level, string, ...Field)                               = (*Runtime).EmitContext
+	_ func(*Runtime, context.Context, string, error, ...Field)                               = (*Runtime).EmitError
+	_ func(*Runtime) error                                                                   = (*Runtime).Flush
+	_ func(*Runtime) []Event                                                                 = (*Runtime).Snapshot
+	_ func(*Runtime, tracekit.QueryFilter) ([]Event, error)                                  = (*Runtime).Query
+	_ func(*Runtime, tracekit.QueryFilter, string, string) (AggResult, error)                = (*Runtime).Aggregate
+	_ func(*Runtime, tracekit.QueryFilter, string, string, string, int) ([]AggResult, error) = (*Runtime).AggregateGroups
+	_ func(*Runtime) Stats                                                                   = (*Runtime).Stats
+	_ func(*Runtime) error                                                                   = (*Runtime).LastError
+	_ func(*Runtime) uint64                                                                  = (*Runtime).Dropped
+	_ func(*Runtime) uint64                                                                  = (*Runtime).Rejected
+	_ func(*Runtime) error                                                                   = (*Runtime).Close
 )
 
 func TestVersionMatchesModule(t *testing.T) {

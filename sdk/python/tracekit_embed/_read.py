@@ -33,10 +33,15 @@ import re
 import time
 from dataclasses import dataclass, field as _dc_field
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, Iterator, List, Literal, Optional, Sequence, Tuple, Union
 
 from ._errors import QueryError
 from ._schema import Level, rfc3339_ns, try_parse_level
+
+# AggMode names the aggregate reducers understood by the CLI, Go SDK and this
+# reader. It is a typing alias, not a runtime enum: callers may still pass any
+# string and get QueryError for unknown values.
+AggMode = Literal["count", "sum", "avg", "p95"]
 
 # Mirrors tracekit.maxLineBytes. A single event is far smaller; oversized
 # foreign lines are treated as corrupt instead of being buffered without bound.
@@ -949,11 +954,11 @@ class Reader:
             total += 1
         return total
 
-    def aggregate(self, mode: str = "avg", field: str = "dur", **kwargs: Any) -> "AggResult":
+    def aggregate(self, mode: AggMode = "avg", field: str = "dur", **kwargs: Any) -> "AggResult":
         return aggregate(self.filter(**kwargs), mode=mode, field=field)
 
     def aggregate_groups(
-        self, mode: str = "count", field: str = "dur",
+        self, mode: AggMode = "count", field: str = "dur",
         group_by: str = "event", top: int = 0, **kwargs: Any,
     ) -> "List[AggResult]":
         return aggregate_groups(
@@ -1054,7 +1059,7 @@ def _validate_aggregate(mode: str, field: str) -> str:
 
 def aggregate(
     f: "Union[QueryFilter, str, os.PathLike[str], Sequence[Any], None]" = None,
-    mode: str = "avg",
+    mode: AggMode = "avg",
     field: str = "dur",
     **kwargs: Any,
 ) -> AggResult:
@@ -1093,7 +1098,7 @@ def aggregate(
 
 def aggregate_groups(
     f: "Union[QueryFilter, str, os.PathLike[str], Sequence[Any], None]" = None,
-    mode: str = "count",
+    mode: AggMode = "count",
     field: str = "dur",
     group_by: str = "event",
     top: int = 0,

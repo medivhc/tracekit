@@ -35,6 +35,7 @@ from typing import (
 )
 
 from ._errors import ErrClosed, ErrInvalidConfig
+from ._read import AggMode
 from ._schema import (
     Bool,
     Dur,
@@ -785,13 +786,13 @@ class Tracer:
         """Count persisted events matching the filters."""
         return self.reader().count(**kwargs)
 
-    def aggregate(self, mode: str = "avg", field: str = "dur",
+    def aggregate(self, mode: AggMode = "avg", field: str = "dur",
                   **kwargs: Any) -> "AggResult":
         """Aggregate one numeric kv field from this tracer's segments."""
         return self.reader().aggregate(mode=mode, field=field, **kwargs)
 
     def aggregate_groups(
-        self, mode: str = "count", field: str = "dur",
+        self, mode: AggMode = "count", field: str = "dur",
         group_by: str = "event", top: int = 0, **kwargs: Any,
     ) -> "List[AggResult]":
         """Grouped aggregate, mirroring ``Reader.aggregate_groups``."""

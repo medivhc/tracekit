@@ -13,9 +13,10 @@ import inspect
 import pathlib
 import pkgutil
 import unittest
+from typing import get_args, get_type_hints
 
 import tracekit_embed
-from tracekit_embed import Reader, Tracer
+from tracekit_embed import AggMode, Reader, Tracer
 
 PACKAGE = pathlib.Path(tracekit_embed.__file__).resolve().parent
 PROJECT = PACKAGE.parent
@@ -95,6 +96,16 @@ class AnnotationTest(unittest.TestCase):
             inspect.signature(Reader.__call__).return_annotation,
             inspect.Signature.empty,
         )
+
+    def test_aggregate_modes_use_the_typed_alias(self) -> None:
+        self.assertEqual(get_args(AggMode), ("count", "sum", "avg", "p95"))
+        for fn in (Reader.aggregate, Reader.aggregate_groups,
+                   Tracer.aggregate, Tracer.aggregate_groups):
+            with self.subTest(fn=fn.__qualname__):
+                self.assertEqual(
+                    get_args(get_type_hints(fn)["mode"]),
+                    ("count", "sum", "avg", "p95"),
+                )
 
 
 if __name__ == "__main__":
