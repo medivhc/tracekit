@@ -57,8 +57,20 @@ def error_value(value: Any) -> str:
     "'loud'"
     >>> error_value("x" * 200).endswith("...'")
     True
+    >>> "..." in error_value(10 ** 5000)
+    True
     """
-    text = value if isinstance(value, str) else repr(value)
+    try:
+        text = value if isinstance(value, str) else repr(value)
+    except ValueError:
+        # Python 3.11+ refuses int<->str conversions above
+        # sys.int_max_str_digits. Render a bounded placeholder instead of
+        # letting that builtin error escape before we can clip the value.
+        if isinstance(value, int):
+            text = "<int with %d bits...>" % value.bit_length()
+        else:
+            text = "<%s...>" % type(value).__name__
+        return repr(text)
     if len(text.encode("utf-8")) <= MAX_ERROR_VALUE_BYTES:
         return repr(value)
     clipped = _clip_utf8(text, MAX_ERROR_VALUE_BYTES - 3) + "..."
