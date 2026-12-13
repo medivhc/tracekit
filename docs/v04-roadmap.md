@@ -63,6 +63,9 @@ API 不删签名、不改默认语义；新增能力只做加法。T-18 只完�
 - 新增本页与验收复核页；首页、W-T 指南、adoption 总览互相链接。
 - v0.4 发布前补 `docs/releases/v0.4.0.md`、升级指南与 FAQ；历史 release
   页面保留，不删除旧版本证据。
+- 发布物一致性由 `TestV04ReleaseArtifacts` 守卫：`sdk/VERSION`、CHANGELOG、
+  README 版本徽章与安装片段必须指向同一版本；进入 0.4.x 后还要求 v0.4 发布
+  说明与 `docs/sdk-api-v0.4.md` 同时存在。
 - 保持 `docs/index.md` 的 sitemap 约束：新增页面必须从首页可达。
 
 ### WS4 基准守门（P0）

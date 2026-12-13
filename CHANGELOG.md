@@ -11,12 +11,13 @@ version and remains `1`.
 
 ### Added
 
-- 聚合查询示例页（T-21）：新增
-  [`docs/query-aggregation-examples.md`](docs/query-aggregation-examples.md)，
-  按“先看量、再抓现场、后做聚合”的顺序给出 stats 3 条、tail 3 条、agg 5 条
-  可复制命令，附可核对输出与一条完整排障链；新增
-  `TestDocsQueryAggregationExamples` 构建真实 CLI、生成固定 seed 数据并逐条
-  执行，`docs/index.md` 与 mkdocs 导航已加入口。
+- v0.4 发布物检查（T-21）：新增 `TestV04ReleaseArtifacts`，校验
+  `sdk/VERSION` 与 `version.go`、Python `VERSION`/`pyproject.toml` 一致，
+  CHANGELOG 的 Unreleased/最新发布顺序与 v0.4 记录，README 的 shields.io
+  版本徽章、发布链接、Go `require`/`replace`、Python `pip install` 与
+  `go install` 片段全部指向同一版本；进入 0.4.x 后还要求
+  `docs/releases/v0.4.0.md`、`docs/sdk-api-v0.4.md` 和带日期的 CHANGELOG
+  小节同时存在。README 增加版本徽章，`docs/releasing.md` 补充检查说明。
 - 聚合与基准输出加固（T-20）：为 Go SDK `Aggregate` / `AggregateGroups` 新增
   `agg_hardening_test.go`，覆盖 nearest-rank 边界、数值类型/NaN/Inf 拒绝、
   kv 分组键格式化、`Limit` 截断、并列分组排序、模式大小写与 JSON 线格式；

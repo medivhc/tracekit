@@ -146,6 +146,53 @@ class AggregateEdgeCaseTest(unittest.TestCase):
             self.assertEqual(
                 reader.aggregate(mode="p95", field="missing").value, 0)
 
+    def test_p95_twenty_samples_uses_19th_rank(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            write_segment(tmp, "tracekit-p95-20.ndjson", [
+                wire_line(i, "info", "p.many", {"dur": i})
+                for i in range(1, 21)
+            ])
+            # ceil(0.95 * 20) == 19: nearest-rank must not round up to the max.
+            self.assertEqual(
+                Reader(tmp).aggregate(mode="p95", field="dur").value, 19)
+
+    def test_group_by_whitespace_is_normalized(self) -> None:
+        reader = Reader(self.dir)
+        by_level = reader.aggregate_groups(mode="count", group_by="  level  ")
+        self.assertTrue(by_level)
+        self.assertEqual({row.group_by for row in by_level}, {"level"})
+
+        by_kind = reader.aggregate_groups(mode="count", group_by=" kv: kind ")
+        self.assertTrue(by_kind)
+        self.assertEqual({row.group_by for row in by_kind}, {"kv:kind"})
+
+    def test_top_zero_and_oversized_top_keep_all_groups(self) -> None:
+        reader = Reader(self.dir)
+        all_rows = reader.aggregate_groups(mode="count", group_by="kv:kind")
+        self.assertEqual(len(all_rows), 3)
+        self.assertEqual(
+            [row.group for row in reader.aggregate_groups(
+                mode="count", group_by="kv:kind", top=0)],
+            [row.group for row in all_rows])
+        self.assertEqual(
+            [row.group for row in reader.aggregate_groups(
+                mode="count", group_by="kv:kind", top=99)],
+            [row.group for row in all_rows])
+        self.assertEqual(
+            len(reader.aggregate_groups(mode="count", group_by="kv:kind", top=1)),
+            1)
+
+    def test_non_string_field_is_rejected_for_numeric_modes(self) -> None:
+        reader = Reader(self.dir)
+        for mode in ("sum", "avg", "p95"):
+            with self.subTest(mode=mode):
+                with self.assertRaises(QueryError):
+                    reader.aggregate(mode=mode, field=None)
+        # count ignores the field entirely, so a non-string value is harmless.
+        counted = reader.aggregate(mode="count", field=None)
+        self.assertEqual(counted.field, "")
+        self.assertEqual(counted.events, 7)
+
 
 class AggResultShapeTest(unittest.TestCase):
     def test_scalar_result_omits_group_fields(self) -> None:

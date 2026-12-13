@@ -16,10 +16,15 @@
 | `sdk/python/tracekit_embed/_tracer.py` | `VERSION` |
 | `sdk/python/pyproject.toml` | `[project].version` |
 | `CHANGELOG.md` | 最上方 `## [X.Y.Z] - YYYY-MM-DD` |
-| `README.md` | `当前版本：**vX.Y.Z**` |
+| `README.md` | `当前版本：**vX.Y.Z**`、版本徽章与安装片段 |
 | `docs/sdk-api-vX.Y.md` | 当前 minor 契约 `当前 Version = "X.Y.Z"` |
 | `docs/api-reference.md` + `docs/api-reference/*.md` | 当前版本、当前契约链接与 API 面 |
 | `docs/releases/vX.Y.Z.md` | 本版本发布说明 |
+
+`TestReleaseMetadata` 覆盖上表的版本字段；`TestV04ReleaseArtifacts` 另外把
+README 的 shields.io 版本徽章、发布链接、Go `require`/`replace`、Python
+`pip install` 与 `go install` 片段逐条对齐 `sdk/VERSION`。发版时如果只改了
+其中一处，这两个测试会直接指出漂移的位置。
 
 Go module 路径是 `medivhc/tracekit`，仓库 URL 是
 `github.com/medivhc/tracekit`。下游通过 `replace` 消费：

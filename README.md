@@ -1,5 +1,7 @@
 # tracekit
 
+[![version](https://img.shields.io/badge/version-0.3.2-blue.svg)](https://github.com/medivhc/tracekit/releases/tag/v0.3.2)
+
 **舰队统一高性能 trace/日志库（Go）。** 所有项目（platoon/tun-cake/agent-runtime/fwdstack/certwarden）共用的问题定位设施。
 
 > 当前版本：**v0.3.2**（`tracekit version`）。生态接入见
