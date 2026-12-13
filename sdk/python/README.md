@@ -445,7 +445,7 @@ Python 侧 3 个具体例子见
 
 写入与读取都有可复现脚本，数字写入
 [`docs/benchmarks.md` §3](../../docs/benchmarks.md#3-python-embed-sdk) 与
-[§13](../../docs/benchmarks.md#13-p42-python-sdk-轻量基准emit--query--stats)：
+[§13](../../docs/benchmarks.md#13-p42-python-sdk-轻量基准emit-query-stats)：
 
 ```bash
 # 写入：内存 ring 与 NDJSON 落盘

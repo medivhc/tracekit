@@ -307,4 +307,23 @@ func TestDocsQueryAggregationExamplesLinks(t *testing.T) {
 			t.Errorf("%s does not contain %q", c.path, c.want)
 		}
 	}
+
+	// The aggregation page must keep a Python SDK counterpart next to the CLI
+	// recipes, not only link to the SDK docs.
+	body, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(aggregationExamplesDoc)))
+	if err != nil {
+		t.Fatalf("read %s: %v", aggregationExamplesDoc, err)
+	}
+	doc := string(body)
+	for _, want := range []string{
+		"Python SDK 对照",
+		`Reader("./traces")`,
+		"aggregate_groups(",
+		"agg_results_to_csv(rows)",
+		`min_level="error"`,
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("%s does not contain Python counterpart %q", aggregationExamplesDoc, want)
+		}
+	}
 }
