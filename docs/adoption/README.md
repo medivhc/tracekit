@@ -94,20 +94,22 @@ go test ./example/adoption/tun-cake -count=1 -v
 一致；随后用 `go run` 执行指南里印出的命令，并用 `tracekit.Query` 断言关键
 事件确实落盘。文档改了、代码没改（或反过来）都会让测试失败。
 
-## 状态（P49 接入方视角走查，2026-12-14）
+## 状态（P50 升级跟踪，2026-12-14）
 
-| 项目 | `origin/main` | 依赖形态 | 备注 |
-| --- | --- | --- | --- |
-| platoon | `c906eb6` | vendored Python SDK v0.2.0 | 默认关闭，需显式开启；tracing e2e 6 passed |
-| tun-cake | `d09da8e` | vendored `third_party/tracekit` v0.3.0 | 合同测试通过；`VERSION`/`UPSTREAM`/副本需同步升级 |
-| agent-runtime | `a1bf0f6` | `require v0.2.0` + `replace` 到 github | `internal/api` tracing 合同通过；缺 `process.stop` |
-| fwdstack | `90c8f61` | v0.1.0 | 包级埋点齐全；CLI 仍未接数据面（P0） |
-| certwarden | `712f9c1` | v0.1.0 | tracing/alerts/backup/`internal/api` 均通过；上一轮的 `internal/api` 合并事故已不可复现 |
+| 项目 | `origin/main` | 依赖形态 | 备注 | 升级计划 |
+| --- | --- | --- | --- | --- |
+| platoon | `2451ffd` | vendored Python SDK v0.2.0 | 默认关闭，需显式开启；tracing e2e 6 passed | [v0.5.0 步骤](v050-upgrade-plan.md#platoon) |
+| tun-cake | `334124c` | vendored `third_party/tracekit` v0.3.0 | 合同测试通过；`VERSION`/`UPSTREAM`/副本需同步升级 | [v0.5.0 步骤](v050-upgrade-plan.md#tun-cake) |
+| agent-runtime | `2fa59ce` | `require v0.2.0` + `replace` 到 github | `internal/api` tracing 合同通过；缺 `process.stop` | [v0.5.0 步骤](v050-upgrade-plan.md#agent-runtime) |
+| fwdstack | `8180fe7` | v0.1.0 | 包级埋点齐全；CLI 仍未接数据面（P0） | [v0.5.0 步骤](v050-upgrade-plan.md#fwdstack) |
+| certwarden | `ca564da` | v0.1.0 | tracing/alerts/backup/`internal/api` 均通过；上一轮的 `internal/api` 合并事故已不可复现 | [v0.5.0 步骤](v050-upgrade-plan.md#certwarden) |
 
-本轮（P49 接入方视角走查）重新核对了五个 `origin/main`、依赖形态与
+P49 的接入方视角走查重新核对了五个 `origin/main`、依赖形态与
 `process.stop`/`internal/api` 等结论：五仓的事件类别与 tracing 面仍 5/5 达标，
-但**没有一个项目升到当前版本**。完整证据、依赖矩阵与“本轮关闭 / 仍在下游 /
-本轮新发现”的问题回收见
+但**没有一个项目升到当前版本**。P50 在此基础上给出逐项目的升级步骤、风险与
+验证命令：[`v050-upgrade-plan.md`](v050-upgrade-plan.md)；五条路径都已在各仓
+临时 worktree 上 dry-run（不提交下游）。完整证据、依赖矩阵与“本轮关闭 /
+仍在下游 / 本轮新发现”的问题回收见
 [`deepen-11-sweep.md`](deepen-11-sweep.md)；历史 v0.4 快照保留在
 [`wt-acceptance-v04.md`](wt-acceptance-v04.md)。可重复执行
 `WT_ROOT=/home/appen/repos ./scripts/wt-acceptance.sh --latest`，但下游工作区
