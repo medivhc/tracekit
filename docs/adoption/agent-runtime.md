@@ -3,9 +3,10 @@
 > 项目：`agent-runtime`（Go：会话 / turn / 工具调用 / provider）
 > 目标：一次 session 一条 trace，tool 和 provider 子 span 可下钻，错误路径
 > 直接带 `error` 字段。
-> 状态：tracing 已合入 main（`83a66b6`）；依赖仍是
-> `replace medivhc/tracekit => ../tracekit`，独立 clone 构建会失败，见
-> [issue #7](https://github.com/medivhc/agent-runtime/issues/7)。
+> 状态：tracing 已合入 main（`83a66b6`）；依赖已从本地 `../tracekit`
+> 目录依赖改为 `require v0.2.0` + `replace => github.com/medivhc/tracekit
+> v0.2.0`，独立 clone 可以构建；还缺 `process.stop`，建议按下文升级到
+> v0.5.0。
 
 ## 1. 先看结论
 
@@ -16,7 +17,7 @@ agent-runtime 的接入点是**一个 nil-safe facade + 三层 span**：
 - `cmd/agent-runtime/main.go`：启动 `tracing.Init(tracing.FromEnv())`，
   `defer tracing.Close()`，写 `process.start`；
 - session → tool → provider 通过 `context` 共享 trace id；
-- 配置前缀是 `AGENT_TRACE*`，同时接受 `AGENT_RUNTIME_TRACE*` 作为回退。
+- 配置前缀是 `AGENT_TRACE*`；没有 `AGENT_RUNTIME_TRACE*` 回退。
 
 ## 2. 加依赖
 
@@ -26,8 +27,9 @@ require medivhc/tracekit v0.5.0
 replace medivhc/tracekit => github.com/medivhc/tracekit v0.5.0
 ```
 
-合并 `wt-tracekit` 后请把 `replace ../tracekit` 改为上面的版本化依赖，否则
-外部构建拿不到本地路径。
+当前 main 已经是版本化依赖（`v0.2.0` + `replace` 到
+`github.com/medivhc/tracekit`），不再指向本地 `../tracekit`；升级只需把版本
+从 `v0.2.0` 提到 `v0.5.0`。
 
 ## 3. 快速接入片段（可复制可跑）
 
@@ -79,7 +81,7 @@ func main() {
 }
 
 func run(cfg config) error {
-	// AGENT_TRACE=off disables tracing; AGENT_RUNTIME_TRACE* also works.
+	// AGENT_TRACE=off disables tracing.
 	rt, err := tracekitx.InitFromEnv("AGENT", "agent-runtime")
 	if err != nil {
 		return err
@@ -151,12 +153,12 @@ func callProvider(rt *tracekitx.Runtime, ctx context.Context, session string, fa
 
 | 片段 | agent-runtime 真实文件 | 说明 |
 | --- | --- | --- |
-| `tracekitx.InitFromEnv("AGENT", ...)` | `internal/tracing` `FromEnv()` | `AGENT_TRACE*`，`AGENT_RUNTIME_TRACE*` 回退 |
+| `tracekitx.InitFromEnv("AGENT", ...)` | `internal/tracing` `FromEnv()` | 前缀固定为 `AGENT_TRACE*` |
 | `rt.Start(ctx, "session.create")` | `internal/session` 生命周期 | session 入口建 span |
 | `rt.Start(ctx, "tool.call")` | `internal/tools` | 工具调用成功/拒绝/取消 |
 | `rt.Start(ctx, "provider.request")` | `internal/provider/openai` | 请求、重试、流式响应 |
 | `rt.EmitError(...)` | `internal/tracing` `EmitError`/`Err` | 自动截断并附加 `error` 字段 |
-| `rt.Close()` | `cmd/agent-runtime/main.go` `defer tracing.Close()` | 关闭前写 `process.stop` |
+| `rt.Close()` | `cmd/agent-runtime/main.go` `defer tracing.Close()` | 关闭前 flush；项目当前只写 `process.start`，`process.stop` 尚未接线 |
 
 ## 5. 配置与默认值
 
@@ -166,15 +168,15 @@ func callProvider(rt *tracekitx.Runtime, ctx context.Context, session string, fa
 | `AGENT_TRACE_DIR` | `./out` | NDJSON 分段目录 |
 | `AGENT_TRACE_LEVEL` | `info` | 最小级别 |
 | `AGENT_TRACE_CAPACITY` | `65536` | ring 容量（向上取 2 的幂） |
-| `AGENT_RUNTIME_TRACE*` | — | 同义回退；`AGENT_TRACE*` 优先 |
 
-注意前缀是 `AGENT_TRACE*`，不是 `AGENT_RUNTIME_*`；两者都设时前者胜出。
+注意前缀只有 `AGENT_TRACE*`；`AGENT_RUNTIME_TRACE*` 不是已实现的环境变量，
+不会被读取。
 
 ## 6. 事件约定
 
 | 类别 | 事件 | 级别 |
 | --- | --- | --- |
-| 进程 | `process.start`、`process.stop` | info |
+| 进程 | `process.start`（`process.stop` 尚未接线） | info |
 | 会话 / turn | `session.create`、`session.status`、`session.cancel`、`session.recover`、`turn.enqueue`、`turn.claim`、`turn.finish`（含 `.failed`） | info/error |
 | 工具 | `tool.call`、`tool.result`、`tool.error`、`tool.denied`、`tool.cancelled` | info/warn/error |
 | Provider | `provider.request`、`provider.retry`、`provider.response`、`provider.error` | info/warn/error |
@@ -221,13 +223,15 @@ tracekit tail  --dir ./out -f --level error
 2. **`AGENT_TRACE=off` 但仍在拼字段**：facade 是 no-op，但调用方如果先做了
    昂贵序列化仍会浪费；热路径先判断 `tracing.Enabled()`。
 3. **`error` 字段过长**：facade 截断到 160 字节；不要把完整响应体塞进去。
-4. **关闭顺序**：先写 `process.stop`，再 `Close()`；`defer` 在 `os.Exit` 前
-   不执行。
+4. **关闭顺序**：`Close()` 前把最后一个事件写完；项目当前没有
+   `process.stop`，不要照抄一个不存在的生命周期事件。`defer` 在 `os.Exit`
+   前不执行。
 
 ## 10. 状态与后续
 
 - `wt-tracekit` 已合入 main；本文的查询命令对当前 main 生效。
-- 依赖仍是 `replace ../tracekit`，独立 clone 会失败；建议改为
-  `require ... v0.5.0`，并补一个从真实 `cmd/agent-runtime` 入口出发的进程级
-  smoke test。
+- 依赖已改为 `require v0.2.0` + `replace` 到
+  `github.com/medivhc/tracekit`，独立 clone 可以构建；建议升到 `v0.5.0`，
+  并补一个从真实 `cmd/agent-runtime` 入口出发的进程级 smoke test。
+- `process.stop` 仍是缺口（当前只有 `process.start`）；补上后同步本文事件表。
 - 新增事件时同步更新项目内 `docs/tracing.md` 与本文事件表。
