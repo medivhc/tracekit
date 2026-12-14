@@ -190,13 +190,13 @@ import json
 import sys
 
 snap = json.load(open(sys.argv[1], encoding="utf-8"))
-assert snap["ok"], snap
+assert not snap["problems"], snap["problems"]
 cases = snap["cases"]
-assert set(cases) == {"disabled", "filtered", "enabled"}, sorted(cases)
 assert cases["disabled"]["emitted"] == 0, cases["disabled"]
-assert cases["filtered"]["emitted"] == 0, cases["filtered"]
-assert cases["enabled"]["emitted"] >= snap["count"], cases["enabled"]
-print("sampling bench ok:", len(cases), "cases,", snap["count"], "emit calls")
+assert cases["filtered-info"]["emitted"] == 0, cases["filtered-info"]
+assert cases["sample-1/1"]["emitted"] == snap["count"], cases["sample-1/1"]
+assert cases["sample-1/64"]["emitted"] > 0, cases["sample-1/64"]
+print("sampling bench ok:", len(cases), "cases,", snap["count"], "logical ops")
 PY
 
 printf '\n==> Python unittest suite (TRACEKIT_BIN set)\n'

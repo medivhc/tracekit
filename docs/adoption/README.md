@@ -94,29 +94,25 @@ go test ./example/adoption/tun-cake -count=1 -v
 一致；随后用 `go run` 执行指南里印出的命令，并用 `tracekit.Query` 断言关键
 事件确实落盘。文档改了、代码没改（或反过来）都会让测试失败。
 
-## 状态（P50 升级跟踪，2026-12-14）
+## 状态（深化-11 只读回访，2026-12-14）
 
-| 项目 | `origin/main` | 依赖形态 | 备注 | 升级计划 |
-| --- | --- | --- | --- | --- |
-| platoon | `6aeacbd` | vendored Python SDK v0.2.0 | 默认关闭，需显式开启；tracing e2e 6 passed | [v0.5.0 步骤](v050-upgrade-plan.md#platoon) |
-| tun-cake | `04b26a1` | vendored `third_party/tracekit` v0.3.0 | 合同测试通过；`VERSION`/`UPSTREAM`/副本需同步升级 | [v0.5.0 步骤](v050-upgrade-plan.md#tun-cake) |
-| agent-runtime | `2fa59ce` | `require v0.2.0` + `replace` 到 github | `internal/api` tracing 合同通过；缺 `process.stop` | [v0.5.0 步骤](v050-upgrade-plan.md#agent-runtime) |
-| fwdstack | `e51f607` | v0.1.0 | 包级埋点齐全；CLI 仍未接数据面（P0） | [v0.5.0 步骤](v050-upgrade-plan.md#fwdstack) |
-| certwarden | `ca564da` | v0.1.0 | tracing/alerts/backup/`internal/api` 均通过；上一轮的 `internal/api` 合并事故已不可复现 | [v0.5.0 步骤](v050-upgrade-plan.md#certwarden) |
+| 项目 | `origin/main` | 依赖形态 | 备注 |
+| --- | --- | --- | --- |
+| platoon | `e59a77f` | vendored Python SDK v0.2.0 | 默认关闭，需显式开启；tracing e2e 6 passed |
+| tun-cake | `cd1cf6e` | vendored `third_party/tracekit` v0.3.0 | 合同测试通过；`VERSION`/`UPSTREAM`/副本需同步升级 |
+| agent-runtime | `2ab999f` | `replace` 到 github v0.2.0 | `internal/api` tracing 合同通过；缺 `process.stop` |
+| fwdstack | `9bdd43e` | v0.1.0 | 包级埋点齐全；CLI 仍未接数据面（P0） |
+| certwarden | `01381a9` | v0.1.0 | tracing/alerts/backup 通过；`internal/certutil` 合并事故导致部分包构建失败（下游 P0） |
 
-P49 的接入方视角走查重新核对了五个 `origin/main`、依赖形态与
-`process.stop`/`internal/api` 等结论：五仓的事件类别与 tracing 面仍 5/5 达标，
-但**没有一个项目升到当前版本**。P50 在此基础上给出逐项目的升级步骤、风险与
-验证命令：[`v050-upgrade-plan.md`](v050-upgrade-plan.md)；五条路径都已在各仓
-临时 worktree 上 dry-run（不提交下游）。完整证据、依赖矩阵与“本轮关闭 /
-仍在下游 / 本轮新发现”的问题回收见
+本轮用 v0.5.0 候选覆盖旧 pin，五仓的事件类别与 tracing 面仍 5/5 达标，
+但**没有一个项目升到当前版本**。完整证据、依赖矩阵与“本轮关闭 / 仍在下游 /
+本轮新发现”的问题回收见
 [`deepen-11-sweep.md`](deepen-11-sweep.md)；历史 v0.4 快照保留在
 [`wt-acceptance-v04.md`](wt-acceptance-v04.md)。可重复执行
 `WT_ROOT=/home/appen/repos ./scripts/wt-acceptance.sh --latest`，但下游工作区
 若有未提交改动，应改用报告里的 `git archive origin/main` 只读复现。
 
-P49 之前的最近一次事件类别与生产接线回访见
+最近一次事件类别与生产接线回访见
 [`sweep-2026-12.md`](sweep-2026-12.md)；矩阵刷新见
-[`../wt-coverage-audit.md`](../wt-coverage-audit.md) §15（§14 为 P48 轮，
-§13 为 tk-next-release 轮，§12 为深化-11）；总体差异见
+[`../wt-coverage-audit.md`](../wt-coverage-audit.md) §12；总体差异见
 [`../integration-guide-v2.md`](../integration-guide-v2.md)。

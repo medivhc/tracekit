@@ -191,7 +191,7 @@ KVFilter.parse("status>=500")
 | `default_segment_index_path(dir)` | 返回 `<dir>/.tracekit-index.json` |
 | `Reader.build_index` / `Reader.load_index` | 绑定读端的构建/加载快捷方式 |
 | `Reader.check_index` | 诊断缓存新鲜度，返回 `IndexCheck` |
-| `ScanStats` | 单次扫描计数：`files`、`index_skipped`、`lines`、`bad_lines`、`skipped`、`matched` |
+| `ScanStats` | 单次扫描计数：`files`、`lines`、`bad_lines`、`skipped`、`matched` |
 | `EventEncoder(stream, format="jsonl", columns=None)` | 流式编码器；`encode(event)`、`close()` |
 | `ExportStats` | `matched`、`written`、`skipped`、`bytes`、`errors`、`elapsed`；`to_dict()` |
 | `export(stream, f=None, **opts)` / `export(source, dest, **opts)` | 流式导出到任意文本/二进制流或路径；两种调用顺序都兼容 |

@@ -38,15 +38,10 @@
 > [T-41 v0.5 发布候选](t41-v05-rc.md)。
 >
 > **深化-11 回访（2026-12-14）**：在 T-43 之后补采样/tracing 开销基准
-> （[benchmarks §30](benchmarks.md)）、五项目 `origin/main` 只读回访
+> （[benchmarks §29](benchmarks.md)）、五项目 `origin/main` 只读回访
 > （[deepen-11-sweep](adoption/deepen-11-sweep.md)）与 API 参考补全。
 > 五仓事件覆盖仍 5/5 达标；fwdstack CLI 未接线与各仓版本漂移继续由下游
 > 推进，certwarden `origin/main` 的 `internal/certutil` 构建事故单独记录。
->
-> **P48 定稿（2026-12-14）**：在 `t44-sdk-contract` 之后把 release notes
-> 收口为终稿，五仓 `main` 再刷新一轮；事件覆盖与 tracing 合同均为 5/5
-> （certwarden 的合并事故已修复）。语义化 `v0.5.0` annotated tag 的
-> 前置条件、推送与发布后校验见 [P48 v0.5.0 定稿](p48-v05-final.md)。
 
 ## 2. T-27 迭代：SDK 缓存与批量导出
 
