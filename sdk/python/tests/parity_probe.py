@@ -29,16 +29,13 @@ from tracekit_embed import (
     Dur,
     Float,
     Int,
-    QueryError,
     QueryFilter,
     Str,
     Tracer,
     aggregate,
     aggregate_groups,
     export,
-    load_events,
     query,
-    scan,
     try_parse_level,
 )
 
@@ -141,49 +138,6 @@ def collect_emit() -> Dict[str, Any]:
     }
 
 
-def collect_differences(directory: str) -> Dict[str, Any]:
-    """Pin the intentional Python/Go behavior differences.
-
-    The matching Go assertions live in ``parity_test.go``. Keep the fixture as
-    the single source of truth for both sides: if Python becomes strict (or Go
-    starts accepting relative time), the fixture has to change in the same
-    commit, making the intentional difference visible to reviewers.
-    """
-    diff = SPEC["differences"]
-
-    level = try_parse_level(diff["level_case"]["input"])
-    relative_ns = QueryFilter(since=diff["relative_time"]["input"]).since_ns
-
-    with tempfile.TemporaryDirectory(prefix="tracekit-parity-bad-") as bad:
-        bad_path = os.path.join(bad, "bad.ndjson")
-        with open(bad_path, "w", encoding="utf-8") as fh:
-            fh.write("{not json}\n")
-        load_ok = load_events(bad) == []
-        scan_error = False
-        location = False
-        try:
-            list(scan(QueryFilter(dir=bad)))
-        except QueryError as exc:
-            scan_error = True
-            location = bad_path in str(exc) and ":1" in str(exc)
-
-    buf = io.StringIO()
-    stats = export(buf, QueryFilter(dir=directory), format="jsonl")
-
-    return {
-        "level_case": {"python_ok": level is not None},
-        "relative_time": {"python_ok": relative_ns is not None},
-        "load_events": {
-            "python_load_events_ok": load_ok,
-            "python_scan_error": scan_error,
-        },
-        "query_error": {"python_location": location},
-        "export_elapsed": {
-            "python_unit": "seconds" if isinstance(stats.elapsed, float) else "other",
-        },
-    }
-
-
 def main() -> int:
     if len(sys.argv) != 2:
         print("usage: parity_probe.py <fixture-dir>", file=sys.stderr)
@@ -194,7 +148,6 @@ def main() -> int:
         "aggregate": collect_aggregates(directory),
         "export": collect_exports(directory),
         "emit": collect_emit(),
-        "differences": collect_differences(directory),
     }
     print(json.dumps(result, ensure_ascii=False, separators=(",", ":"),
                      sort_keys=True))

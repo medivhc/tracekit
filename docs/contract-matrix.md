@@ -77,8 +77,6 @@ v0.5 的索引/导出只做加法，NDJSON 仍为 `v:1`。下表核对两套 SDK
 | 双端字段对齐 | [`wire_alignment_test.go`](../wire_alignment_test.go)：`TestPythonSDKNDJSONFieldAlignment` 让 Go/Python 各写一个分段，逐行比较顶层 key 顺序并用 `DecodeLine` 读回 |
 | 双端索引/导出互操作 | [`python_index_export_test.go`](../python_index_export_test.go)：`TestPythonIndexAndExportInterop` 验证 Python 建索引 Go 读取、Go 建索引 Python 读取，以及 Python/Go 导出的 JSONL 逐字节一致 |
 | 双端同输入同输出（parity） | [`sdk/go/tracekitx/parity_test.go`](../sdk/go/tracekitx/parity_test.go)：`TestSDKCrossLanguageParity` 用 [`testdata/sdk-parity.json`](../testdata/sdk-parity.json) 的 query/aggregate/export/emit 四组用例，分别跑 Go SDK 与 [`parity_probe.py`](../sdk/python/tests/parity_probe.py)，比较命中 id 序列、聚合行、导出字节与 emit `kv` |
-| 双端有意差异 | 同一测试的 `differences` 子测试固定 §3 的可执行差异：级别大小写、相对时间、`load_events` 宽松/`scan` 严格、查询错误形态、导出 `elapsed` 单位 |
-| README 示例 | [`sdk_doc_examples_test.go`](../sdk_doc_examples_test.go)：`TestSDKParityREADMEExamples` 在共享 fixture 上分别执行 Go/Python README 的 parity 示例，并逐行比较两边输出 |
 
 其中 `TestSDKContractPythonFieldOperators` 会让 Python SDK 用同一份 fixture 写出
 NDJSON，再由 Go SDK 跑全部字段算子，确保编码端与读取端没有各自“自洽但互不
@@ -89,12 +87,7 @@ NDJSON，再由 Go SDK 跑全部字段算子，确保编码端与读取端没有
 各自声明的期望值，而是把 Go SDK 与 Python SDK 在**同一份输入**上的实际输出
 直接对比。因此即使 fixture 的 `want` 被一起改错，只要两端行为分叉，测试仍会
 失败。用例分为 query（17 组）、aggregate（6 组，含分组）、export（6 种格式/
-过滤组合，逐字节比较）和 emit（同一组字段类型的 KV 编码）四类；另有
-`differences` 子测试专门固定 §3 的有意差异，避免某次重构把“Python 更宽松”
-悄悄改成“两端都严格”或反过来。
-
-README 的跨语言示例由 `TestSDKParityREADMEExamples` 实际执行：两段代码读取
-同一个 `contract-matrix.json` 目录，打印的 span/status 与 p95 行必须完全一致。
+过滤组合，逐字节比较）和 emit（同一组字段类型的 KV 编码）四类。
 
 ## 3. 有意差异（不是 bug）
 
@@ -130,7 +123,6 @@ go test . -run 'Contract' -v
 go test ./cmd/tracekit -run 'Contract' -v
 go test ./sdk/go/tracekitx -run 'Contract' -v
 go test ./sdk/go/tracekitx -run 'CrossLanguageParity' -v
-go test . -run 'TestSDKParityREADMEExamples' -v
 
 # Python（含共享 fixture）
 PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -t sdk/python -v

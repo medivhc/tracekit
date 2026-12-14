@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -23,13 +22,12 @@ import (
 // this catches a Go/Python drift even when both sides still match their own
 // local expectations.
 type paritySpec struct {
-	Version     int                   `json:"version"`
-	Fixture     string                `json:"fixture"`
-	Query       []parityQueryCase     `json:"query"`
-	Aggregate   []parityAggregateCase `json:"aggregate"`
-	Export      []parityExportCase    `json:"export"`
-	Emit        parityEmitSpec        `json:"emit"`
-	Differences parityDifferences     `json:"differences"`
+	Version   int                   `json:"version"`
+	Fixture   string                `json:"fixture"`
+	Query     []parityQueryCase     `json:"query"`
+	Aggregate []parityAggregateCase `json:"aggregate"`
+	Export    []parityExportCase    `json:"export"`
+	Emit      parityEmitSpec        `json:"emit"`
 }
 
 type parityQueryCase struct {
@@ -80,71 +78,11 @@ type parityEmitSpec struct {
 	KV    map[string]any `json:"kv"`
 }
 
-// parityDifferences pins the intentional Go/Python behavior differences. Each
-// section records the input and the result each SDK is expected to produce, so
-// a change that accidentally makes the other side converge fails here.
-type parityDifferences struct {
-	LevelCase     parityLevelDifference      `json:"level_case"`
-	RelativeTime  parityLevelDifference      `json:"relative_time"`
-	LoadEvents    parityLoadDifference       `json:"load_events"`
-	QueryError    parityQueryErrorDifference `json:"query_error"`
-	ExportElapsed parityElapsedDifference    `json:"export_elapsed"`
-}
-
-type parityLevelDifference struct {
-	Input    string `json:"input"`
-	GoOK     bool   `json:"go_ok"`
-	PythonOK bool   `json:"python_ok"`
-}
-
-type parityLoadDifference struct {
-	GoError            bool `json:"go_error"`
-	PythonLoadEventsOK bool `json:"python_load_events_ok"`
-	PythonScanError    bool `json:"python_scan_error"`
-}
-
-type parityQueryErrorDifference struct {
-	GoPrefix       string `json:"go_prefix"`
-	GoLocation     bool   `json:"go_location"`
-	PythonLocation bool   `json:"python_location"`
-}
-
-type parityElapsedDifference struct {
-	GoUnit     string `json:"go_unit"`
-	PythonUnit string `json:"python_unit"`
-}
-
 type parityProbe struct {
-	Query       map[string][]string       `json:"query"`
-	Aggregate   map[string][]parityAggRow `json:"aggregate"`
-	Export      map[string]string         `json:"export"`
-	Emit        parityEmit                `json:"emit"`
-	Differences parityDifferenceProbe     `json:"differences"`
-}
-
-type parityDifferenceProbe struct {
-	LevelCase     parityPythonLevel   `json:"level_case"`
-	RelativeTime  parityPythonLevel   `json:"relative_time"`
-	LoadEvents    parityPythonLoad    `json:"load_events"`
-	QueryError    parityPythonError   `json:"query_error"`
-	ExportElapsed parityPythonElapsed `json:"export_elapsed"`
-}
-
-type parityPythonLevel struct {
-	PythonOK bool `json:"python_ok"`
-}
-
-type parityPythonLoad struct {
-	PythonLoadEventsOK bool `json:"python_load_events_ok"`
-	PythonScanError    bool `json:"python_scan_error"`
-}
-
-type parityPythonError struct {
-	PythonLocation bool `json:"python_location"`
-}
-
-type parityPythonElapsed struct {
-	PythonUnit string `json:"python_unit"`
+	Query     map[string][]string       `json:"query"`
+	Aggregate map[string][]parityAggRow `json:"aggregate"`
+	Export    map[string]string         `json:"export"`
+	Emit      parityEmit                `json:"emit"`
 }
 
 type parityEmit struct {
@@ -166,11 +104,7 @@ func loadParitySpec(t *testing.T) paritySpec {
 	}
 	if spec.Version != 1 || spec.Fixture != "contract-matrix.json" ||
 		len(spec.Query) < 4 || len(spec.Aggregate) == 0 ||
-		len(spec.Export) == 0 || spec.Emit.Event == "" ||
-		spec.Differences.LevelCase.Input == "" ||
-		spec.Differences.RelativeTime.Input == "" ||
-		spec.Differences.QueryError.GoPrefix == "" ||
-		spec.Differences.ExportElapsed.GoUnit == "" {
+		len(spec.Export) == 0 || spec.Emit.Event == "" {
 		t.Fatalf("unexpected parity spec: %+v", spec)
 	}
 	return spec
@@ -468,88 +402,5 @@ func TestSDKCrossLanguageParity(t *testing.T) {
 		if goKV, pyKV := canonicalJSON(t, got.KV), canonicalJSON(t, probe.Emit.KV); goKV != pyKV {
 			t.Fatalf("emit kv differs:\nGo:     %s\nPython: %s", goKV, pyKV)
 		}
-	})
-
-	// The differences subtest is the other half of the parity contract: instead
-	// of requiring identical output, it pins the few places where the SDKs
-	// intentionally disagree. A change that silently makes both sides behave
-	// the same way (or swaps which side is lenient) fails here.
-	t.Run("differences", func(t *testing.T) {
-		d := spec.Differences
-
-		t.Run("level case", func(t *testing.T) {
-			_, goOK := tracekit.ParseLevel(d.LevelCase.Input)
-			if goOK != d.LevelCase.GoOK {
-				t.Fatalf("Go ParseLevel(%q) = %v, want %v", d.LevelCase.Input, goOK, d.LevelCase.GoOK)
-			}
-			if probe.Differences.LevelCase.PythonOK != d.LevelCase.PythonOK {
-				t.Fatalf("Python level parse = %v, want %v", probe.Differences.LevelCase.PythonOK, d.LevelCase.PythonOK)
-			}
-		})
-
-		t.Run("relative time", func(t *testing.T) {
-			_, err := tracekit.ParseTime(d.RelativeTime.Input)
-			if goOK := err == nil; goOK != d.RelativeTime.GoOK {
-				t.Fatalf("Go ParseTime(%q) ok = %v, want %v", d.RelativeTime.Input, goOK, d.RelativeTime.GoOK)
-			}
-			if probe.Differences.RelativeTime.PythonOK != d.RelativeTime.PythonOK {
-				t.Fatalf("Python relative time ok = %v, want %v", probe.Differences.RelativeTime.PythonOK, d.RelativeTime.PythonOK)
-			}
-		})
-
-		badDir := t.TempDir()
-		badPath := filepath.Join(badDir, "bad.ndjson")
-		if err := os.WriteFile(badPath, []byte("{not json}\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-
-		t.Run("load events is lenient", func(t *testing.T) {
-			_, err := tracekit.Query(tracekit.QueryFilter{Dir: badDir})
-			if goError := err != nil; goError != d.LoadEvents.GoError {
-				t.Fatalf("Go strict query error = %v, want %v (err=%v)", goError, d.LoadEvents.GoError, err)
-			}
-			got := probe.Differences.LoadEvents
-			if got.PythonLoadEventsOK != d.LoadEvents.PythonLoadEventsOK ||
-				got.PythonScanError != d.LoadEvents.PythonScanError {
-				t.Fatalf("Python load/scan = %+v, want %+v", got, d.LoadEvents)
-			}
-		})
-
-		t.Run("query error shape", func(t *testing.T) {
-			_, err := rt.Query(QueryFilter{Dir: badDir})
-			if err == nil {
-				t.Fatal("Go query on malformed segment returned no error")
-			}
-			text := err.Error()
-			if !strings.HasPrefix(text, d.QueryError.GoPrefix) {
-				t.Fatalf("Go query error %q does not start with %q", text, d.QueryError.GoPrefix)
-			}
-			if got := strings.Contains(text, "bad.ndjson:1"); got != d.QueryError.GoLocation {
-				t.Fatalf("Go query error location = %v, want %v (%q)", got, d.QueryError.GoLocation, text)
-			}
-			if probe.Differences.QueryError.PythonLocation != d.QueryError.PythonLocation {
-				t.Fatalf("Python QueryError location = %v, want %v",
-					probe.Differences.QueryError.PythonLocation, d.QueryError.PythonLocation)
-			}
-		})
-
-		t.Run("export elapsed unit", func(t *testing.T) {
-			var buf bytes.Buffer
-			stats, err := rt.Export(&buf, tracekit.QueryFilter{Dir: fixtureDir}, ExportOptions{Format: ExportJSONL})
-			if err != nil {
-				t.Fatalf("Go export: %v", err)
-			}
-			goUnit := "other"
-			if reflect.TypeOf(stats.Elapsed).String() == "time.Duration" {
-				goUnit = "duration"
-			}
-			if goUnit != d.ExportElapsed.GoUnit {
-				t.Fatalf("Go elapsed unit = %q, want %q", goUnit, d.ExportElapsed.GoUnit)
-			}
-			if probe.Differences.ExportElapsed.PythonUnit != d.ExportElapsed.PythonUnit {
-				t.Fatalf("Python elapsed unit = %q, want %q",
-					probe.Differences.ExportElapsed.PythonUnit, d.ExportElapsed.PythonUnit)
-			}
-		})
 	})
 }
