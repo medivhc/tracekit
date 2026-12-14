@@ -112,6 +112,7 @@ nav:
       - SDK 健壮性: t04-sdk-robust.md
   - 接入:
       - 五项目接入总览: adoption/README.md
+      - 五项目 v0.5.0 升级计划: adoption/v050-upgrade-plan.md
       - W-T 接入包使用指南 v2: wt-adoption-kit-v2.md
       - 事件目录与字段预算: event-catalog.md
       - 接入指南 v2（实测）: integration-guide-v2.md

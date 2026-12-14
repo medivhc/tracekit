@@ -95,7 +95,11 @@ func TestAdoptionDocsMatchExamples(t *testing.T) {
 		})
 	}
 
-	for _, want := range []string{"5 个舰队项目", "P49 接入方视角走查"} {
+	for _, want := range []string{
+		"5 个舰队项目",
+		"P50 升级跟踪",
+		"v050-upgrade-plan.md",
+	} {
 		if !strings.Contains(index, want) {
 			t.Errorf("docs/adoption/README.md is missing %q", want)
 		}
@@ -156,7 +160,8 @@ func TestAdoptionDocsMatchDownstreamState(t *testing.T) {
 		{
 			file: "docs/adoption/README.md",
 			want: []string{
-				"P49 接入方视角走查",
+				"P50 升级跟踪",
+				"v050-upgrade-plan.md",
 				"`require v0.2.0` + `replace` 到 github",
 				"上一轮的 `internal/api` 合并事故已不可复现",
 			},
@@ -182,5 +187,47 @@ func TestAdoptionDocsMatchDownstreamState(t *testing.T) {
 	src := readAdoptionDoc(t, "example/adoption/agent-runtime/main.go")
 	if strings.Contains(src, "AGENT_RUNTIME_TRACE") {
 		t.Error("example/adoption/agent-runtime/main.go advertises AGENT_RUNTIME_TRACE*")
+	}
+}
+
+// TestUpgradePlanCoversAllProjects keeps the v0.5.0 upgrade plan actionable:
+// every project has its own anchored section, the index links straight to it,
+// and the commands that actually matter (module-path replace, vendored sync,
+// the internal/tktext blind spot) stay in the document.
+func TestUpgradePlanCoversAllProjects(t *testing.T) {
+	const planPath = "docs/adoption/v050-upgrade-plan.md"
+	plan := readAdoptionDoc(t, planPath)
+	index := readAdoptionDoc(t, "docs/adoption/README.md")
+
+	projects := []string{"platoon", "tun-cake", "agent-runtime", "fwdstack", "certwarden"}
+	for _, name := range projects {
+		anchor := `<a id="` + name + `"></a>`
+		if !strings.Contains(plan, anchor) {
+			t.Errorf("%s has no %s anchor", planPath, anchor)
+		}
+		link := "[v0.5.0 步骤](v050-upgrade-plan.md#" + name + ")"
+		if !strings.Contains(index, link) {
+			t.Errorf("docs/adoption/README.md has no upgrade link %q", link)
+		}
+	}
+
+	for _, want := range []string{
+		"2b84863",                          // tag commit the plan is written against
+		"go mod download medivhc/tracekit", // go.sum after a require bump
+		"replace medivhc/tracekit => github.com/medivhc/tracekit v0.5.0",
+		"internal/tktext", // v0.5.0 import that the old vendor script misses
+		"VENDORED.md",     // platoon vendored metadata
+		"NDJSON schema 仍是 `v:1`",
+	} {
+		if !strings.Contains(plan, want) {
+			t.Errorf("%s is missing %q", planPath, want)
+		}
+	}
+
+	// The plan must not claim the downstream repos are already upgraded.
+	for _, stale := range []string{"五仓已完成升级", "已升级到 v0.5.0"} {
+		if strings.Contains(plan, stale) {
+			t.Errorf("%s claims %q", planPath, stale)
+		}
 	}
 }
