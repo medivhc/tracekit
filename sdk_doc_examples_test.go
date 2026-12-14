@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 // sdkDocFences extracts fenced code blocks of one language from a Markdown
@@ -169,6 +170,8 @@ func goDocPrograms(t *testing.T, blocks []string) []string {
 	return []string{first, second}
 }
 
+// runGoDocExample runs a complete program in a temporary directory under the
+// repository so the module and its dependencies are available.
 func runGoDocExample(t *testing.T, src string, fromEnv bool) (string, string) {
 	t.Helper()
 	work, err := os.MkdirTemp(repoRoot(t), ".sdk-doc-go-")
@@ -192,6 +195,136 @@ func runGoDocExample(t *testing.T, src string, fromEnv bool) (string, string) {
 		t.Fatalf("go run documented example: %v\nstdout:\n%s\nstderr:\n%s", err, stdout, stderr.String())
 	}
 	return outDir, string(stdout)
+}
+
+// sdkDocFixtureEvent is the subset of testdata/contract-matrix.json needed to
+// materialize the shared read fixture for README examples.
+type sdkDocFixtureEvent struct {
+	ID     string         `json:"id"`
+	Event  string         `json:"event"`
+	Level  string         `json:"level"`
+	Trace  string         `json:"trace"`
+	Span   string         `json:"span"`
+	Parent string         `json:"parent"`
+	TSNS   int64          `json:"ts_ns"`
+	KV     map[string]any `json:"kv"`
+}
+
+func writeDocContractFixture(t *testing.T, dir string) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "testdata", "contract-matrix.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Events []sdkDocFixtureEvent `json:"events"`
+	}
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	if len(fixture.Events) == 0 {
+		t.Fatal("contract-matrix.json has no events")
+	}
+	var lines []string
+	for _, ev := range fixture.Events {
+		line, err := json.Marshal(map[string]any{
+			"v":      1,
+			"ts":     time.Unix(0, ev.TSNS).UTC().Format(time.RFC3339Nano),
+			"ts_ns":  ev.TSNS,
+			"level":  ev.Level,
+			"trace":  ev.Trace,
+			"span":   ev.Span,
+			"parent": ev.Parent,
+			"event":  ev.Event,
+			"kv":     ev.KV,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines = append(lines, string(line))
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "contract.ndjson"), []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestSDKParityREADMEExamples executes the two README snippets that claim the
+// same query/aggregate result in Go and Python. It runs them against the shared
+// contract fixture in the same directory, so a formatting or API drift in
+// either README is caught before users copy it.
+func TestSDKParityREADMEExamples(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping go run/python execution of documented parity examples in -short mode")
+	}
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 not available")
+	}
+	goBlocks := docFences(t, "sdk/go/tracekitx/README.md", "go")
+	goSrc := findDocBlock(t, goBlocks, `tracekitx.New("parity", "./out")`)
+	pyBlocks := docFences(t, "sdk/python/README.md", "python")
+	pySrc := findDocBlock(t, pyBlocks, `row = reader.aggregate(mode="p95"`)
+
+	work, err := os.MkdirTemp(repoRoot(t), ".sdk-doc-parity-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(work) })
+	writeDocContractFixture(t, filepath.Join(work, "out"))
+
+	goProgram := "package main\n\nimport (\n\t\"fmt\"\n\t\"log\"\n\n\t\"medivhc/tracekit\"\n\t\"medivhc/tracekit/sdk/go/tracekitx\"\n)\n\nfunc main() {\n" +
+		goSrc + "\n}\n"
+	if err := os.WriteFile(filepath.Join(work, "main.go"), []byte(goProgram), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	goCmd := exec.Command("go", "run", "./main.go")
+	goCmd.Dir = work
+	var goErr strings.Builder
+	goCmd.Stderr = &goErr
+	goOut, err := goCmd.Output()
+	if err != nil {
+		t.Fatalf("go run README parity example: %v\n%s", err, goErr.String())
+	}
+
+	script := filepath.Join(work, "parity.py")
+	if err := os.WriteFile(script, []byte(pySrc+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	env := make([]string, 0, len(os.Environ())+1)
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "TRACEKIT_") {
+			env = append(env, kv)
+		}
+	}
+	env = append(env, "PYTHONPATH="+filepath.Join(repoRoot(t), "sdk", "python"))
+	pyCmd := exec.Command(python, script)
+	pyCmd.Dir = work
+	pyCmd.Env = env
+	var pyErr strings.Builder
+	pyCmd.Stderr = &pyErr
+	pyOut, err := pyCmd.Output()
+	if err != nil {
+		t.Fatalf("python README parity example: %v\n%s", err, pyErr.String())
+	}
+
+	normalize := func(b []byte) string {
+		return strings.TrimSpace(strings.ReplaceAll(string(b), "\r\n", "\n"))
+	}
+	goText, pyText := normalize(goOut), normalize(pyOut)
+	for _, want := range []string{"0x11 500", "2 2 0 "} {
+		if !strings.Contains(goText, want) {
+			t.Fatalf("Go README parity output missing %q:\n%s", want, goText)
+		}
+		if !strings.Contains(pyText, want) {
+			t.Fatalf("Python README parity output missing %q:\n%s", want, pyText)
+		}
+	}
+	if pyText != goText {
+		t.Fatalf("README parity examples disagree:\nGo:\n%s\nPython:\n%s", goText, pyText)
+	}
 }
 
 // goDocStepPrograms wraps the two later README examples (write-then-query and
