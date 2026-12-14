@@ -237,6 +237,8 @@ func TestReleasePackagingScript(t *testing.T) {
 		"SHA256SUMS",
 		"sdk/VERSION",
 		"./cmd/tracekit",
+		"--tag-check",
+		"scripts/verify-tag.sh",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("scripts/verify-release.sh is missing %q", want)

@@ -108,6 +108,10 @@ commit
   tag 会影响下游校验与缓存，不建议在普通迭代中自动处理。若后续发布流程
   强制 annotated，可在 `scripts/verify-release.sh` 增加对象类型断言，把问题
   拦截在推送前。
+- **P51 已落地**：新增 [`scripts/verify-tag.sh`](../scripts/verify-tag.sh) 与
+  `scripts/verify-release.sh --tag-check`，拒绝轻量 tag、版本不匹配、空注解
+  和不在 HEAD 历史内的 tag；已发布 `v0.5.0` 保持不动。见
+  [P51 tag 门禁](p51-tag-gate.md)。
 
 ## 4. 接入方指南端到端复跑
 

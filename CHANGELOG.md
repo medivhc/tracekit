@@ -16,6 +16,12 @@ v0.5.0 发布候选（RC）、发布前终检、收尾复跑与定稿的验收�
 
 ### Added
 
+- 发布 tag 对象类型门禁（P51）：新增
+  [`scripts/verify-tag.sh`](scripts/verify-tag.sh) 与
+  `scripts/verify-release.sh --tag-check`，在推送前拒绝轻量 tag、版本不匹配、
+  空注解和不在 `HEAD` 历史内的 tag；`tag_gate_test.go` 覆盖五类场景。
+  已发布的 `v0.5.0` 轻量 tag 保持不动，详见
+  [`docs/p51-tag-gate.md`](docs/p51-tag-gate.md)。
 - v0.5.0 定稿（P48）：在 `origin/main@ba43397` 上复跑双 SDK 回归、五项目
   W-T 审计与 tracing 合同（5/5 完整通过，含 certwarden `internal/api`），
   把 release notes 收口为终稿并记录语义化 tag 准备清单；新增

@@ -184,6 +184,7 @@
 - [T-43 v0.5 发布前终检](t43-release-final.md)：t42 双 SDK 的 import、`stats`/`tail`/`agg` 与异常路径复跑，release notes 定稿；§5 记录合并后在 `4bfcada` 上的二次复跑。
 - [P48 v0.5.0 定稿](p48-v05-final.md)：`ba43397` 上的五项目验收复跑、release notes 终稿与 `v0.5.0` annotated tag 准备清单。
 - [P50 v0.5.0 发布产物核验](p50-release-verify.md)：以 `v0.5.0` tag 为基线核对版本源/CHANGELOG/README/docsite 首页，并复跑 Go/Python 接入示例与发布门禁。
+- [P51 发布 tag 门禁](p51-tag-gate.md)：推送前检查 annotated 类型、版本匹配、非空注解与 HEAD 历史；已发布 `v0.5.0` 保持不动。
 - [T-27 发布后回归](t27-post-release.md)：v0.4.0 发布后的基准 JSON、文档站构建与打包核验记录。
 - [设计文档 DESIGN](DESIGN.md)：事件模型、ring buffer、落盘与查询实现。
 - [发布流程](releasing.md)：版本号、tag、产物与回归清单。

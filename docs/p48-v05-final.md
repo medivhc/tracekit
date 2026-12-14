@@ -77,8 +77,10 @@ annotated tag 的创建/推送步骤整理成可执行清单。
 
 - tag：`v0.5.0`（annotated，`vMAJOR.MINOR.PATCH`，无预发布后缀）。
 - minor 语义：相对 v0.4.0 的**兼容 minor**；只做加法，NDJSON 仍为 `v:1`。
-- 当前状态：本地与远端都**没有** `v0.5.0` tag（`git tag --list v0.5.0`
-  与 `git ls-remote --tags origin 'v0.5.0'` 均为空），不存在复用/移动风险。
+- 当时状态：本地与远端都**没有** `v0.5.0` tag，不存在复用/移动风险。
+- **P51 补充**：实际推送的 `v0.5.0` 是轻量 tag（P50 观察项），已发布 tag
+  不移动；后续发布先跑 [`scripts/verify-tag.sh`](../scripts/verify-tag.sh)
+  再推送，见 [P51 tag 门禁](p51-tag-gate.md)。
 
 ### 4.2 前置条件
 
@@ -105,7 +107,7 @@ python3 scripts/verify-wt-regression.py --ref origin/main --strict-main
 
 ```bash
 git tag -a v0.5.0 -m "tracekit v0.5.0"
-git cat-file -t v0.5.0                     # 必须输出 tag（annotated）
+./scripts/verify-tag.sh v0.5.0             # 必须输出 annotated 通过
 git show --no-patch --format='%H %s' v0.5.0
 
 git push origin v0.5.0

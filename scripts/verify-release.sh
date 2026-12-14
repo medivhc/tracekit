@@ -6,9 +6,10 @@
 # SHA256SUMS, and confirm the host binary reports sdk/VERSION.
 #
 # Usage:
-#   scripts/verify-release.sh            # six targets into a temp dir
-#   scripts/verify-release.sh --out DIR  # keep artifacts in DIR
-#   scripts/verify-release.sh --quick    # host target only
+#   scripts/verify-release.sh              # six targets into a temp dir
+#   scripts/verify-release.sh --out DIR    # keep artifacts in DIR
+#   scripts/verify-release.sh --quick      # host target only
+#   scripts/verify-release.sh --tag-check  # require vX.Y.Z to be annotated
 #
 # The tag workflow is still the source of truth; this script is the pre-tag
 # check and must stay in sync with it.
@@ -18,9 +19,10 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 GO="${GO:-go}"
 OUT=""
 QUICK=0
+TAG_CHECK=0
 
 usage() {
-  sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 while [ $# -gt 0 ]; do
@@ -35,6 +37,10 @@ while [ $# -gt 0 ]; do
       ;;
     --quick)
       QUICK=1
+      shift
+      ;;
+    --tag-check)
+      TAG_CHECK=1
       shift
       ;;
     -h|--help)
@@ -66,6 +72,10 @@ notes="docs/releases/v${version}.md"
 if [ ! -f "$notes" ]; then
   echo "verify-release: missing release notes: $notes" >&2
   exit 1
+fi
+
+if [ "$TAG_CHECK" -eq 1 ]; then
+  bash "$ROOT/scripts/verify-tag.sh" "v${version}"
 fi
 
 if command -v sha256sum >/dev/null 2>&1; then

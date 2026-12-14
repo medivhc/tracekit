@@ -112,11 +112,14 @@ replace medivhc/tracekit => github.com/medivhc/tracekit vX.Y.Z
 
 ```bash
 git tag -a vX.Y.Z -m "tracekit vX.Y.Z"
+./scripts/verify-tag.sh                  # annotated、与 sdk/VERSION 一致、在 HEAD 历史内
 git push origin t10-release-vX.Y.Z
 git push origin vX.Y.Z
 ```
 
-tag 必须是 `vX.Y.Z` 格式。`.github/workflows/release.yml` 在 tag 推送后：
+tag 必须是 `vX.Y.Z` 格式。`verify-tag.sh` 会拒绝轻量 tag（`git tag vX.Y.Z`
+而不是 `git tag -a`）、版本不匹配、空注解和不在 HEAD 历史内的提交；
+`scripts/verify-release.sh --tag-check` 也会在打包前调用同一检查。`.github/workflows/release.yml` 在 tag 推送后：
 
 - 再跑一次 build/vet/test 和 Python SDK/CLI 契约测试；
 - 校验 tag 与 `tracekit version` 输出一致，并重跑 `TestReleaseMetadata`；

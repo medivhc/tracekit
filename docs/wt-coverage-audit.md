@@ -870,3 +870,47 @@ python3 scripts/verify-wt-coverage.py --strict-head
 python3 scripts/verify-wt-regression.py --ref origin/main --strict-main
 python3 scripts/verify-wt-regression.py --ref origin/main --json
 ```
+
+## 15. 发布 tag 门禁轮复核（p51-tag-gate）
+
+> 复核时间：2026-12-14（p51-tag-gate）
+> tracekit 基线：`origin/main@0098f79`（P50 发布产物核验已合入）
+> 下游：五仓只读；`main_head` 刷新到本轮 `origin/main`
+
+### 15.1 当前 `main` 前沿
+
+| 项目 | `main` | 类别（A–E） | 类别数 | 目录命中 | 快照事件漂移 |
+| --- | --- | --- | ---: | ---: | --- |
+| platoon | `6aeacbd` | A/B/E | 3 | 7/7 | 无 |
+| tun-cake | `04b26a1` | A/C/E | 3 | 7/7 | 无 |
+| agent-runtime | `2fa59ce` | A/B/C/D/E | 5 | 6/6 | `process.stop`、`provider.first_delta`、`session.end` |
+| fwdstack | `e51f607` | A/B/D/E | 4 | 7/7 | 无 |
+| certwarden | `ca564da` | A/B/D/E | 4 | 7/7 | 无 |
+
+`verify-wt-regression.py --ref origin/main --strict-main` 5/5 PASS；
+`--strict-head` 仍为 5/5（五个 `wt-tracekit` tip 未变）。
+
+### 15.2 验收面复跑
+
+用 `git archive origin/main` 导出五仓，以临时 `go.work`/`PYTHONPATH`
+指向本仓库 `sdk/`：
+
+| 项目 | 检查 | 结果 |
+| --- | --- | --- |
+| platoon | `pytest tests/e2e/test_tracing.py -q` | 6 passed |
+| tun-cake | `go test ./tests/contract -run 'TestTraceVocabularyDocumented\|TestVendorPinGates'` | ok |
+| agent-runtime | `go test ./internal/api -run 'TestTracekitIntegrationKeyEvents'` | ok |
+| fwdstack | `go test ./internal/icmp ./internal/udp ./internal/route -run 'Trace\|Tracekit'` | 3 包 ok |
+| certwarden | `go test ./internal/tracing ./internal/alerts ./internal/backup -run 'Trace\|Tracekit'` | ok |
+| certwarden | `go test ./internal/api -run 'Trace\|Tracekit'` | ok |
+
+事件覆盖与 tracing 合同仍为 5/5；依赖 pin 与上一轮一致（platoon `0.2.0`、
+tun-cake `0.3.0`、agent-runtime `v0.2.0`、fwdstack/certwarden `v0.1.0`）。
+
+### 15.3 矩阵变更
+
+- `generated_at`：保持 `2026-12-14`。
+- `main_head`：platoon `c906eb6` → `6aeacbd`；tun-cake `d09da8e` →
+  `04b26a1`；agent-runtime `a1bf0f6` → `2fa59ce`；fwdstack `90c8f61` →
+  `e51f607`；certwarden `712f9c1` → `ca564da`。
+- `head`、`origin_head`、`catalog.missing` 与 `reachable_from_main` 未改。
