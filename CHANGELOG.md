@@ -162,12 +162,13 @@ v0.5.0 发布候选（RC）、发布前终检、收尾复跑与定稿的验收�
   `BenchmarkEmitSampled`（1/1、1/2、1/4、1/16、1/64）、`BenchmarkSamplingGate`、
   `BenchmarkEmitBelowMinLevel` 与 `BenchmarkEmitNilTracer`；`tracekitx` 新增
   `BenchmarkSDKEmitSampled`、`BenchmarkSDKEmitDisabled`、
-  `BenchmarkSDKEmitClosed` 与 `BenchmarkFieldBudgetValidate`。Python SDK 新增
-  [`sdk/python/bench/bench_sampling.py`](sdk/python/bench/bench_sampling.py)，
-  覆盖同样的采样比例、disabled 与 min_level 过滤路径。数字与复现命令写入
-  [`docs/benchmarks.md`](docs/benchmarks.md) §29；结论是采样门约 2.2 ns/
+  `BenchmarkSDKEmitClosed` 与 `BenchmarkFieldBudgetValidate`。Python SDK 的
+  [`sdk/python/bench/bench_sampling.py`](sdk/python/bench/bench_sampling.py)
+  覆盖 disabled 与 min_level 过滤路径（P47 合并后统一为 trace on/off
+  对照）。Go 比例视图的复现命令与数字写入
+  [`docs/benchmarks.md`](docs/benchmarks.md) §30；结论是采样门约 2.2 ns/
   逻辑操作，1/2–1/64 让逻辑侧成本近似按比例下降，单事件成本按加法增加
-  （1/64 为 278 ns/事件），全程 0 分配；disabled/级别过滤约 7.7 ns、
+  （1/64 约 278 ns/事件），全程 0 分配；disabled/级别过滤约 7.7 ns、
   关闭后拒绝约 21 ns。
 - API 参考补全（深化-11）：核心包参考新增 §4.1 段级索引、§4.2 流式批量导出
   与 §4.3 编码/统计辅助，覆盖 `BuildSegmentIndex`/`LoadSegmentIndex`/
