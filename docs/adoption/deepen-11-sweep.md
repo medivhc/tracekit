@@ -184,3 +184,9 @@ tk-next-release 在 `origin/main@4bfcada` 上把五仓 `origin/main` 再刷新�
 - 事件覆盖与 tracing 合同结论不变：五仓 5/5 达标，tracekit 侧无需修复。
 
 矩阵与逐项证据以 [`../wt-coverage-audit.md`](../wt-coverage-audit.md) §13 为准。
+
+**定稿轮更新（p48-v05-final）**：五仓 `main` 继续前进到 platoon `c906eb6`、
+tun-cake `d09da8e`、agent-runtime `a1bf0f6`、fwdstack `90c8f61`、
+certwarden `712f9c1`；certwarden 的 `internal/api` 合并事故已修复，五个
+tracing 合同（含 `internal/api`）本轮全部通过，事件覆盖仍 5/5。详见
+[`../wt-coverage-audit.md`](../wt-coverage-audit.md) §14。
