@@ -19,7 +19,7 @@
 | 发布物 | `sdk/VERSION`、Go/Python 版本源、CHANGELOG 与 README 均为 `0.4.0`；发布说明与六平台打包脚本已定稿 |
 | 写入端 | Go ring 0 alloc 热路径；Python 有界 ring + 后台 writer；字段预算校验（T-24）可在 Emit 前拦截超限 |
 | 读侧 | CLI/Go/Python 共用同一套过滤、聚合与 CSV/JSON 数组导出语义；`json-array` 已是 CLI 的批量导出格式 |
-| 查询索引 | 每次查询重新扫描并解码全部匹配文件；Go 侧有 SQLite 桥（`bridge.Store`），Python 侧没有等价索引 |
+| 查询索引 | 每次查询重新扫描并解码全部匹配文件；Go 侧有 SQLite 桥（`bridge.Store`），T-47 起 Python 侧也有共享同一 schema 的 `tracekit_embed.bridge.Store` |
 | 文档站 | mkdocs `--strict` 构建通过，`docs/` 全部页面进导航；首页可到达全部文档 |
 | 守门 | `go test ./...`、Python 214 用例、10% 基准门禁、文档链接与站点构建均绿 |
 
@@ -47,6 +47,12 @@
 > 收口为终稿，五仓 `main` 再刷新一轮；事件覆盖与 tracing 合同均为 5/5
 > （certwarden 的合并事故已修复）。语义化 `v0.5.0` annotated tag 的
 > 前置条件、推送与发布后校验见 [P48 v0.5.0 定稿](p48-v05-final.md)。
+>
+> **T-47 Python 历史桥（2026-12-19）**：`tracekit_embed.bridge.Store` 补齐
+> Python 侧与 Go `bridge.Store` 共用的 SQLite schema v1、增量/幂等 ingest、
+> 历史查询与统计，关闭 §2.1 第 4 条“桥接能力不对等”。实现只用标准库
+> `sqlite3`，Go/Python 可双向读写同一数据库；见
+> [Python SDK：SQLite 历史桥](python-sdk/bridge.md) 与 `TestPythonBridgeInterop`。
 
 ## 2. T-27 迭代：SDK 缓存与批量导出
 
@@ -70,7 +76,9 @@
    一旦进入 SDK，CSV 表头/列顺序、JSON 字段顺序和错误行处理若不一致，下游
    会拿到不同字节。
 4. **桥接能力不对等**：Go `bridge.Store` 提供 SQLite 增量同步与索引查询，
-   Python 只能直接扫 NDJSON。
+   Python 只能直接扫 NDJSON。**已由 T-47 关闭**：Python 新增
+   [`tracekit_embed.bridge.Store`](python-sdk/bridge.md)，与 Go 共用 schema v1
+   与 `ingest_state`，支持 sync/query/stats/sources 双向互操作。
 
 ### 2.2 交付物
 
@@ -149,7 +157,8 @@
 
 - 不修改 NDJSON `v:1` 字段、顺序或语义；需要改 schema 时单独提升版本。
 - 不删除/重命名 `Query`、`Reader`、`CLI query` 的现有符号与默认行为。
-- 不引入新的数据库或常驻服务；SQLite 桥保持 Go 侧可选能力。
+- 不引入新的常驻数据库服务或第三方 Python 依赖；SQLite 历史桥仍是可选能力，
+  T-47 起 Python 用标准库 `sqlite3` 复用同一 schema，段级索引保持独立 JSON。
 - 不默认启用索引，不默认压缩，不改变 `jsonl` 默认输出。
 - 不在本轮决定 PyPI 分发；仍以固定 tag + `subdirectory=sdk/python` 安装。
 
@@ -157,8 +166,9 @@
 
 1. **索引位置**：默认分段同目录 `.tracekit-index.json`，`--out`/`Save` 可指定
    任意路径；XDG/平台缓存目录未做自动发现。
-2. **存储形态**：独立小型 JSON 文件，不复用 `bridge.Store` 的 SQLite——Python
-   无 SQLite 依赖，索引是纯元数据。
+2. **存储形态**：独立小型 JSON 文件，不复用 `bridge.Store` 的 SQLite——索引
+   是纯元数据；T-47 的 Python 历史桥使用标准库 `sqlite3` 读写共享 schema v1，
+   但段索引仍不依赖 SQLite。
 3. **导出 API**：流式 `io.Writer` 与“路径 + 原子写”两者都提供，路径入口内部
    走同一流式实现。
 4. **默认策略**：显式 `--index` / `QueryFilter.Index`；缺失、过期或不匹配时

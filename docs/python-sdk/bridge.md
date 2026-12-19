@@ -1,0 +1,183 @@
+# Python SDK：SQLite 历史桥
+
+> 适用版本：v0.5.x（`tracekit_embed.bridge`，标准库 `sqlite3`）
+> 共享 schema：Go `medivhc/tracekit/bridge` 与 `tracekit bridge` CLI
+> 关联：[SQLite 历史桥设计与 Go API](../p5-bridge.md) ·
+> [Python SDK API 参考](../api-reference/python.md) ·
+> [Python 索引缓存与流式导出](cache-export.md) ·
+> [Python SDK 使用指南](../sdk/python.md)
+
+`tracekit_embed.bridge` 把 NDJSON 分段**增量、幂等地**落入 SQLite，并提供
+与 `Reader` 相同的过滤/聚合前查询语义。数据库 schema、`PRAGMA user_version=1`
+和每源字节 offset 与 Go `bridge.Store` 完全共用：Go/CLI 建库后 Python 可以
+查询和继续 sync，Python 建库后 Go/CLI 也可以直接读取。实现只使用标准库
+`sqlite3`，不增加第三方依赖，不改变 NDJSON `v:1`。
+
+## 1. 快速开始
+
+```python
+from tracekit_embed.bridge import Store
+
+with Store("./trace.db") as store:
+    results = store.sync_dir("./out")
+    print("inserted:", sum(item.inserted for item in results))
+
+    for event in store.query(event="http.*", kv="status>=400", limit=20):
+        print(event.ts_ns, event.level.wire, event.name, event.kv)
+
+    stats = store.stats()
+    print(stats.events, stats.sources, stats.from_ns, stats.to_ns,
+          stats.levels, stats.events_by_name)
+
+    for source in store.sources():
+        print(source.source, source.offset, source.size, source.line_no)
+```
+
+需要原始 NDJSON 行或来源定位时用 `Store.rows(...)`（流式）或
+`Store.scan(...)`（只产出 `Event`）：
+
+```python
+with Store("./trace.db") as store:
+    for row in store.rows(event="queue.*"):
+        print(row.source, row.line_no, row.raw)
+        print(row.event.name, row.event.kv)
+```
+
+可运行示例写入确定性分段并复跑上述路径：
+
+```bash
+PYTHONPATH=sdk/python python3 sdk/python/examples/bridge_demo.py \
+  --dir /tmp/tracekit-bridge-demo
+```
+
+预期输出：
+
+```text
+synced=4 inserted=4 duplicates=0 skipped=0
+http.*=2
+warn+=2 names=http.request,queue.drop
+db=/tmp/tracekit-bridge-demo/bridge.db events=4 sources=1 bytes=...
+source_offset=... line_no=4
+```
+
+完整脚本：[`sdk/python/examples/bridge_demo.py`](../../sdk/python/examples/bridge_demo.py)。
+
+## 2. API
+
+公开入口是子模块 `tracekit_embed.bridge`；`BridgeError` 也同时从包根导出。
+
+| 符号 | 说明 |
+| --- | --- |
+| `Store(path)` / `Store.open(path)` | 打开或创建数据库；自动创建父目录与 schema，支持 `:memory:` / `file:` URI；用作上下文管理器 |
+| `Store.path` / `Store.close()` | 数据库路径 / 关闭（幂等） |
+| `Store.sync(source, *, batch_size=512, seek_end=False) -> SyncResult` | 增量导入一个分段 |
+| `Store.sync_dir(dir, *, batch_size=512, seek_end=False) -> List[SyncResult]` | 按文件名排导入目录下所有 `*.ndjson` |
+| `Store.rows(f=None, **kw) -> Iterator[Row]` | 流式返回 `Row(event, raw, source, line_no)` |
+| `Store.scan(f=None, **kw) -> Iterator[Event]` | 流式返回匹配事件 |
+| `Store.query(f=None, **kw) -> List[Event]` | 一次性返回匹配事件 |
+| `Store.sources() -> List[SourceInfo]` | 每个源文件的 offset/size/line_no/updated_ns |
+| `Store.stats() -> BridgeStats` | 行数、源数、总字节、时间范围、level/event 计数 |
+| `SCHEMA_VERSION` / `DEFAULT_BATCH_SIZE` | `1` / `512`，与 Go 对齐 |
+
+`Store.sync*` 的 `batch_size` 是每条 SQLite 事务的事件数，`seek_end=True`
+只对**尚无 ingest 状态**的新源生效（跳过已有内容，随后可从新追加内容继续）。
+过滤器 `f` 与 `**kw` 接受 `QueryFilter`、目录/文件参数或同名关键字（如
+`event=`、`kv=`、`min_level=`、`since=`、`limit=`），但桥查询忽略
+`files`/`dir`/`index`/`skip_bad`，因为 SQLite 库本身就是数据源。
+
+结果数据类均带 `to_dict()`：
+
+- `SyncResult`：`source`、`offset`、`bytes`、`lines`、`inserted`、`duplicates`、
+  `skipped`、`oversized`、`truncated`
+- `SourceInfo`：`source`、`offset`、`size`、`line_no`、`updated_ns`
+- `Row`：`event`、`raw`、`source`、`line_no`
+- `BridgeStats`：`path`、`sources`、`events`、`bytes`、`from_ns`、`to_ns`、
+  `levels`、`events_by_name`
+
+## 3. Ingest 语义（与 Go 相同）
+
+| 规则 | 行为 |
+| --- | --- |
+| 只消费完整行 | 末尾未换行的半行不推进持久化 offset，下一轮写完后继续 |
+| 事务提交 | 每批 `events` 插入与 `ingest_state` 更新在同一事务；崩溃不会 offset 前进但事件丢失 |
+| 幂等 | `UNIQUE(source, line_offset)` + `INSERT OR IGNORE`；重复 sync 不重复入库，命中计入 `duplicates` |
+| 轮转/截断 | 新文件名是新源；同一源文件变短时删除该源旧行并从 0 重放，`truncated=True` |
+| 坏行/空行/超长 | 坏 JSON 与空行/超长行都推进 offset；坏行与超长行计入 `skipped`（超长行另计 `oversized`），空行只推进 offset；单行上限 8 MiB |
+| `seek_end` | 只跳过首次出现的源；已有 offset 的源仍从上次 offset 续读 |
+| 并发 | WAL + `busy_timeout=5000`；允许多读者，同一库只应有一个写者进程/实例；每个线程/进程使用独立的 `Store` 句柄（`sqlite3` 连接默认不跨线程共享） |
+
+`lines` 是解码尝试的非空、未超长行数（包含随后解码失败并计入 `skipped` 的坏
+行）；空行与超长行不计入 `lines`。`bytes` 是本次实际消费的字节数（只含确认
+或跳过的完整行）。
+
+## 4. 查询与排序
+
+`Store.rows/scan/query` 先做 SQL 预过滤（时间窗、`min_level`、`trace`/`span`/
+`parent` 精确匹配），再对 `raw` 解码并调用与 NDJSON `Reader` 完全相同的
+`QueryFilter.match`（事件名 glob、精确 `levels`、全部 `kv` 操作符）。因此：
+
+- 时间边界含端点；`limit` 在命中数达到后停止；
+- `!=`/`!~` 对缺失字段的语义、时长数值比较等与 NDJSON 查询一致；
+- 排序固定为 `(ts_ns, id)`，与 NDJSON 的“文件名 + 行顺序”不同；
+- `raw` 可直接作为 NDJSON 行输出；`source`/`line_no` 用于定位原始分段。
+
+```python
+from tracekit_embed import QueryFilter
+from tracekit_embed.bridge import Store
+
+with Store("./trace.db") as store:
+    warn = store.query(QueryFilter(min_level="warn", event="queue.*"))
+    dropped = store.query(kv=["len>=64", "queue=inbound"])
+```
+
+`sync` 跳过的坏行不在库中；若数据库被外部改坏导致 `raw` 无法解码，查询会抛
+带 `source:line` 的 `QueryError`。
+
+## 5. 与 Go / CLI 互操作
+
+两边读写同一个 SQLite 文件（schema v1）：
+
+```bash
+# Python 写入历史库
+PYTHONPATH=sdk/python python3 sdk/python/examples/bridge_demo.py \
+  --dir /tmp/tracekit-bridge-demo
+
+# Go CLI 直接查询同一数据库
+go run ./cmd/tracekit bridge info  --db /tmp/tracekit-bridge-demo/bridge.db
+go run ./cmd/tracekit bridge stats --db /tmp/tracekit-bridge-demo/bridge.db --by event
+go run ./cmd/tracekit bridge query --db /tmp/tracekit-bridge-demo/bridge.db \
+  --event 'http.*' --level warn
+
+# 反过来：Go/CLI 建库并 sync 后，Python Store 直接打开查询
+go run ./cmd/tracekit bridge sync --db /tmp/tracekit-go.db --dir /tmp/tracekit-demo/out
+```
+
+命令行版本与 Go 建库字段见 [SQLite 历史桥](../p5-bridge.md) 与
+[CLI API 参考](../api-reference/cli.md#5-bridge)。仓库根目录的
+`TestPythonBridgeInterop` 在两个方向都执行“建库 → 另一端查询 → 另一端继续
+sync → 第一端复核”，确保 schema 与 ingest 状态没有分叉。
+
+## 6. 错误与生命周期
+
+| 异常 | 场景 |
+| --- | --- |
+| `BridgeError` | 空路径、打开/建目录失败、schema 版本高于 `SCHEMA_VERSION`、源文件不存在、SQLite 读写失败、对已关闭 `Store` 操作 |
+| `QueryError` | 查询过滤器非法、库中 `raw` 无法解码 |
+
+`BridgeError` 是 `TracekitError` 与 `RuntimeError` 的子类；`QueryError` 仍是
+`TracekitError` 与 `ValueError` 子类。`Store.close()` 幂等，关闭后任何
+sync/query/stats/sources 都抛 `BridgeError`。打开时会拒绝 `user_version > 1`
+的库且不修改它，避免旧版 SDK 写坏新 schema。
+
+## 7. 验证
+
+```bash
+PYTHONPATH=sdk/python python3 -m unittest sdk/python/tests/test_bridge.py -v
+go test . -run TestPythonBridgeInterop -count=1
+./scripts/verify-python-sdk.sh
+```
+
+Python 单测覆盖幂等/增量/重开、半行等待、坏行/空行/超长行、截断重放、
+`sync_dir` 排序与 `seek_end`、重复行计数、过滤器与 NDJSON 一致性、
+`(ts_ns,id)` 排序、`raw/source/line_no`、stats/sources、共享 schema/WAL、
+新版本拒绝、关闭错误和可运行示例。

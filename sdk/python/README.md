@@ -5,6 +5,8 @@
 - 用 Go 版 `tracekit query/stats/tail` 直接查询；
 - 用 Python `Reader`/`query`/`aggregate` 在自己的进程里过滤和聚合；
 - 与 Go 服务共用 `./out` 分段目录；
+- 用 `tracekit_embed.bridge.Store`（标准库 `sqlite3`）把分段增量落入与 Go/CLI
+  共用的 SQLite 历史库，并在库上做过滤查询/统计；
 - 在 Python 服务（certwarden agent、脚本、批处理）里补 span/事件。
 
 当前版本 **v0.5.0**，与 Go `tracekitx` v0.5 的生命周期/关闭语义对齐；读侧是
@@ -309,17 +311,50 @@ PYTHONPATH=sdk/python python3 sdk/python/examples/read_events.py \
 | [`examples/aggregate_report.py`](examples/aggregate_report.py) | `count`/`sum`/`p95` 分组报表、`top` 截断、缺失字段计入 `skipped`、CSV 输出 |
 | [`examples/trace_timeline.py`](examples/trace_timeline.py) | 从单个 span 反查整条 trace，并按 `span`/`parent` 还原层级 |
 | [`examples/cache_export.py`](examples/cache_export.py) | `Reader.build_index`/`load_index`、`SegmentIndex.save`，以及 `export_file` 的 jsonl/csv/gzip 流式导出 |
+| [`examples/bridge_demo.py`](examples/bridge_demo.py) | `tracekit_embed.bridge.Store.sync` 增量入库、`query` 过滤与 `stats`/`sources` 统计，共用 Go SQLite schema |
 
 ```bash
 PYTHONPATH=sdk/python python3 sdk/python/examples/query_recipes.py
 PYTHONPATH=sdk/python python3 sdk/python/examples/aggregate_report.py
 PYTHONPATH=sdk/python python3 sdk/python/examples/trace_timeline.py
 PYTHONPATH=sdk/python python3 sdk/python/examples/cache_export.py
+PYTHONPATH=sdk/python python3 sdk/python/examples/bridge_demo.py
 ```
 
 索引与批量导出的完整语义（失效回退、gzip、取消、原子写、与 Go/CLI 共享
 `.tracekit-index.json`）见
 [`docs/python-sdk/cache-export.md`](../../docs/python-sdk/cache-export.md)。
+
+### SQLite 历史桥
+
+`tracekit_embed.bridge` 提供与 Go `bridge.Store` 相同的 SQLite schema v1
+（`PRAGMA user_version=1`）与 `ingest_state` 偏移续传，Python 只用标准库
+`sqlite3`，无需 Go 二进制或第三方依赖。Go/CLI 建库后 Python 可直接查询和续
+sync，反之亦然：
+
+```python
+from tracekit_embed.bridge import Store
+
+with Store("./trace.db") as store:       # 自动创建父目录与 schema v1
+    results = store.sync_dir("./out")    # 只消费完整换行行；重复 sync 幂等
+    inserted = sum(item.inserted for item in results)
+
+    # 过滤语义与 Reader/QueryFilter 相同；raw/source/line_no 可定位原始分段
+    for row in store.rows(event="http.*", kv="status>=400", limit=20):
+        print(row.source, row.line_no, row.event.name, row.event.kv)
+
+    stats = store.stats()
+    print(inserted, stats.events, stats.sources, stats.from_ns, stats.to_ns)
+    print(store.sources()[0].offset, store.sources()[0].line_no)
+```
+
+`Store.sync(source, batch_size=512, seek_end=False)` 支持单文件；目录入口是
+`sync_dir`。坏 JSON/空行/超过 8 MiB 的超长行推进 offset 且不会卡住后续行；
+同源文件变短视为截断，删除旧行并从 0 重放（`truncated=True`）；`seek_end`
+只跳过尚无 ingest 状态的新源。`Store.query/scan/rows` 固定按 `(ts_ns, id)`
+排序，`Store.stats()` 返回 `BridgeStats`，`Store.sources()` 返回
+`SourceInfo`，失败抛 `BridgeError`。完整说明与 Go/CLI 互操作命令见
+[`docs/python-sdk/bridge.md`](../../docs/python-sdk/bridge.md)。
 
 端到端运维示例（T-17）覆盖配置自检、并发写入与 SLO 报表。每个脚本都会自己
 写入确定性数据、调用 `close()`，再用 `Reader`/`stats()` 读回：
@@ -466,6 +501,8 @@ SDK 主动抛出的错误都继承自 `TracekitError`，可以按具体类型处
 | `ErrInvalidConfig` | `TracekitError`、`ValueError` | `Tracer` / `Config.from_env` 的配置或环境变量非法 |
 | `ErrClosed` | `TracekitError`、`RuntimeError` | `close()` 之后调用 `flush()` |
 | `QueryError` | `TracekitError`、`ValueError` | 坏段/坏行、非法过滤、`since > until` |
+| `ExportError` | `TracekitError`、`RuntimeError` | 导出格式/列非法、目标已存在或写入失败 |
+| `BridgeError` | `TracekitError`、`RuntimeError` | SQLite 历史桥打开/schema 版本/同步/查询失败或操作已关闭 `Store` |
 
 ```python
 from tracekit_embed import QueryError, TracekitError
@@ -548,6 +585,11 @@ print("%d %d %d %g" % (row.events, row.samples, row.skipped, row.value))
   原子写）。索引文件与 Go/CLI 共用 `.tracekit-index.json`；Python 导出的
   `jsonl` 按 Go `Event.MarshalJSON` 字段规则渲染，可直接与 Go/CLI 对照。
   详见 [`docs/python-sdk/cache-export.md`](../../docs/python-sdk/cache-export.md)。
+- 历史桥也已与 Go 对齐：`tracekit_embed.bridge.Store` 共用 Go
+  `bridge.Store` 的 SQLite schema v1 与 `ingest_state`，支持增量/幂等
+  `sync`/`sync_dir`、截断重放、`seek_end`、`rows`/`scan`/`query`、`stats`
+  与 `sources`；仅用标准库 `sqlite3`。详见
+  [`docs/python-sdk/bridge.md`](../../docs/python-sdk/bridge.md)。
 
 ## 常见错误
 
@@ -646,6 +688,9 @@ PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -t sdk/py
   兼容基类与子模块重导出同一对象。
 - `test_typing.py`：`py.typed` 随包发布、所有函数完整标注、`__all__` 可解析、
   读侧 helper 返回具体类型而非 `Any`。
+- `test_bridge.py`：SQLite 历史桥的幂等/增量/重开、半行、坏行/空行/超长行、
+  截断重放、`sync_dir`/`seek_end`、过滤器与 NDJSON 一致性、`(ts_ns, id)`
+  排序与 `raw/source/line_no`、`stats`/`sources`、schema 版本拒绝与示例。
 - `test_readme_snippets.py`：编译 README 全部 Python 代码块，并真实运行两个
   自包含 quickstart 片段，断言落盘事件与数值类型。
 - `test_doctests.py`：运行 `_read.py`/`_tracer.py` 的模块 doctest，保证文档
@@ -655,4 +700,6 @@ PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -t sdk/py
 
 互相兼容性由仓库根目录的 Go 测试双向验证：`TestPythonSDKInterop` 用
 Python 写、Go 读；`TestPythonReadSDKInterop` 用 Go 写、Python 读；
-`TestPythonSDKNDJSONFieldAlignment` 逐行比较两种写入端的顶层字段顺序。
+`TestPythonSDKNDJSONFieldAlignment` 逐行比较两种写入端的顶层字段顺序；
+`TestPythonBridgeInterop` 双向验证 Go `bridge.Open` 与 Python
+`tracekit_embed.bridge.Store` 对同一 SQLite 库的 sync/query/stats/sources。

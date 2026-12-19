@@ -107,7 +107,8 @@ Unix 时间或 `10m` 这类相对时间）、`min_level`/`levels`、`event` 通�
 - `close()` 幂等；关闭后 `emit` 抛 `ErrClosed`。
 - `stats()` 返回 `emitted/written/dropped/rejected/ring_len/...`；满 ring 时
   `dropped` 精确计数。
-- 非法配置抛 `ErrInvalidConfig`，过滤/参数错误抛 `QueryError`。
+- 非法配置抛 `ErrInvalidConfig`，过滤/参数错误抛 `QueryError`，SQLite 历史桥
+  的打开/同步/查询错误抛 `BridgeError`。
 - 读侧默认在坏行上抛 `QueryError`；设 `skip_bad=True` 可跳过并继续。
 
 详见 [生命周期与关闭语义](../t06-python-sdk.md) 与
@@ -133,6 +134,8 @@ Python 写路径约 122k–126k events/s（内存）、121k–124k（落盘）�
 - [读侧契约](../sdk-py-contract.md)：stats、tail 顺序、聚合排序、CSV 与异常。
 - [索引缓存与流式导出](cache-export.md)：`Reader.build_index`/`load_index`、
   `SegmentIndex.save`、`Reader.export/export_file`、gzip/取消/原子写。
+- [SQLite 历史桥](bridge.md)：`tracekit_embed.bridge.Store` 增量 sync、与 Go
+  共享 schema v1 的历史查询/统计及双向互操作，仅用标准库 `sqlite3`。
 - [跨语言 SDK 设计](../t12-sdk.md)：为什么以 NDJSON 为唯一契约。
 - [Python API 参考](../api-reference/python.md)：公开符号、签名与默认值。
 - [SDK 接入 5 步](../sdk-quickstart.md)：Go/Python 共同的最小接入路径。

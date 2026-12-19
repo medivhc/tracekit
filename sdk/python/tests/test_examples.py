@@ -272,6 +272,12 @@ class ExamplesRunnableTest(unittest.TestCase):
             self.assertIn("acme.issue.start", names)
             self.assertIn("acme.issue.done", names)
 
+            bridge = Path(tmp) / "bridge"
+            proc = _run("sdk/python/examples/bridge_demo.py", "--dir", bridge)
+            self.assertIn("synced=4 inserted=4", proc.stdout)
+            self.assertIn("http.*=2", proc.stdout)
+            self.assertTrue((bridge / "bridge.db").is_file())
+
             worker = Path(tmp) / "worker"
             proc = _run("example/ecosystem/worker.py", "--dir", worker)
             self.assertIn("worker: wrote NDJSON", proc.stdout)

@@ -114,3 +114,12 @@ class ExportError(TracekitError, RuntimeError):
     errors returned by Go ``tracekit.Export``/``ExportFile`` while keeping
     malformed-segment failures as :class:`QueryError`.
     """
+
+
+class BridgeError(TracekitError, RuntimeError):
+    """Raised when the SQLite bridge cannot open, sync or query its database.
+
+    Mirrors the errors returned by the Go ``bridge`` package. Invalid query
+    filters still raise :class:`QueryError`, and malformed NDJSON lines are
+    skipped during ``sync`` exactly like the Go ingester.
+    """

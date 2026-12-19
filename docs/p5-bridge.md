@@ -12,7 +12,7 @@ NDJSON 分段适合 `tail -f` 实时观察，但跨天保留、按级别/事件/
 | --- | --- | --- |
 | ingest/query 实现 | [`bridge/store.go`](../bridge/store.go) | offset 事务、schema、批量插入、历史查询 |
 | CLI | [`cmd/tracekit/bridge.go`](../cmd/tracekit/bridge.go) | `sync / query / stats / info` |
-| 测试 | [`bridge/store_test.go`](../bridge/store_test.go)、[`cmd/tracekit/bridge_test.go`](../cmd/tracekit/bridge_test.go) | 幂等、半行、坏行、截断、过滤、watch |
+| 测试 | [`bridge/store_test.go`](../bridge/store_test.go)、[`cmd/tracekit/bridge_test.go`](../cmd/tracekit/bridge_test.go)、[Python `test_bridge.py`](../sdk/python/tests/test_bridge.py) | 幂等、半行、坏行、截断、过滤、watch；Go/Python 双向互操作见根目录 `python_bridge_test.go` |
 | 基准 | [`bridge/bench_test.go`](../bridge/bench_test.go) | 冷 ingest、全量/过滤查询 |
 | 数据 | [`docs/benchmarks.md`](benchmarks.md) §6 | 实测吞吐、磁盘占用 |
 
@@ -101,6 +101,35 @@ tracekit bridge info  --db ./trace.db                          # 每个源文件
 --since/--until/--last/--level`，见 [p1](p1-query-extras.md) 与
 [p2](p2-query-hardening.md)。`--raw` 输出原始行，其它情况输出重新编码的 JSONL。
 
+### 3.5 Python SDK 等价入口
+
+T-47 起 Python 也可直接读写同一 SQLite 文件（仅标准库 `sqlite3`）：
+
+```python
+from tracekit_embed.bridge import Store
+
+with Store("./trace.db") as store:
+    results = store.sync_dir("./out")          # 增量/幂等，或 sync(path, seek_end=True)
+    for row in store.rows(event="fwd.*", kv="len>=64", limit=20):
+        print(row.source, row.line_no, row.raw)
+    print(store.stats().to_dict())
+    print(store.sources())
+```
+
+`sync`/`sync_dir`、`rows`/`scan`/`query`、`sources`、`stats` 与 Go 的
+`Sync`/`SyncDir`、`Query`、`Sources`、`Stats` 同义；`QueryFilter` 参数完全相同，
+`raw`/`source`/`line_no` 可用于定位原始分段。示例
+[`sdk/python/examples/bridge_demo.py`](../sdk/python/examples/bridge_demo.py) 可
+直接运行：
+
+```bash
+PYTHONPATH=sdk/python python3 sdk/python/examples/bridge_demo.py --dir /tmp/tracekit-bridge-demo
+go run ./cmd/tracekit bridge stats --db /tmp/tracekit-bridge-demo/bridge.db --by event
+```
+
+完整语义、错误（`BridgeError`）与互操作验证见
+[Python SDK：SQLite 历史桥](python-sdk/bridge.md)。
+
 ## 4. 数据模型
 
 ```sql
@@ -171,6 +200,10 @@ WAL、`busy_timeout=5000`、`synchronous=NORMAL`、`foreign_keys=ON` 在 `Open`
 - 输出顺序固定为 `ts_ns, id`（NDJSON 是文件内顺序，跨文件按文件名）；
 - 只包含成功解码并入库的行（坏行在 ingest 阶段已丢弃）。
 
+Python `tracekit_embed.bridge.Store`（T-47）复用同一 schema、offset 与查询
+语义；两侧可同时指向同一数据库文件（遵守单写者约束），Go/Python
+`stats` 与 `sources` 字段一致。
+
 ## 7. 运维
 
 - **备份**：`sqlite3 trace.db ".backup '/backup/trace.db'"` 或在只读时刻执行
@@ -214,6 +247,7 @@ WAL、`busy_timeout=5000`、`synchronous=NORMAL`、`foreign_keys=ON` 在 `Open`
 | `TestBridgeSyncQueryStatsInfo` | CLI 全链路 |
 | `TestBridgeWatchFollowsAppends` | `--watch` 跟随追加并可取消 |
 | `TestBridgeRequiresFlags` | 缺参数/未知子命令报错 |
+| `TestPythonBridgeInterop`（根目录 `python_bridge_test.go`） | Go/Python 双向建库、查询、续 sync 与 stats/sources 一致性 |
 
 ## 10. 限制与后续
 
@@ -223,4 +257,6 @@ WAL、`busy_timeout=5000`、`synchronous=NORMAL`、`foreign_keys=ON` 在 `Open`
 - 单写者模型，不支持多 bridge 进程写同一库；跨机汇总留给后续 exporter/远端库。
 - 不做去重合并：同一条事件若出现在两个分段（例如手工复制文件），会按 source
   各存一份。
-- schema 升级目前只有 v1，未来变更需写迁移并提升 `user_version`。
+- schema 升级目前只有 v1，未来变更需写迁移并提升 `user_version`；Go 与 Python
+  两侧都拒绝 `user_version > 1` 的库。Python 桥同样不压缩 `raw`、不把 `kv`
+  下推为 SQLite JSON1 表达式，`kv` 过滤在解码后应用同一套 `QueryFilter.match`。

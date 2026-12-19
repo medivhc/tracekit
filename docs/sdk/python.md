@@ -249,6 +249,23 @@ Go/CLI 共用 `.tracekit-index.json`，导出支持 `jsonl`/`json-array`/`csv`�
 取消和原子写。完整示例见
 [Python SDK：段级索引缓存与流式批量导出](../python-sdk/cache-export.md)。
 
+需要跨天保留与即席 SQLite 查询时，用标准库驱动的
+`tracekit_embed.bridge.Store` 把分段增量、幂等地同步到与 Go `bridge.Store`
+共用的 SQLite schema v1，再调用与 `Reader` 同语义的 `query`/`scan`/`rows`：
+
+```python
+from tracekit_embed.bridge import Store
+
+with Store("./trace.db") as store:
+    store.sync_dir("./out")
+    warn = store.query(event="demo.*", min_level="warn", limit=20)
+    info = store.stats()
+    print(len(warn), info.events, info.sources)
+```
+
+完整的 ingest 规则、与 Go/CLI 双向互操作和限制见
+[Python SDK：SQLite 历史桥](../python-sdk/bridge.md)。
+
 ### 4.3 CLI 导出
 
 Python 写出的分段与 Go 完全一致，可以直接用 CLI：
@@ -320,6 +337,7 @@ PYTHONPATH=sdk/python python3 -m unittest discover \
 - [SDK 使用指南](README.md)
 - [Python API 参考](../api-reference/python.md)
 - [Python 读侧契约](../sdk-py-contract.md)
+- [Python SDK：SQLite 历史桥](../python-sdk/bridge.md)
 - [Python SDK README](../../sdk/python/README.md)
 - [跨语言线格式](../sdk-wire-contract.md)
 - [SDK 接入 5 步](../sdk-quickstart.md)
