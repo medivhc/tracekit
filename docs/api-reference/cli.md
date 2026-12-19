@@ -151,8 +151,14 @@ tracekit index --dir ./traces --check --json
 | `-n N` | 整数，默认 `10` | 初始匹配行数；`0` 只输出新事件 |
 | `--interval D` | duration，默认 `100ms` | 轮询间隔 |
 | `--project NAME` | 可重复/逗号分隔 | 读取 `<dir>/<project>/*.ndjson`；默认根 `./out` |
-| `--json` | 布尔 | 规范化 JSON，并带 `project` 归属 |
+| `--format` | `raw`（默认）、`jsonl`、`text`、`table`、`logfmt` | 逐条输出格式；`jsonl` 与 `query` 规范编码一致，`text`/`table`/`logfmt` 复用查询格式化器，`table` 启动时写一次表头 |
+| `--json` | 布尔 | `--format jsonl` 的别名；规范化事件 JSON，并在 `--project` 时附 `project` 归属 |
 | `--level LEVEL` | 同 §1 | 最低级别 |
+
+`raw` 原样回放匹配到的 NDJSON 行；`--format json`/`ndjson` 是 `jsonl` 的别名，
+与 `--json` 一样重新编码为规范字段顺序。`--json` 不能与其它 `--format` 同时给出。
+实时流没有结束边界，因此 `tail` 不接受容器格式 `json-array`/`csv`（`--format`
+校验在写出任何内容前失败，退出码 `1`）。
 
 ## 5. `bridge`
 
@@ -203,6 +209,9 @@ tracekit query --dir ./traces --event 'queue.*' --stats > matches.jsonl
 
 # 先看量和分布
 tracekit stats --dir ./traces --by event --top 10
+
+# 最近 5 条告警快照，表格扫读
+tracekit tail --dir ./traces --follow=false -n 5 --level warn --format table
 
 # 实时跟随并只保留入站队列
 tail -f /var/log/tracekit/*.ndjson \

@@ -11,6 +11,19 @@ version and remains `1`.
 
 ### Added
 
+- CLI `tail` 输出格式对等（T-50）：`tracekit tail` 新增
+  `--format raw|jsonl|text|table|logfmt`（默认 `raw` 原样回放），其余四种格式复用
+  `query` 对应输出逐字节一致（`text`/`table`/`logfmt` 直接复用查询格式化器）；`table` 在启动时
+  只写一次表头。`--json` 保持 `--format jsonl` 的别名并在 `--project` 时附加顶层
+  `project` 归属；`json`/`ndjson` 是 `jsonl` 别名。`--json` 与其他 `--format`
+  冲突、`json-array`/`csv` 因持续流没有结束边界而不支持，均在写出任何内容前以
+  退出码 `1` 失败。新增 `TestTailFormatsMatchQueryOutput`、
+  `TestTailFormatValidationAndJSONCompatibility`、
+  `TestTailFormatProjectAttributionAndAliases`、`TestTailExplicitRawPreservesLine`
+  与 `TestTailFollowFormatTableWritesHeaderOnce`，并同步顶层 usage、CLI API 参考、
+  query CLI 指南、`docs/query-stats-tail-agg.md`、`docs/query-examples.md` 与
+  `docs/contract-matrix.md`；不改变默认 `raw` 回放、过滤/跟随顺序或 NDJSON `v:1`。
+
 - SQLite 历史桥基准与契约复核（T-50）：`bridge` 新增
   `BenchmarkBridgeQueryWithStatsFixedWorkload`（20k 固定语料，覆盖候选行/命中
   计数与 `Query` 同档时间/分配）；`bench/cli` 新增 `-suite query|bridge|all`，

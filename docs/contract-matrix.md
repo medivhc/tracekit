@@ -148,6 +148,9 @@ NDJSON，再由 Go SDK 跑全部字段算子，确保编码端与读取端没有
    优先的取舍，不是线格式差异。
 8. **tail 只在 CLI**：两套 SDK 都不提供 `tail` API；Python 写出的分段可直接
    用 `tracekit tail --follow=false` 做快照，顺序与 `Reader.scan()` 一致。
+   `tail --format raw`（默认）原样回放匹配行，`jsonl`/`text`/`table`/`logfmt`
+   与 `query` 对应格式逐字节一致，`--json` 等价于 `--format jsonl` 并附带项目归属；
+   `json-array`/`csv` 需要有限结果集，不适用于持续跟随。
 
 ## 4. 验证命令
 

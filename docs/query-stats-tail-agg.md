@@ -69,8 +69,10 @@ level	info=1347 debug=566 warn=66 error=21
 
 `tail` 默认持续跟随（`-f=true`），`-n` 是初始匹配行数；用 `-f=false` 可做
 **有界快照**后退出。`--last` 不支持，快照请用 `-n`（`--since`/`--until` 仍可用）。
-没有 `--format` 参数：默认原样回放匹配的 JSON 行，`--json` 会重新序列化并在顶层
-附加 `project` 归属字段。
+默认 `--format raw` 原样回放匹配的 JSON 行，另有 `jsonl`、`text`、`table`、
+`logfmt`，输出与 `query` 对应格式逐字节一致；`--json` 是 `--format jsonl` 的别名，
+会重新序列化并在顶层附加 `project` 归属字段。实时流没有结束边界，所以不接受
+`json-array`/`csv`。
 
 ### 2.1 最近 5 条 warn 及以上（快照）
 
@@ -109,6 +111,23 @@ golden diff 请用 `-f=false` 快照。
 
 `--project NAME` 读取 `<dir>/NAME/*.ndjson`，可重复或逗号分隔；不写 `--dir` 时
 默认从 SDK 输出根 `./out` 下按项目查找。
+
+### 2.5 输出格式与 `query` 对齐
+
+`--format text|table|logfmt|jsonl` 与 `query` 对应格式逐字节一致；默认 `raw`
+保留原始行，`--json` 等价于 `--format jsonl`。表格快照会先输出一行表头：
+
+```bash
+./bin/tracekit tail --dir ./traces -f=false -n 3 --event 'queue.*' --format table
+```
+
+```bash
+./bin/tracekit tail --dir ./traces -f=false -n 2 --level warn --format logfmt
+```
+
+实时流没有结束边界，`json-array`/`csv` 这类容器格式会被拒绝；脚本消费优先用
+`--format logfmt` 或 `--json`。`table` 表头只在启动时写一次，长事件名会推后右侧
+列。
 
 ## 3. agg：用聚合代替逐条翻日志
 

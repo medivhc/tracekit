@@ -3016,10 +3016,12 @@ Go/Python 的精确过滤下推与查询结果由双端单测、`TestPythonBridg
 
 ## 33. T-50 历史桥 `bridge query` 基准与 T-49 契约复核
 
-> 日期：2026-12-19，分支 `t50-par-sdk`，基于 `origin/main@702c410`；
+> 日期：2026-12-19，分支 `t50-next`，基于 `origin/main@702c410`；
 > 环境 Go 1.23.1 / Linux 5.15（i7-12700，20 逻辑核）。范围：Go 固定负载
 > `QueryWithStats` 基准、`bench/cli` 的 `bridge` 端到端套件与 T-49 文档/契约
-> 矩阵复核；不改变运行时、SQLite schema v1、NDJSON `v:1` 或 `baseline.json`。
+> 矩阵复核；同一 T-50 分支另加 CLI `tail --format` 输出格式对等（功能/文档，
+> 不涉及性能口径）。不改变运行时、SQLite schema v1、NDJSON `v:1` 或
+> `baseline.json`。
 
 ### 33.1 T-49 `bridge query --stats` 文档与契约矩阵复核
 

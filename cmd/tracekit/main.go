@@ -126,7 +126,9 @@ Tail flags:
   --interval D       poll interval (default 100ms)
   --project NAME     project subdirectory under --dir, repeatable/comma-separated
                      (reads <dir>/<project>/*.ndjson; default dir ./out)
-  --json             canonical JSON output with "project" attribution
+  --format FORMAT    raw (default) | jsonl | text | table | logfmt
+                     (jsonl/text/table/logfmt match query's formatters)
+  --json             alias for --format jsonl; adds "project" attribution
   --level LEVEL      minimum level (same semantics as query/stats)
 `)
 }

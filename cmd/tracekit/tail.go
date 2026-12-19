@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strings"
 	"time"
 
 	"medivhc/tracekit"
@@ -42,13 +44,30 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 	interval := fs.Duration("interval", 100*time.Millisecond, "poll interval")
 	var projects stringList
 	fs.Var(&projects, "project", "project subdirectory under --dir (repeatable/comma-separated)")
-	asJSON := fs.Bool("json", false, "emit normalized JSON with project attribution")
+	formatFlag := fs.String("format", "raw", "output format: raw|jsonl|text|table|logfmt")
+	asJSON := fs.Bool("json", false, "emit normalized JSON with project attribution (alias for --format jsonl)")
 	if stop, err := parseSubcommand(fs, args); err != nil {
 		return err
 	} else if stop {
 		return nil
 	}
 	o.files = append(o.files, fs.Args()...)
+	formatSet := false
+	fs.Visit(func(fl *flag.Flag) {
+		if fl.Name == "format" {
+			formatSet = true
+		}
+	})
+	format, err := normalizeTailFormat(*formatFlag)
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		if formatSet && format != "jsonl" {
+			return fmt.Errorf("--json cannot be combined with --format %s", quoteDiag(*formatFlag))
+		}
+		format = "jsonl"
+	}
 
 	projectNames, projectSet, err := parseProjects(projects)
 	if err != nil {
@@ -74,7 +93,7 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 			return err
 		}
 	}
-	tf := &tailFormatter{filter: &f, projects: projectSet, asJSON: *asJSON}
+	tf := &tailFormatter{filter: &f, projects: projectSet, outputFormat: format}
 	if *interval <= 0 {
 		return fmt.Errorf("--interval must be positive")
 	}
@@ -84,6 +103,11 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 
 	out := bufio.NewWriterSize(stdout, 64<<10)
 	defer out.Flush()
+	if format == "table" {
+		if err := writeEventTableHeader(out); err != nil {
+			return err
+		}
+	}
 
 	offsets := make(map[string]int64)
 	if *n > 0 {
@@ -270,11 +294,30 @@ func readChunk(name string, offset, size int64, fn func(line []byte)) (int64, in
 	}
 }
 
+// normalizeTailFormat validates the streaming output format. raw preserves
+// the original NDJSON line; the remaining formats re-encode or present each
+// matched event, matching "tracekit query --format". json-array and csv are
+// intentionally absent because tail may follow forever and emits one record
+// at a time.
+func normalizeTailFormat(raw string) (string, error) {
+	format := strings.ToLower(strings.TrimSpace(raw))
+	switch format {
+	case "", "raw":
+		return "raw", nil
+	case "jsonl", "ndjson", "json":
+		return "jsonl", nil
+	case "text", "table", "logfmt":
+		return format, nil
+	default:
+		return "", fmt.Errorf(`--format: unknown %s (want "raw", "jsonl", "text", "table", or "logfmt")`, quoteDiag(raw))
+	}
+}
+
 // tailFormatter decodes each line once and returns the bytes to print.
 type tailFormatter struct {
-	filter   *tracekit.QueryFilter
-	projects map[string]struct{}
-	asJSON   bool
+	filter       *tracekit.QueryFilter
+	projects     map[string]struct{}
+	outputFormat string
 }
 
 func (t *tailFormatter) format(name string, line []byte) ([]byte, bool, error) {
@@ -292,14 +335,34 @@ func (t *tailFormatter) format(name string, line []byte) ([]byte, bool, error) {
 			return nil, false, nil
 		}
 	}
-	if !t.asJSON {
+	switch t.outputFormat {
+	case "raw":
 		return line, true, nil
+	case "jsonl":
+		out, err := annotateEvent(ev, project)
+		if err != nil {
+			return nil, false, err
+		}
+		return out, true, nil
+	case "text":
+		return tailRender(func(w io.Writer) error { return writeEventText(w, &ev) })
+	case "table":
+		return tailRender(func(w io.Writer) error { return writeEventTable(w, &ev) })
+	case "logfmt":
+		return tailRender(func(w io.Writer) error { return writeEventLogfmt(w, &ev) })
+	default:
+		return nil, false, fmt.Errorf("tail: unsupported format %s", quoteDiag(t.outputFormat))
 	}
-	out, err := annotateEvent(ev, project)
-	if err != nil {
+}
+
+// tailRender runs a query formatter and trims its trailing newline; callers
+// append exactly one newline per record.
+func tailRender(render func(io.Writer) error) ([]byte, bool, error) {
+	var buf bytes.Buffer
+	if err := render(&buf); err != nil {
 		return nil, false, err
 	}
-	return out, true, nil
+	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), true, nil
 }
 
 // annotateEvent renders ev as its canonical NDJSON shape and injects the

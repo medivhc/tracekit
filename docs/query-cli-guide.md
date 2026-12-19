@@ -117,6 +117,12 @@ tracekit query --dir ./traces --last 10m
 `jsonl` 的别名，保持旧脚本兼容。扫描顺序、并列排序、KV key 顺序与重复运行的
 逐字节稳定性见[查询输出稳定性](query-output-stability.md)。
 
+`tail` 默认 `--format raw`（原样回放匹配的 NDJSON 行），另支持 `jsonl`、`text`、
+`table`、`logfmt`，输出与 `query` 对应格式逐字节一致（`text`/`table`/`logfmt`
+直接复用查询格式化器）；`--json` 等价于 `--format jsonl`，并在 `--project` 时附带顶层
+`project` 字段。`tail` 不提供 `json-array`/`csv`：持续流没有结束边界，无法写
+数组闭合符或一次性表头之后的完整 CSV 容器；`table` 只在启动时写一次表头。
+
 `csv` 的列固定为 `ts,ts_ns,level,event,trace,span,parent,kv`。任意 kv 字段
 无法安全地摊平成固定列，因此整张 kv 表作为紧凑 JSON 放在最后一列，保证导出
 不丢字段、列顺序稳定。空结果仍输出表头。
@@ -610,7 +616,7 @@ tracekit bridge info  --db ./trace.db --json
 | `--last cannot be combined with --since or --until` | 三种时间写法互斥 |
 | `--group-by requires --agg` / `--top requires --agg` / `--top requires --group-by` | 分组只作用于聚合，且 `--top` 需要分组维度 |
 | `--group-by: unknown "service"` | 维度只能是 `level/event/trace/span/parent/kv:KEY` |
-| `--format: unknown "xlsx"` | 支持 `jsonl/json-array/csv/text/table/logfmt` |
+| `--format: unknown "xlsx"` | `query` 支持 `jsonl/json-array/csv/text/table/logfmt`；`tail` 支持 `raw/jsonl/text/table/logfmt` |
 | `stdin ("-") must be the only source` | 不要同时给 `-` 和 `--dir`/其它文件 |
 | `stdin:1: ...` / `file:line: ...` | 坏 JSON；修复数据或用 `--skip-bad` |
 | 查询结果为空但路径存在 | 条件确实没命中；用 `stats` 看事件名/级别，先放宽时间窗和 `--kv` |

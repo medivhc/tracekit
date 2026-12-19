@@ -231,6 +231,9 @@ zcat /var/log/tracekit/old.ndjson.gz \
 
 # 跟随单个项目子目录
 ./bin/tracekit tail --dir /var/log/tracekit --project platoon --level warn
+
+# 最近 5 条告警快照，直接以表格扫读（--format 与 query 对齐）
+./bin/tracekit tail --dir ./traces -f=false -n 5 --level warn --format table
 ```
 
 ## 7. SQLite 历史库
