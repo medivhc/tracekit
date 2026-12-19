@@ -124,8 +124,8 @@ go test -run '^$' -bench 'Benchmark(Scan|ScanFiltered|Query|QueryLimit100)$' \
 - `Limit=100` 提前停止，**约 1.2k–2.2k QPS**，内存降到约 303 KB/op；适合
   “只看最近/前 N 条”的排障路径。它仍按顺序解码到第 100 个匹配，片段越大、
   `--level` 过滤越稀，QPS 越低。
-- 过滤在解码后应用，因此 `ScanFiltered` 与 `Scan` 成本接近；下一步若要提高
-  全量 QPS，可在解码前做行级预筛选（当前未实现）。
+- 过滤在解码后应用，因此 `ScanFiltered` 与 `Scan` 成本接近；T-53 已将非命中
+  事件的 `kv` map 解码延迟到头部过滤命中之后（见 §36），行级预筛选仍未实现。
 - 查询是离线/诊断路径，不是热路径；QPS 数字对页缓存、CPU 频率和 GC 很敏感。
 
 ## 3. Python embed SDK
@@ -3325,3 +3325,53 @@ go run ./bench/cli -dir /tmp/tracekit-bridge-bench-t52 -suite bridge -count 3 -k
 - `bench/cli -suite bridge` 覆盖六种输出格式与格式化 `--stats` 对照，实测无
   额外分配/稳定回归类异常；所有新增场景均为趋势数据，`baseline.json` 不变。
 - 本轮不改变运行时行为、SQLite schema v1 或 NDJSON `v:1`。
+
+## 36. T-53 Scan 按头部过滤延迟解码 `kv`
+
+> 日期：2026-12-19，分支 `t53-next`，基于 `origin/main@4209563`；
+> 环境 Go 1.23.1 / Linux amd64（i7-12700，20 逻辑核）。
+> 范围：查询读侧优化，不改变 NDJSON `v:1`、公开 API 或错误语义。
+
+### 36.1 实现与等价性
+
+`scanFile` 先用 `decodeWireHeader` 对整行执行 `json.Unmarshal`（完整 JSON 语法
+校验保持不变，畸形行仍在同一 `文件:行号` 失败并计入 `BadLines`），只构造顶层
+`Event`，不立即把 `kv` 解成 `map[string]any`。随后先执行
+`QueryFilter.matchHeader`（时间窗、级别、trace/span/parent、事件名）；未命中直接
+跳过，命中且无 `--kv` 过滤时才 `attachKV`；存在 `kv` 过滤时也先过头部过滤，
+再解码 `kv` 并 `matchKV`，交付回调的事件始终带完整 `kv`。`DecodeLine` /
+`DecodeLineAt` 继续立即填充 `kv`，非对象 `kv` 仍忽略且不报错。
+
+新增 `decode_lazy_test.go`：
+
+- `TestScanLazyKVDecodeFillsMatchesAndKeepsKVFilters`：头部过滤、`kv` 过滤、
+  组合过滤的命中集合与 `kv`（含 `json.Number`）完整保留。
+- `TestScanLazyKVDecodeStillReportsMalformedLines`：畸形行即使不满足事件过滤也在
+  严格模式同一行号报错；`--skip-bad` 正确累计 `Lines`/`BadLines`/`Skipped`/
+  `Matched`，后续命中仍带 `kv`。
+- `TestScanLazyKVDecodeKeepsNonObjectKVBehavior`：`kv` 为非对象或缺失时保持
+  `KV == nil` 的历史行为。
+
+### 36.2 基准对照
+
+```bash
+go test -run '^$' -bench 'Benchmark(Scan|ScanFiltered)$' -benchmem \
+  -benchtime=500ms -count=3 .
+```
+
+同一机器、同一 20,000 事件语料（10% `warn`，`ScanFiltered` 为
+`--level warn --event 'bench.*'` 等价过滤）修改前后各跑 3 次：
+
+| 基准 | 版本 | 中位耗时（范围） | 处理吞吐（中位） | B/op | allocs/op |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `BenchmarkScan` | 修改前 | 66.59 ms（65.22–66.99） | 300k events/s | 40.9 MB | 640,013 |
+| `BenchmarkScan` | 修改后 | 65.36 ms（63.35–66.00） | 306k events/s | 40.9 MB | 640,013 |
+| `BenchmarkScanFiltered` | 修改前 | 67.99 ms（66.55–68.58） | 294k events/s | 40.9 MB | 640,013 |
+| `BenchmarkScanFiltered` | 修改后 | 57.52 ms（42.73–60.90） | 348k events/s | 16.3 MB | 298,021 |
+
+- 全量 `Scan` 每条都命中并交付 `kv`，与修改前同档；过滤扫描只在 10% 命中时
+  解码 `kv`，分配量稳定下降约 60%（40.9 MB → 16.3 MB）、分配次数下降约 53%
+  （640k → 298k），耗时在共享机器上有波动但中位下降约 15%。
+- 仍保留每行完整 JSON 语法校验，因此严格模式的坏行诊断和 `SkipBad` 计数不会
+  因预筛选被掩盖；Python 读侧仍按整行 `json.loads` 解码，本轮不改变 Python SDK。
+- 绝对耗时只作趋势记录；不改既有 10% 门禁或 `bench/baseline.json`。

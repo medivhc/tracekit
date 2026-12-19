@@ -2,7 +2,6 @@ package tracekit
 
 import (
 	"bufio"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -21,11 +20,12 @@ func Files(f QueryFilter) ([]string, error) {
 // DecodeLine parses one NDJSON event line in the format written by the
 // segment sink. It is safe to call on a line that does not end in a newline.
 func DecodeLine(line []byte) (Event, error) {
-	var w wireEvent
-	if err := json.Unmarshal(line, &w); err != nil {
+	w, ev, err := decodeWireHeader(line)
+	if err != nil {
 		return Event{}, err
 	}
-	return w.toEvent(), nil
+	w.attachKV(&ev)
+	return ev, nil
 }
 
 // DecodeLineAt parses one NDJSON line and prefixes decode errors with
@@ -138,8 +138,9 @@ func scanFile(name string, f *QueryFilter, fn func(Event) error, stats *ScanStat
 			continue
 		}
 		stats.Lines++
-		ev, err := DecodeLineAt(raw, name, line)
+		w, ev, err := decodeWireHeader(raw)
 		if err != nil {
+			err = fmt.Errorf("%s:%d: %w", name, line, err)
 			stats.BadLines++
 			if f.SkipBad {
 				stats.Skipped++
@@ -147,8 +148,18 @@ func scanFile(name string, f *QueryFilter, fn func(Event) error, stats *ScanStat
 			}
 			return err
 		}
-		if !f.match(ev) {
+		if !f.matchHeader(ev) {
 			continue
+		}
+		// Decode kv only after header filters pass, and only for delivered
+		// matches when no kv filter needs it first.
+		if len(f.KV) > 0 {
+			w.attachKV(&ev)
+			if !f.matchKV(ev) {
+				continue
+			}
+		} else {
+			w.attachKV(&ev)
 		}
 		if err := fn(ev); err != nil {
 			return err
