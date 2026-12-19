@@ -11,6 +11,14 @@ version and remains `1`.
 
 ### Added
 
+- 五项目覆盖矩阵刷新与严格门禁（T-46）：把 `testdata/wt-coverage.json`
+  从落后的 `wt-tracekit` 分支快照切换到五个下游的 `origin/main`
+  （`b8d38b6`、`e144388`、`14d5dfd`、`a22e600`、`5048c2d`），关闭
+  tun-cake/fwdstack 的目录缺口，以 `session.complete`/`provider.chat_stream`
+  替换 agent-runtime 旧事件，并把 `api.request` 计入真实 trace 事件；
+  `TestWTCoverageMatrix` 固定检查 `branch=origin/main`、
+  `head==origin_head==main_head` 与 `reachable_from_main`。详见
+  [`docs/wt-coverage-audit.md`](docs/wt-coverage-audit.md) §16。
 - 跨平台三平台矩阵补齐（T-45，承接 v0.4 起的 W-40 交付线）：CI `native`
   矩阵新增 `macos-latest`，`python-sdk` 作业扩展为
   Linux/macOS/Windows 三平台矩阵；新增 `scripts/macos-smoke.sh`，并让

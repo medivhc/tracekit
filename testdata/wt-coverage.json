@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-14",
-  "method": "Read-only git archive of each downstream wt-tracekit branch; every listed event is a quoted trace event literal in non-test production code. Category coverage is checked by TestWTCoverageMatrix; scripts/verify-wt-coverage.py re-runs the literal check against local checkouts.",
+  "generated_at": "2026-12-19",
+  "method": "Read-only git audit of each downstream origin/main snapshot; every listed event is a quoted trace event literal in non-test production code. Category coverage is checked by TestWTCoverageMatrix; scripts/verify-wt-coverage.py replays the recorded snapshot commit and scripts/verify-wt-regression.py checks current origin/main.",
   "audit_doc": "docs/wt-coverage-audit.md",
   "catalog": "testdata/event-catalog.json",
   "categories": {
@@ -15,10 +15,10 @@
     {
       "name": "platoon",
       "language": "python",
-      "branch": "wt-tracekit",
-      "head": "e5ca859",
-      "origin_head": "",
-      "main_head": "6aeacbd",
+      "branch": "origin/main",
+      "head": "b8d38b6",
+      "origin_head": "b8d38b6",
+      "main_head": "b8d38b6",
       "reachable_from_main": true,
       "pin": "0.2.0",
       "source_paths": ["src/platoon"],
@@ -35,122 +35,119 @@
       "gaps": [
         "Only A/B/E: no queue/backpressure or external-I/O events.",
         "httpapi.py has no http.request.* events, so request latency and 4xx/5xx are invisible.",
-        "lifecycle.start/stop are not asserted explicitly by the e2e tracing test.",
-        "The local wt-tracekit branch has no origin counterpart; production still falls back to the vendored 0.2.0 SDK."
+        "Production still falls back to the vendored 0.2.0 SDK; upstream v0.5.0 upgrade is pending."
       ]
     },
     {
       "name": "tun-cake",
       "language": "go",
-      "branch": "wt-tracekit",
-      "head": "9d36a3b",
-      "origin_head": "9d36a3b",
-      "main_head": "04b26a1",
+      "branch": "origin/main",
+      "head": "e144388",
+      "origin_head": "e144388",
+      "main_head": "e144388",
       "reachable_from_main": true,
-      "pin": "vendored@440a926",
+      "pin": "vendored 0.3.0 (third_party/tracekit)",
       "source_paths": ["cmd", "internal"],
       "categories": {
         "A": ["session.start", "session.stop"],
+        "B": ["flow.new", "flow.close"],
         "C": ["queue.enqueue", "queue.dequeue", "queue.drop", "queue.mark", "queue.empty", "tin.select"],
+        "D": ["runtime.export"],
         "E": ["engine.error", "runner.error", "session.error"]
       },
       "catalog": {
         "expected": 7,
-        "missing": ["flow.new", "runtime.export"]
+        "missing": []
       },
       "test": "go test ./internal/trace ./internal/engine -run 'TestKitObserverEmitsCategories|TestTracekitEngineSmoke' -count=1 (2 packages ok)",
       "gaps": [
-        "Branch is behind main: flow.new and runtime.export are only on main.",
-        "third_party/tracekit is a copy of 440a926, older than v0.4, and go.mod replaces medivhc/tracekit with it.",
-        "No D-category external-I/O events."
+        "third_party/tracekit is still a vendored 0.3.0 copy (older than v0.4/v0.5) and go.mod replaces medivhc/tracekit with it.",
+        "All 7 catalog event literals are present on origin/main after flow.new and runtime.export were added; dependency upgrade remains pending."
       ]
     },
     {
       "name": "agent-runtime",
       "language": "go",
-      "branch": "wt-tracekit",
-      "head": "cfcde1a",
-      "origin_head": "032d9ec",
-      "main_head": "2fa59ce",
-      "reachable_from_main": false,
-      "pin": "v0.0.0 (replace ../tracekit)",
+      "branch": "origin/main",
+      "head": "14d5dfd",
+      "origin_head": "14d5dfd",
+      "main_head": "14d5dfd",
+      "reachable_from_main": true,
+      "pin": "v0.5.0 (replace github.com/medivhc/tracekit)",
       "source_paths": ["cmd", "internal"],
       "categories": {
         "A": ["process.start", "process.stop", "engine.start", "engine.recover", "engine.worker.start", "engine.worker.stop"],
-        "B": ["session.create", "session.status", "session.end", "session.cancel", "turn.enqueue", "turn.claim", "turn.finish", "engine.turn.start"],
+        "B": ["session.create", "session.status", "session.complete", "session.recover", "session.cancel", "turn.enqueue", "turn.claim", "turn.finish", "engine.turn.start"],
         "C": ["engine.backpressure", "turn.enqueue", "turn.claim", "turn.claim.empty"],
-        "D": ["tool.call", "tool.result", "tool.denied", "tool.error", "tool.cancelled", "provider.request", "provider.response", "provider.error", "provider.retry", "provider.first_delta"],
+        "D": ["api.request", "tool.call", "tool.result", "tool.denied", "tool.error", "tool.cancelled", "provider.request", "provider.response", "provider.error", "provider.retry", "provider.chat_stream"],
         "E": ["session.create.failed", "session.status.rejected", "session.cancel.failed", "session.recover.failed", "engine.recover.failed", "engine.turn.finish_failed", "turn.enqueue.failed", "turn.claim.failed", "turn.finish.failed", "turn.finish.persist_failed", "tool.error", "provider.error"]
       },
       "catalog": {
         "expected": 6,
-        "missing": ["api.request"],
-        "audit_only": ["api.request"],
-        "note": "api.request exists only as an audit Action in this branch, not as a tracing.Event."
+        "missing": []
       },
-      "test": "go test ./internal/tracing ./internal/session ./internal/tools ./internal/provider/openai ./internal/engine with a temporary go.work (5 packages ok)",
+      "test": "go test ./internal/tracing ./internal/session ./internal/tools ./internal/provider/openai ./internal/engine (5 packages ok)",
       "gaps": [
-        "Local wt-tracekit is 16 commits ahead of origin/wt-tracekit and is not pushed.",
-        "go.mod still replaces medivhc/tracekit with ../tracekit, so a clean clone cannot build.",
-        "process.start and process.stop each start a new context.Background trace instead of sharing a process trace id.",
-        "api.request is audit-only on this branch; the trace event landed on main."
+        "The old wt-tracekit branch cfcde1a is not the current baseline; origin/main 14d5dfd reworked session/provider events.",
+        "session.end and provider.first_delta were replaced by session.complete and provider.chat_stream on main.",
+        "api.request is now a real tracing event; catalog coverage is 6/6."
       ]
     },
     {
       "name": "fwdstack",
       "language": "go",
-      "branch": "wt-tracekit",
-      "head": "de62409",
-      "origin_head": "de62409",
-      "main_head": "e51f607",
+      "branch": "origin/main",
+      "head": "a22e600",
+      "origin_head": "a22e600",
+      "main_head": "a22e600",
       "reachable_from_main": true,
       "pin": "v0.1.0",
       "source_paths": ["cmd", "internal"],
       "categories": {
-        "A": ["trace.start", "trace.stop"],
-        "B": ["route.add", "route.remove", "route.replace", "route.lookup_miss", "udp.endpoint.bind", "udp.endpoint.close"],
+        "A": ["trace.start", "trace.stop", "dataplane.start", "dataplane.stop", "iface.open", "iface.close"],
+        "B": ["route.add", "route.remove", "route.replace", "route.lookup_miss", "udp.endpoint.bind", "udp.endpoint.close", "tcp.conn.recover"],
+        "C": ["icmp.rate_limited", "tcp.conn.limit_reached", "tcp.conn.rate_limited", "tcp.conn.listener_full"],
         "D": ["udp.mux.open", "udp.deliver", "udp.write", "icmp.echo", "icmp.error"],
-        "E": ["udp.deliver.error", "udp.write.error", "icmp.handle.error", "icmp.tx_error", "route.invalid", "route.add.conflict"]
+        "E": ["udp.deliver.error", "udp.write.error", "icmp.handle.error", "icmp.tx_error", "route.invalid", "route.add.conflict", "trace.degraded"]
       },
       "catalog": {
         "expected": 7,
-        "missing": ["trace.degraded", "tcp.conn.recover"]
+        "missing": []
       },
       "test": "go test ./internal/trace ./internal/udp ./internal/icmp ./internal/route -run 'Trace|Tracekit' -count=1 (4 packages ok)",
       "gaps": [
-        "cmd/fwdstack/main.go run() still returns errs.ErrNotImplemented; no production trace.New is called, so package-level events never reach disk.",
-        "Branch is behind main: trace.degraded and tcp.conn.recover are only on main.",
-        "No queue/backpressure/rate-limit category.",
-        "go.mod still pins medivhc/tracekit v0.1.0."
+        "go.mod still pins medivhc/tracekit v0.1.0; upstream v0.5.0 upgrade is pending.",
+        "CLI daemon mode (runDataplane) is wired, but forwarding pipeline assembly remains incomplete.",
+        "All 7 catalog events are present on origin/main, including trace.degraded and tcp.conn.recover."
       ]
     },
     {
       "name": "certwarden",
       "language": "go",
-      "branch": "wt-tracekit",
-      "head": "7e1e28a",
-      "origin_head": "7e1e28a",
-      "main_head": "ca564da",
+      "branch": "origin/main",
+      "head": "5048c2d",
+      "origin_head": "5048c2d",
+      "main_head": "5048c2d",
       "reachable_from_main": true,
       "pin": "v0.1.0",
       "source_paths": ["cmd", "internal", "pkg"],
       "categories": {
         "A": ["process.start", "process.stop"],
-        "B": ["cert.save.start", "cert.save.done", "cert.gc.start", "cert.gc.done", "bundle.build.start", "bundle.build.done"],
+        "B": ["cert.save.start", "cert.save.done", "cert.gc.start", "cert.gc.done", "bundle.build.start", "bundle.build.done", "drill.result"],
         "D": ["http.request.start", "http.request.end", "acme.account.ensure.start", "acme.account.ensure.done", "acme.issue.start", "acme.issue.done", "acme.obtain.start", "acme.obtain.done", "backup.create.start", "backup.create.done", "backup.snapshot.start", "backup.snapshot.done"],
-        "E": ["http.request.panic", "cert.save.error", "cert.gc.error", "bundle.build.error", "acme.account.ensure.error", "acme.issue.error", "acme.obtain.error", "backup.create.error", "backup.snapshot.error"]
+        "E": ["http.request.panic", "cert.save.error", "cert.gc.error", "bundle.build.error", "acme.account.ensure.error", "acme.issue.error", "acme.obtain.error", "backup.create.error", "backup.snapshot.error", "alert.certificate.expiring"]
       },
       "catalog": {
         "expected": 7,
-        "missing": ["alert.certificate.expiring", "renewal.failed", "drill.result"],
-        "note": "The live trace name for renewal.failed is alert.renewal.failed; the catalog needs a naming decision."
+        "missing": ["renewal.failed"],
+        "audit_only": ["renewal.failed"],
+        "note": "renewal.failed is the alert payload type in internal/alerts/alerts.go, not a tracekit event; the emitted trace name is alert.renewal.failed. The catalog naming decision is still pending."
       },
       "test": "GOTOOLCHAIN=auto go test ./internal/tracing ./internal/api ./internal/certrepo ./internal/acme ./internal/backup ./cmd/warden-server -run 'Trace|Tracing' -count=1 (6 packages ok)",
       "gaps": [
-        "Branch is behind main: alert.certificate.expiring, renewal alerting and drill.result are only on main.",
-        "internal/renewal Scheduler Run/Tick/Schedule/RequestFromAgent/ARIDecision all return errs.ErrNotImplemented.",
-        "runServe and the agent runWithConfig entry points are stubs, so only process.* events run in the real CLI.",
-        "go.mod still pins medivhc/tracekit v0.1.0."
+        "go.mod still pins medivhc/tracekit v0.1.0; upstream v0.5.0 upgrade is pending.",
+        "renewal.failed is an alert payload type, not a trace event; the emitted name is alert.renewal.failed and the catalog naming decision is still pending.",
+        "origin/main alert.certificate.expiring and drill.result are now present; catalog literals are 7/7."
       ]
     }
   ]
