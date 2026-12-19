@@ -11,6 +11,19 @@ version and remains `1`.
 
 ### Added
 
+- SQLite 历史桥精确过滤下推与 Python 桥基准（T-48）：Go `bridge.Store.Query`
+  与 Python `tracekit_embed.bridge.Store.rows/scan/query` 将不含 glob 元字符
+  （`*`/`?`/`[`）的精确事件名下推为 `event = ?`、将显式 `levels` 集合下推为
+  `level IN (...)`，复用现有 `events_event_ts` / `events_level_ts` 索引；glob
+  与 `kv` 仍由解码后的 `MatchEvent`/`QueryFilter.match` 处理，结果、排序与
+  错误语义不变。新增 `sdk/python/bench/bench_bridge.py`（`--quick`/`--json`/
+  `--runs`，冷 ingest 与预热查询，单一 JSON stdout、进度写 stderr），扩展
+  `test_bench_json_contract.py` 锁定其 schema（共 15 项），并新增 Go 固定
+  负载基准 `BenchmarkBridgeQueryExactEventFixedWorkload` /
+  `BenchmarkBridgeQueryLevelsFixedWorkload`。同步更新 `docs/benchmarks.md`
+  §32、`docs/p5-bridge.md`、`docs/python-sdk/bridge.md`、
+  `docs/api-reference/python.md`、`bench/README.md` 与 Python README；不改变
+  schema v1、NDJSON `v:1` 或 `baseline.json`。
 - SDK 扫描统计入口（T-47）：Go `tracekitx` 新增 `ScanStats`
   （`tracekit.ScanStats` 别名）与 `Runtime.QueryWithStats` /
   `Runtime.ScanWithStats`；Python `tracekit_embed` 新增模块级与 `Reader`/`Tracer`

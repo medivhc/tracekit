@@ -16,8 +16,9 @@ from tracekit_embed import (
     Str, Int, Uint, Bool, Float, Dur,
     FieldBudget, EventCatalog, BudgetIssue,
     default_budget, load_event_catalog, parse_event_catalog, encoded_kv_bytes,
-    export, decode_line, query_with_stats, scan_with_stats,
-    ErrClosed, ErrInvalidConfig, QueryError, TracekitError,
+    export, decode_line, query_with_stats, scan_with_stats, bridge,
+    ErrClosed, ErrInvalidConfig, ExportError, BridgeError, QueryError,
+    TracekitError,
 )
 ```
 
@@ -229,6 +230,41 @@ print(stats.written, stats.bytes, stats.skipped)
 静默忽略的子集，`matched` 为命中事件数。`scan_with_stats` 返回的迭代器是惰性的，
 `stats` 在消费过程中更新，提前停止时只反映已消费部分；严格模式下坏行/IO 错误
 在消费时抛 `QueryError`。`query_with_stats` 一次读取完成后返回完整计数。
+
+### 3.5 SQLite 历史桥
+
+子模块 `tracekit_embed.bridge` 复用 Go `medivhc/tracekit/bridge` 的 SQLite
+schema v1（`PRAGMA user_version=1`）与 `ingest_state` 偏移语义；仅依赖标准库
+`sqlite3`。`Store` 打开时自动创建父目录和 schema，支持 `:memory:` 与 `file:`
+URI，也是上下文管理器（`close()` 幂等）。
+
+| 符号 | 说明 |
+| --- | --- |
+| `Store(path)` / `Store.open(path)` | 打开/创建数据库并确保 schema v1；更高 `user_version` 抛 `BridgeError` |
+| `Store.path` / `Store.close()` | 数据库路径（原样）/ 幂等关闭 |
+| `Store.sync(source, *, batch_size=512, seek_end=False)` | 单分段增量导入，返回 `SyncResult`；只消费完整换行行，坏行/空行/超长行推进 offset |
+| `Store.sync_dir(directory, *, batch_size=512, seek_end=False)` | 按文件名顺序导入目录下 `*.ndjson`，返回 `List[SyncResult]` |
+| `Store.rows(f=None, **kw)` | 流式产出 `Row(event, raw, source, line_no)`；过滤参数同 `QueryFilter`，忽略 `files/dir/index`，按 `(ts_ns, id)` 排序；精确事件/`levels` 下推 SQL 索引 |
+| `Store.scan(f=None, **kw)` / `Store.query(f=None, **kw)` | 只产出 `Event` 的流 / 列表快捷方式 |
+| `Store.sources()` | 每个已知源的 `SourceInfo(source, offset, size, line_no, updated_ns)` |
+| `Store.stats()` | `BridgeStats(path, sources, events, bytes, from_ns, to_ns, levels, events_by_name)`，带 `to_dict()` |
+| `SCHEMA_VERSION` / `DEFAULT_BATCH_SIZE` | `1` / `512` |
+| `SyncResult` | `source`、`offset`、`bytes`、`lines`、`inserted`、`duplicates`、`skipped`、`oversized`、`truncated`；`to_dict()` |
+
+```python
+from tracekit_embed.bridge import Store
+
+with Store("./trace.db") as store:
+    result = store.sync_dir("./out")
+    rows = list(store.rows(event="queue.*", kv="len>=64", limit=20))
+    print(result, rows[0].source, rows[0].line_no, store.stats().to_dict())
+```
+
+ingest 规则、与 CLI 的互操作及限制见
+[Python SDK：SQLite 历史桥](../python-sdk/bridge.md)；Go 侧 schema 与 CLI 见
+[SQLite 历史桥设计与 Go API](../p5-bridge.md)。基准脚本
+`bench_bridge.py` 与实测见该页 §7 与
+[性能基准](../benchmarks.md) §32。
 
 ## 4. 编解码与解析函数
 

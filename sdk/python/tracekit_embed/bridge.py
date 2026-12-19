@@ -666,7 +666,9 @@ class Store:
         Selection uses the same :class:`QueryFilter` fields and matching rules
         as the NDJSON SDK. ``files``/``dir``/``index``/``skip_bad`` are ignored
         because the SQLite database is the source. ``raw`` is the original
-        NDJSON line and can be rendered directly.
+        NDJSON line and can be rendered directly. Exact event names and exact
+        ``levels`` sets are pre-filtered by SQL before decoding; glob event
+        patterns and ``kv`` filters run in ``QueryFilter.match``.
         """
         conn = self._require_open()
         qf = _coerce_filter(f, filter_kwargs)
@@ -690,6 +692,17 @@ class Store:
         if qf.parent_id is not None:
             clauses.append("parent = ?")
             args.append(wire_id(qf.parent_id))
+        # Exact filters use the stored indexed columns. Glob patterns stay on
+        # the decoded QueryFilter.match path because SQLite GLOB and the SDK's
+        # Go path.Match-style matcher differ.
+        if qf.event and not any(ch in qf.event for ch in "*?["):
+            clauses.append("event = ?")
+            args.append(qf.event)
+        if qf.levels_value:
+            clauses.append(
+                "level IN (%s)" % ",".join("?" for _ in qf.levels_value)
+            )
+            args.extend(int(level) for level in qf.levels_value)
         sql = (
             "SELECT raw, source, line_no FROM events WHERE "
             + " AND ".join(clauses)

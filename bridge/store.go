@@ -444,7 +444,9 @@ type Row struct {
 
 // Query streams stored events matching f in timestamp order. It reuses
 // tracekit.MatchEvent, so time/level/id/event/glob/kv semantics are identical
-// to the NDJSON query path. f.Files and f.Dir are ignored.
+// to the NDJSON query path. f.Files and f.Dir are ignored. Exact event names
+// (no glob metacharacters) and exact Levels are pre-filtered through the
+// indexed columns; MatchEvent still runs on every decoded row.
 func (s *Store) Query(f tracekit.QueryFilter, fn func(Row) error) (int, error) {
 	if fn == nil {
 		return 0, nil
@@ -475,6 +477,23 @@ func (s *Store) Query(f tracekit.QueryFilter, fn func(Row) error) (int, error) {
 	if f.Parent != nil {
 		q.WriteString(" AND parent = ?")
 		args = append(args, tkwire.FormatID(*f.Parent))
+	}
+	// Exact filters use the stored indexed columns. Glob patterns stay on the
+	// decoded MatchEvent path because path.Match and SQLite GLOB differ.
+	if f.Event != "" && !strings.ContainsAny(f.Event, "*?[") {
+		q.WriteString(" AND event = ?")
+		args = append(args, f.Event)
+	}
+	if len(f.Levels) > 0 {
+		q.WriteString(" AND level IN (")
+		for i, level := range f.Levels {
+			if i > 0 {
+				q.WriteString(",")
+			}
+			q.WriteString("?")
+			args = append(args, int64(level))
+		}
+		q.WriteString(")")
 	}
 	q.WriteString(" ORDER BY ts_ns, id")
 

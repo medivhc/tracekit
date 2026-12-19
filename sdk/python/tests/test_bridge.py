@@ -295,11 +295,18 @@ class QueryTest(BridgeTestBase):
     def test_filters_match_ndjson_semantics(self):
         self.assertEqual(self.names(event="http.*"),
                          ["http.request", "http.request"])
+        self.assertEqual(self.names(event="http.request"),
+                         ["http.request", "http.request"])
+        self.assertEqual(self.names(event="["), [])
         self.assertEqual(self.names(min_level="warn"),
                          ["http.request", "queue.drop"])
         self.assertEqual(self.names(levels=["error"]), ["queue.drop"])
         self.assertEqual(self.names(levels="info,warn"),
                          ["http.request", "http.request", "queue.drop"])
+        self.assertEqual(self.names(min_level="warn", levels=["info", "warn"]),
+                         ["http.request"])
+        self.assertEqual(self.names(event="http.request", levels=["error"]),
+                         [])
         self.assertEqual(self.names(kv="len>=8"), ["queue.drop"])
         self.assertEqual(self.names(kv="queue=inbound"), ["queue.drop"])
         self.assertEqual(self.names(kv={"queue": "outbound"}), ["queue.drop"])

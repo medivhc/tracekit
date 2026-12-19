@@ -346,5 +346,69 @@ class BenchEmitJSONContractTest(unittest.TestCase):
         self.assertGreaterEqual(persist["written"], persist["count"])
 
 
+class BenchBridgeJSONContractTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.proc, cls.payload = _run_script_json("bench_bridge.py")
+
+    def test_stdout_is_one_json_document_and_progress_is_stderr(self) -> None:
+        text = self.proc.stdout.strip()
+        self.assertTrue(text.startswith("{") and text.endswith("}"), text[:80])
+        self.assertEqual(json.loads(text), self.payload)
+        self.assertNotIn("corpus events=", self.proc.stdout)
+        self.assertNotIn("| query-all", self.proc.stdout)
+        self.assertIn("corpus events=", self.proc.stderr)
+        self.assertIn("| query-all", self.proc.stderr)
+        self.assertIn("bench_bridge: ok", self.proc.stderr)
+        self.assertNotIn("Infinity", self.proc.stdout)
+        self.assertNotIn("NaN", self.proc.stdout)
+
+    def test_schema_and_invariants(self) -> None:
+        payload = self.payload
+        self.assertTrue(payload["ok"], payload)
+        self.assertTrue(payload["quick"])
+        self.assertEqual(
+            set(payload),
+            {"ok", "quick", "python", "platform", "events", "runs",
+             "corpus", "cases"},
+        )
+        self.assertEqual(payload["events"], 2_000)
+        self.assertEqual(payload["runs"], 1)
+        corpus = payload["corpus"]
+        self.assertEqual(
+            set(corpus), {"dir", "path", "events", "bytes", "sha256"})
+        self.assertEqual(corpus["events"], payload["events"])
+        self.assertEqual(len(corpus["sha256"]), 64)
+        self.assertEqual(
+            set(payload["cases"]),
+            {"ingest-sync", "query-all", "query-filtered", "query-exact",
+             "query-levels", "query-limit100", "stats"},
+        )
+        expected_keys = {
+            "hits", "median_ms", "min_ms", "max_ms", "throughput", "unit",
+        }
+        for name, case in payload["cases"].items():
+            with self.subTest(case=name):
+                self.assertEqual(set(case), expected_keys)
+                self.assertIn(case["unit"], ("events", "queries"))
+                self.assertLessEqual(case["min_ms"], case["max_ms"])
+                self.assertGreaterEqual(case["median_ms"], case["min_ms"])
+                self.assertLessEqual(case["median_ms"], case["max_ms"])
+                self.assertGreater(case["throughput"], 0)
+        cases = payload["cases"]
+        self.assertEqual(cases["ingest-sync"]["hits"], payload["events"])
+        self.assertEqual(cases["query-all"]["hits"], payload["events"])
+        self.assertEqual(cases["query-filtered"]["hits"], 200)
+        self.assertEqual(cases["query-exact"]["hits"], 1_200)
+        self.assertEqual(cases["query-levels"]["hits"], 300)
+        self.assertEqual(cases["query-limit100"]["hits"], 100)
+        self.assertEqual(cases["stats"]["hits"], payload["events"])
+        for name in ("ingest-sync", "query-all", "query-filtered",
+                     "query-exact", "query-levels"):
+            self.assertEqual(cases[name]["unit"], "events")
+        for name in ("query-limit100", "stats"):
+            self.assertEqual(cases[name]["unit"], "queries")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -122,6 +122,62 @@ func BenchmarkBridgeQueryFilteredFixedWorkload(b *testing.B) {
 	b.ReportMetric(float64(b.N*spec.Events)/b.Elapsed().Seconds(), "events/s")
 }
 
+// BenchmarkBridgeQueryExactEventFixedWorkload measures an exact event name,
+// which is pushed into the indexed event column instead of decoding every row
+// that passes the level filter.
+func BenchmarkBridgeQueryExactEventFixedWorkload(b *testing.B) {
+	spec := fixedCorpus(b)
+	store := seededStore(b, spec)
+	f := tracekit.QueryFilter{Event: "http.request"}
+	want := 0
+	for i := 0; i < spec.Events; i++ {
+		if workload.At(i).Event == "http.request" {
+			want++
+		}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		n, err := store.Query(f, func(Row) error { return nil })
+		if err != nil {
+			b.Fatal(err)
+		}
+		if n != want {
+			b.Fatalf("matched = %d, want %d", n, want)
+		}
+	}
+	b.StopTimer()
+	b.ReportMetric(float64(b.N*spec.Events)/b.Elapsed().Seconds(), "events/s")
+}
+
+// BenchmarkBridgeQueryLevelsFixedWorkload measures an exact Levels set, which
+// is pushed into the indexed level column before JSON decoding.
+func BenchmarkBridgeQueryLevelsFixedWorkload(b *testing.B) {
+	spec := fixedCorpus(b)
+	store := seededStore(b, spec)
+	f := tracekit.QueryFilter{Levels: []tracekit.Level{tracekit.LevelWarn, tracekit.LevelError}}
+	want := 0
+	for i := 0; i < spec.Events; i++ {
+		level := workload.At(i).Level
+		if level == tracekit.LevelWarn || level == tracekit.LevelError {
+			want++
+		}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		n, err := store.Query(f, func(Row) error { return nil })
+		if err != nil {
+			b.Fatal(err)
+		}
+		if n != want {
+			b.Fatalf("matched = %d, want %d", n, want)
+		}
+	}
+	b.StopTimer()
+	b.ReportMetric(float64(b.N*spec.Events)/b.Elapsed().Seconds(), "events/s")
+}
+
 // BenchmarkBridgeQueryLimit100FixedWorkload measures the early-exit path on
 // the indexed store.
 func BenchmarkBridgeQueryLimit100FixedWorkload(b *testing.B) {

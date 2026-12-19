@@ -2937,3 +2937,79 @@ PYTHONPATH=sdk/python python3 -m unittest \
 - 复现命令：`PYTHONPATH=sdk/python python3 sdk/python/bench/bench_{read,index,emit}.py --quick --json`。
   本轮没有性能实现改动，§14 的 10% 门禁与 `baseline.json` 保持原样；三个
   脚本的人类可读输出也保持不变，`sdk/python/tests/test_examples.py` 继续覆盖。
+
+## 32. T-48 SQLite 历史桥精确过滤下推与 Python 桥基准
+
+> 日期：2026-12-19，分支 `t48-par-sdk-docs-bench`，基于
+> `origin/main@4ddbdf2`；环境 Go 1.23.1 / Python 3.8.10 / Linux 5.15
+> （i7-12700，同一宿主，根盘空间紧张）。范围：Go/Python SQLite 历史桥查询
+> 下推、Python 桥基准脚本与契约测试；不改变 schema v1、NDJSON `v:1` 或
+> `baseline.json`。
+
+SQLite 桥原本已把时间窗、`min_level` 与 trace/span/parent 下推 SQL；精确事件
+名与精确 `levels` 集合此前仍要解码全部候选行后再由 `MatchEvent` 过滤。T-48 在
+Go `bridge.Store.Query` 与 Python `tracekit_embed.bridge.Store.rows` 中同步把
+以下两类条件加入 `WHERE`：
+
+- 不含 glob 元字符（`*`/`?`/`[`）的精确 `event` → `event = ?`；
+- 非空精确 `Levels` 集合 → `level IN (?, ...)`。
+
+glob 模式仍留在解码后的 matcher，避免 SQLite GLOB 与 Go `path.Match`/
+Python matcher 的边界差异。最终每个解码事件仍再经 `MatchEvent` 复核，所以结果、
+排序与错误语义不变；只是不再解码注定不匹配的行。扩展现有 Go/Python 桥过滤
+测试与 `TestPythonBridgeInterop` 覆盖精确事件、精确级别集合及组合条件。
+
+### 32.1 Go 固定负载集（20k 事件）
+
+```bash
+go test -run '^$' -bench \
+  'Benchmark(BridgeQueryExactEvent|BridgeQueryLevels|BridgeQueryFiltered|BridgeQuery|BridgeQueryLimit100)FixedWorkload$' \
+  -benchmem -benchtime=3x -count=3 ./bridge
+```
+
+| 基准 | 命中 | 下推前 | 下推后 | B/op 与 allocs/op |
+| --- | ---: | ---: | ---: | --- |
+| `BridgeQueryExactEventFixedWorkload` | 12,000 | 118.2 ms（116.6–193.8） | **78.3 ms**（75.7–83.2），-34% | 64.8 MB → 40.3 MB；1,157,743 → 728,869 |
+| `BridgeQueryLevelsFixedWorkload` | 2,000 | 123.0 ms（122.0–131.1） | **16.1 ms**（15.8–17.8），-87% | 64.8 MB → 6.70 MB；1,157,742 → 120,994 |
+| `BridgeQueryFilteredFixedWorkload` | 2,000 | 20.5 ms | 17.9 ms（噪声内） | 6.70 MB；120,996 allocs |
+| `BridgeQueryFixedWorkload` | 20,000 | 135.1 ms | 116.2 ms（噪声内） | 64.8 MB；1,157,742 allocs |
+| `BridgeQueryLimit100FixedWorkload` | 100 | 0.79 ms | 0.65 ms（噪声内） | 322 KB；5,702 allocs |
+
+- 精确事件只解码 12k/20k 行，`BridgeQueryExactEvent` 的分配与内存约降 37%。
+- 精确 `Levels` 只解码 2k/20k 行，`BridgeQueryLevels` 降到约 1/8 时间、1/10
+  分配，现有 `events_level_ts` 索引生效。
+- `BridgeQueryFilteredFixedWorkload` 使用 `MinLevel=warn` + 精确
+  `Event=http.request`；固定语料中所有 warn+ 事件恰好都是 `http.request`，
+  因此精确事件下推在该组合上不减少行数，保持同档；无过滤与 limit 路径也
+  未退化。
+
+### 32.2 Python 桥基准（20k 事件 / 5 轮）
+
+新增 [`sdk/python/bench/bench_bridge.py`](../sdk/python/bench/bench_bridge.py)：
+读取与 `bench_read.py` 相同的确定性 20k 语料，测冷 ingest（每次新建数据库，
+计时只含 `sync`）与预热后的查询；`--quick` 为 2k 事件 / 1 轮，`--json` 输出
+单一 JSON 文档（进度写 stderr，`allow_nan=False`），7 个场景为
+`ingest-sync`/`query-all`/`query-filtered`/`query-exact`/`query-levels`/
+`query-limit100`/`stats`，case 字段与 `bench_read.py` 一致：
+`hits`/`median_ms`/`min_ms`/`max_ms`/`throughput`/`unit`。
+
+```bash
+PYTHONPATH=sdk/python python3 sdk/python/bench/bench_bridge.py --runs 5
+PYTHONPATH=sdk/python python3 sdk/python/bench/bench_bridge.py --quick --json
+```
+
+| 场景 | 命中 | 下推前中位 | 下推后中位 | 说明 |
+| --- | ---: | ---: | ---: | --- |
+| `ingest-sync` | 20,000 | 370.9 ms | 361.4 ms | 冷库 `sync`，未改 ingest |
+| `query-all` | 20,000 | 265.7 ms | 253.9 ms | 全量解码，噪声内 |
+| `query-filtered` | 2,000 | 35.4 ms | 35.8 ms | glob `http.*` + `min_level=warn`，不取下推 |
+| `query-exact` | 12,000 | 216.8 ms | **145.1 ms** | 精确 `http.request`，-33% |
+| `query-levels` | 3,000 | 169.5 ms | **31.7 ms** | `levels=["warn","error"]`，-81% |
+| `query-limit100` | 100 | 0.885 ms | 0.901 ms | 提前停止，噪声内 |
+| `stats` | 20,000 | 5.14 ms | 4.91 ms | 数据库统计，噪声内 |
+
+Go/Python 的精确过滤下推与查询结果由双端单测、`TestPythonBridgeInterop` 和
+新增 `BenchBridgeJSONContractTest` 固定（`test_bench_json_contract.py` 共 15 项）。
+`bench_bridge.py` 只是趋势数据，不进入 10% 门禁；文档同步
+[`docs/python-sdk/bridge.md`](python-sdk/bridge.md)、`docs/p5-bridge.md`、
+`bench/README.md`、`sdk/python/README.md` 与 API 参考（补回 SQLite 桥小节）。
