@@ -163,6 +163,18 @@
 > 边界测试与 `testdata/sdk-parity.json` 跨语言用例；同步 API 参考、查询指南、
 > 聚合示例、SDK 契约、DESIGN、README、契约矩阵与 CHANGELOG；不改变
 > NDJSON `v:1`、SQLite schema 或 `baseline.json`。
+>
+> **T-56 聚合百分位 p50/p90/p99 文档/契约矩阵复核与基准（2026-12-20）**：承接
+> T-55，恢复并行 squash 合并 `d38b0bf` 覆盖掉的 T-55-next `CHANGELOG` 聚合
+> 百分位条目与 `docs/contract-matrix.md` §2 聚合百分位对等行
+> （`p50`/`p90`/`p95`/`p99` nearest-rank、Go/Python/CLI 用例与 parity 用例）；
+> 修正 `docs/sdk-py-contract.md` 仍写“nearest-rank 95 分位”的旧描述，并同步
+> README、CLI API 参考、query 指南/示例、聚合与导出教程、输出稳定性页及
+> `example/sdk-aggregate` 模式说明；新增 `internal/agg/agg_bench_test.go` 的
+> `BenchmarkNearestRankPercentiles`（2k/20k 样本 × p50/p90/p95/p99，均 0 B/op、
+> 0 allocs/op，实测见 [benchmarks.md](benchmarks.md) §39），同步
+> `bench/README.md`；不改变运行时、NDJSON `v:1`、SQLite schema v1 或
+> `baseline.json`。
 
 ## 2. T-27 迭代：SDK 缓存与批量导出
 

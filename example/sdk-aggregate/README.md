@@ -3,7 +3,7 @@
 `example/sdk-aggregate` 是可运行的 Go SDK 聚合示例。它用确定性数据写入 8 条
 `demo.*` 业务事件（3 条 HTTP、3 条数据库查询、2 条队列事件），随后演示：
 
-- 标量聚合：`count` / `sum` / `avg` / `p95`
+- 标量聚合：`count` / `sum` / `avg` / `p95`（SDK/CLI 完整模式为 `count` / `sum` / `avg` / `p50` / `p90` / `p95` / `p99`，百分位统一 nearest-rank `ceil(p*n)` 不插值）
 - 分组聚合：按 `event` 统计数量、按 `bytes` 求和、按 `dur` 取 p95
 - `top=2` 截断，以及缺失 `dur` 的事件如何计入 `skipped`
 - `-json` 输出稳定、可脚本消费的聚合文档

@@ -1,6 +1,6 @@
 # tracekit 性能基准
 
-> 测量日期：2026-12-12（历史基线）/ 2026-12-13 至 2026-12-14（P24、P44、P44-B、P44-C、P32、T-30、T-31、T-32、T-33、T-34、T-36、T-37、T-43、P47）　代码：`main`；T-46/T-51/T-52/T-53/T-54/T-55 契约补充：2026-12-19/2026-12-20
+> 测量日期：2026-12-12（历史基线）/ 2026-12-13 至 2026-12-14（P24、P44、P44-B、P44-C、P32、T-30、T-31、T-32、T-33、T-34、T-36、T-37、T-43、P47）　代码：`main`；T-46/T-51/T-52/T-53/T-54/T-55/T-56 契约补充：2026-12-19/2026-12-20
 > （含 T-08/T-09）+ T-14
 > 版本：v0.5.0（数值基线见各节日期）　目的：给出可复现的 ring 写入、并发、查询 QPS、SDK 与
 > CLI 端到端基线；绝对耗时是趋势数据，不是 CI 门槛。
@@ -3589,3 +3589,85 @@ go test ./cmd/tracekit -run '^$' -bench '^BenchmarkReadTailFingerprint$' \
   的旧截断描述已同步。
 - 新增 `BenchmarkReadTailFingerprint` 证明 64 字节指纹读取为 O(1) 固定开销；
   不改变运行时、tail 输出、NDJSON `v:1` 或 `baseline.json`。
+
+## 39. T-55/T-56 聚合百分位 `p50`/`p90`/`p95`/`p99` 文档/契约矩阵复核与基准
+
+> 日期：2026-12-20；T-55-next 实现基于 `origin/main@fc88e28`（分支 `t55-next`），
+> T-56 复核分支 `t56-par-sdk` 基于 `origin/main@d38b0bf`。环境 Go 1.23.1 /
+> Linux 5.15（i7-12700，20 逻辑核）。范围：复核 `p50`/`p90`/`p95`/`p99`
+> nearest-rank 百分位的文档与契约矩阵覆盖，恢复被并行 squash 合并覆盖的 T-55
+> 记录，并补百分位辅助函数微基准；不改变运行时、NDJSON `v:1`、SQLite schema v1
+> 或 `baseline.json`。
+
+### 39.1 T-55 实现与等价性（恢复记录）
+
+> 说明：T-55-next 的 `CHANGELOG` 聚合百分位条目与 `docs/contract-matrix.md` §2
+> 聚合百分位对等行在并行 squash 合并 `d38b0bf` 中被 T-55-par-sdk 的 `tail`
+> 记录覆盖；T-56 恢复这两处记录并复核其余 T-55 文档。
+
+`internal/agg/agg.go` 的 `Percentile(mode)` 将 `p50`/`p90`/`p95`/`p99` 映射为
+`0.50`/`0.90`/`0.95`/`0.99`，`NearestRank(values, p)` 原地排序后取第
+`ceil(p*n)` 个样本（钳制到 `[1,n]`，空切片返回 `0`，不插值、不返回 NaN/Inf）；
+CLI `query --agg`、Go SDK `Runtime.Aggregate`/`AggregateGroups` 与 Python SDK
+`aggregate`/`aggregate_groups` 共用同一语义。新增边界测试覆盖空样本、单样本、
+未排序输入、`n=20` 时 p95 取第 19 而非最大值，以及 `testdata/sdk-parity.json`
+的 `p50`/`p90`/`p99` 跨语言对照；分组排序、`samples`/`skipped` 与 CSV/JSON 字段
+顺序保持不变。
+
+### 39.2 T-56 文档与契约矩阵复核
+
+- 恢复 `d38b0bf` 覆盖的两处记录：`CHANGELOG.md` 的 T-55-next 聚合百分位条目，
+  以及 `docs/contract-matrix.md` §2 “聚合百分位对等：`p50`/`p90`/`p99`（T-55）”
+  行（Go SDK `agg_test.go`/`agg_refactor_test.go`、Python
+  `test_agg_hardening.py`/`test_typing.py`、CLI `query_agg_test.go` 与
+  `testdata/sdk-parity.json` 引用）。
+- 修正 `docs/sdk-py-contract.md` §6.1 仍写成“nearest-rank 95 分位”的旧描述，
+  改为按 `p` 取 `ceil(p*n)`（不插值，无样本返回 0）；同步 `README.md`、
+  `docs/api-reference/cli.md` §2.2、`docs/query-examples.md`、
+  `docs/query-stats-tail-agg.md`、`docs/query-output-stability.md` §3、
+  `docs/aggregation-export-tutorial.md` §4 与 `docs/index.md` 的模式/百分位说明。
+- 修正 `example/sdk-aggregate/README.md` 与顶层 README 的示例模式描述：示例本身
+  演示 `count`/`sum`/`avg`/`p95`，完整 SDK/CLI 模式为
+  `count`/`sum`/`avg`/`p50`/`p90`/`p95`/`p99`；保持示例输出与 `main_test.go`
+  的 Go/Python 对等断言不变，避免无关行为漂移。
+
+### 39.3 T-56 新增基准：percentile 排序与取秩
+
+[`internal/agg/agg_bench_test.go`](../internal/agg/agg_bench_test.go) 新增
+`BenchmarkNearestRankPercentiles`，在 2,000 与 20,000 个确定性未排序浮点样本上
+分别测量 `Percentile("p50"/"p90"/"p95"/"p99")` + `NearestRank`；每轮原地
+`copy` 复用 scratch，分配应为 0：
+
+```bash
+go test ./internal/agg -run '^$' -bench '^BenchmarkNearestRankPercentiles$' \
+  -benchmem -benchtime=300ms -count=5
+```
+
+本机 5 轮结果：
+
+| 子基准 | 样本数 | 中位耗时（范围） | B/op | allocs/op |
+| --- | ---: | ---: | ---: | ---: |
+| `BenchmarkNearestRankPercentiles/2000/p50` | 2,000 | 52.71 µs（52.52–53.32） | 0 | 0 |
+| `BenchmarkNearestRankPercentiles/2000/p90` | 2,000 | 52.03 µs（50.57–52.34） | 0 | 0 |
+| `BenchmarkNearestRankPercentiles/2000/p95` | 2,000 | 53.46 µs（49.86–53.73） | 0 | 0 |
+| `BenchmarkNearestRankPercentiles/2000/p99` | 2,000 | 52.50 µs（51.06–53.82） | 0 | 0 |
+| `BenchmarkNearestRankPercentiles/20000/p50` | 20,000 | 0.924 ms（0.902–0.927） | 0 | 0 |
+| `BenchmarkNearestRankPercentiles/20000/p90` | 20,000 | 0.928 ms（0.925–0.935） | 0 | 0 |
+| `BenchmarkNearestRankPercentiles/20000/p95` | 20,000 | 1.061 ms（0.923–1.227） | 0 | 0 |
+| `BenchmarkNearestRankPercentiles/20000/p99` | 20,000 | 1.067 ms（1.032–1.365） | 0 | 0 |
+
+- 四个百分位在同一规模下耗时同档，差异主要来自共享机器抖动（范围列已保留）；
+  排序成本约占主导，取秩与钳制本身 O(1)。
+- 2,000 → 20,000 样本的中位耗时约 17.5×（接近 `n log n` 增长），且全部子基准
+  `0 B/op`、`0 allocs/op`；调用方仅需承担样本切片的存储/复制。
+- 该基准只测共享辅助函数，不替代 CLI/Go SDK/Python SDK 的 `p50`/`p90`/`p95`/
+  `p99` 语义与 parity 测试；绝对耗时仅作趋势记录，不进入 10% 门禁，也不更新
+  `baseline.json`。
+
+### 39.4 结论
+
+- T-55 `p50`/`p90`/`p95`/`p99` 百分位的实现、文档与契约矩阵覆盖已复核；
+  `d38b0bf` 覆盖的 T-55-next `CHANGELOG` 与契约矩阵行已恢复，
+  `docs/sdk-py-contract.md` 及其他文档中的旧 p95-only 表述已同步。
+- 新增 `BenchmarkNearestRankPercentiles` 记录最近秩排序/取秩的开销与零分配特征；
+  不改变运行时、SDK API、NDJSON `v:1`、SQLite schema v1 或 `baseline.json`。

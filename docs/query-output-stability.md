@@ -77,16 +77,16 @@ cat ./traces-stability/*.ndjson | ./bin/tracekit query - --format logfmt
 
 ## 3. 聚合排序与“采样”
 
-聚合没有随机采样：每个命中事件都会进入累加器，`p95` 用 nearest-rank，数字来自
-完整样本集合（字段缺失/非数值只增加 `skipped`）。
+聚合没有随机采样：每个命中事件都会进入累加器，`p50`/`p90`/`p95`/`p99` 用
+nearest-rank，数字来自完整样本集合（字段缺失/非数值只增加 `skipped`）。
 
 | 情况 | 规则 |
 | --- | --- |
 | 分组排序 | `value` 降序，然后组名升序（稳定 tie-break） |
 | `--top N` | 先完整排序再截断，不是流式近似 |
 | `count` | 与字段无关，`value == events`，所有命中都算 sample |
-| `sum/avg/p95` | 缺字段或非数值计入 `skipped`，不当作 0 |
-| `p95` | 排序后取 `ceil(0.95*n)` 个样本，整数纳秒 |
+| `sum/avg/p50/p90/p95/p99` | 缺字段或非数值计入 `skipped`，不当作 0 |
+| `p50/p90/p95/p99` | 排序后取第 `ceil(p*n)` 个样本（如 p95 为 `ceil(0.95*n)`），不插值；整数纳秒 |
 | 非分组聚合 | 只输出一行，字段为 `-` 时按 count 渲染 |
 
 三个 `kv:path` 分组的 `bytes` 总和都是 100，输出按组名升序，而不是 map 顺序：

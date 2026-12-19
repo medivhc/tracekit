@@ -142,8 +142,9 @@ go run ./example/demo/seed -dir ./traces -events 2000 -seed 7
 > `--dir`。更多配方（含 `avg`、按服务分组与 Python 对照）见
 > [聚合查询实战配方](query-aggregation-examples.md)。
 
-`--agg` 支持 `count|sum|avg|p95`，`--agg-field` 默认 `dur`，`--group-by` 支持
-`level|event|trace|span|parent|kv:KEY`，`--top` 在排序后截断。
+`--agg` 支持 `count|sum|avg|p50|p90|p95|p99`，`--agg-field` 默认 `dur`，
+`--group-by` 支持 `level|event|trace|span|parent|kv:KEY`，`--top` 在排序后截断。
+下文以 p95 为例；其余百分位同样按 nearest-rank 取排序后第 `ceil(p*n)` 个样本。
 
 ### 4.1 延迟尾部：按状态码看 p95
 
@@ -195,7 +196,8 @@ CSV 表头固定，适合直接导入表格或 BI；需要落盘时在命令末�
 `> http-bytes-by-status.csv` 即可。
 
 聚合行含义：`events` 是命中数，`samples` 是参与计算的数值数，`skipped` 是缺失
-或非数值字段数；`p95` 用 nearest-rank，没有样本时 `value=0`。完整语义见
+或非数值字段数；`p50`/`p90`/`p95`/`p99` 用 nearest-rank（`ceil(p*n)`，不插值），
+没有样本时 `value=0`。完整语义见
 [query CLI 实战指南](query-cli-guide.md#15-聚合) 与
 [聚合与导出教程](aggregation-export-tutorial.md)。
 

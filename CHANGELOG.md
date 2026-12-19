@@ -11,6 +11,27 @@ version and remains `1`.
 
 ### Added
 
+- SDK/文档/基准收尾：聚合百分位 `p50`/`p90`/`p99` 文档与契约矩阵复核
+  （T-56）：承接 T-55，恢复并行 squash 合并 `d38b0bf` 覆盖掉的 T-55-next
+  `CHANGELOG` 聚合百分位条目与 `docs/contract-matrix.md` §2 聚合百分位对等行
+  （`p50`/`p90`/`p95`/`p99` nearest-rank、空样本 `0`、Go/Python/CLI 用例与
+  `testdata/sdk-parity.json` 跨语言用例）；修正 `docs/sdk-py-contract.md` 仍写成
+  “nearest-rank 95 分位”的旧描述，并同步 README、CLI API 参考、query 指南/示例、
+  聚合与导出教程、输出稳定性页及 `example/sdk-aggregate` 的模式/输出说明，明确
+  `p50`/`p90`/`p95`/`p99` 统一按 `ceil(p*n)` 取排序后样本且不插值；
+  `internal/agg/agg_bench_test.go` 新增 `BenchmarkNearestRankPercentiles`（2k/20k
+  样本下 p50/p90/p95/p99 排序取秩），实测与复现命令记入 `docs/benchmarks.md`
+  §39，同步 `bench/README.md` 与 `docs/ROADMAP.md`；不改变运行时、NDJSON `v:1`、
+  SQLite schema v1 或 `baseline.json`。
+- 聚合百分位扩展 `p50`/`p90`/`p99`（T-55）：CLI `query --agg`、Go SDK
+  `Runtime.Aggregate`/`AggregateGroups`（新增 `AggP50`/`AggP90`/`AggP99` 常量）与
+  Python SDK `aggregate`/`aggregate_groups`（`AggMode` 扩展）在原有 `p95` 基础上
+  新增 50/90/99 百分位，统一复用 nearest-rank 语义（`ceil(p*n)`，空样本为 0，
+  不计插值），分组排序、`samples`/`skipped`、CSV/JSON 线格式与现有 `p95` 一致。
+  新增 CLI/Go/Python 单元与最近秩边界测试，并在 `testdata/sdk-parity.json` 增加
+  `p50`/`p90`/`p99` 跨语言对照用例；同步 CLI/Go/Python API 参考、查询指南、
+  聚合示例、SDK 契约与 wires、`DESIGN.md`、README、契约矩阵、ROADMAP 与
+  CHANGELOG；不改变 NDJSON `v:1`、SQLite schema 或 `baseline.json`。
 - `tail` `copytruncate` 回涨指纹文档/契约矩阵复核与基准（T-55）：复核 T-54
   的 64 字节偏移前指纹检测，修复并行 squash 合并 `fc88e28` 覆盖掉的
   T-54-next `tail` CHANGELOG 条目与 `docs/contract-matrix.md` T-52/T-54 跟随行

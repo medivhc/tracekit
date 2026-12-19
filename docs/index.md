@@ -141,8 +141,8 @@
   聚合”的顺序给出 stats 3 条、tail 3 条、agg 5 条可复制命令，附可核对输出与
   一条完整排障链。
 - [聚合与导出教程](aggregation-export-tutorial.md)：从 `count`、`--group-by`
-  到 `sum`/`avg`/`p95`，再到 CSV/JSON 数组导出；命令逐条可运行并有 docsite
-  测试守卫预期输出。
+  到 `sum`/`avg`/`p50`/`p90`/`p95`/`p99`，再到 CSV/JSON 数组导出；命令逐条可运行
+  并有 docsite 测试守卫预期输出。
 - [聚合与导出示例](../example/query-agg/README.md)：可运行的 `count`/`--group-by`
   与 CSV/JSON 数组导出 quickstart。
 - [Go SDK 聚合示例](../example/sdk-aggregate/README.md)：`Aggregate`/

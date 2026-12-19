@@ -97,7 +97,7 @@ JSON：`files`、`index_skipped`、`lines`、`bad_lines`、`skipped`、`matched`
 
 - `events`：过滤命中的事件数（含字段缺失）；`samples`：参与计算的数值数；
   `skipped`：字段缺失或非数值的事件数，不会当作 0。
-- `p95` 使用 nearest-rank：排序后取 `ceil(0.95*n)`；没有样本时 `value=0`。
+- `p50`/`p90`/`p95`/`p99` 使用 nearest-rank：排序后取第 `ceil(p*n)` 个样本（如 p95 为 `ceil(0.95*n)`），不插值；没有样本时 `value=0`。
 - 值的单位跟随字段；`Dur` 落盘为整数纳秒，所以 `33481966` 约为 33.5ms。
 - 分组排序为 value 降序、组名升序；`trace`/`span`/`parent` 输出 `0x` id。
 

@@ -91,7 +91,8 @@ go run ./bench/cli -dir /tmp/tracekit-stats-bench -suite stats -count 3
 `*_with_stats` 对照见 §34，T-52 的 `bridge query --format` 端到端对照见 §35，
 T-53 的 `stats --index` 端到端对照见 §36，T-54 的 `Scan` 延迟解码 `kv` 基准
 （及 T-53-next 记录恢复）见 §37，T-55 的 `tail` 原地重写回涨指纹复核与读取
-基准见 §38。
+基准见 §38，T-56 的 T-55 聚合百分位 `p50`/`p90`/`p95`/`p99` 文档/契约矩阵复核
+与 `BenchmarkNearestRankPercentiles` 基准见 §39。
 
 ## 刷新基线
 

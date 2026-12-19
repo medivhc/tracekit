@@ -112,7 +112,8 @@ PYTHONPATH=sdk/python TRACEKIT_BIN=/tmp/tracekit \
 - `samples`：参与数值计算的事件数；`count` 模式下等于 `events`。
 - `skipped`：字段缺失、非数值或非有限值的事件数；`count` 模式恒为 `0`。
 - `value`：`count` 为事件数，`sum` 为样本和，`avg` 为样本均值，`p50`/`p90`/`p95`/`p99` 为
-  nearest-rank 95 分位；无样本时数值聚合返回 `0`。
+  nearest-rank 百分位：排序后取第 `ceil(p*n)` 个样本（如 p95 为 `ceil(0.95*n)`），
+  不插值；无样本时数值聚合返回 `0`。
 
 ### 6.2 分组与 CSV
 

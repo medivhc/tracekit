@@ -199,7 +199,8 @@ count,,kv:status,500,11,11,11,0
 ```
 
 `events` 是命中数，`samples` 是真正参与计算的数值数，`skipped` 是缺失/非数值
-字段数；`p95` 用 nearest-rank，没有样本时 `value=0`。完整语义见
+字段数；`p50`/`p90`/`p95`/`p99` 用 nearest-rank（取排序后第 `ceil(p*n)` 个样本，
+不插值），没有样本时 `value=0`。完整语义见
 [query CLI 实战指南](query-cli-guide.md#15-聚合) 与
 [聚合与导出教程](aggregation-export-tutorial.md)。
 

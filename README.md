@@ -327,7 +327,7 @@ print(agg_results_to_csv(reader.aggregate_groups(
 | [`sdk/python/examples/aggregate_report.py`](sdk/python/examples/aggregate_report.py) | Python 分组聚合报表与 CSV 导出 |
 | [`sdk/python/examples/trace_timeline.py`](sdk/python/examples/trace_timeline.py) | Python 单 trace 层级时间线 |
 | [`example/sdk-quickstart`](example/sdk-quickstart) | Go/Python 5 步接入示例，与 `docs/sdk-quickstart.md` 逐字一致 |
-| [`example/sdk-aggregate`](example/sdk-aggregate) | Go SDK 类型化聚合示例：`count`/`sum`/`avg`/`p50`/`p90`/`p95`/`p99`、`top`、`skipped`、`-json`；与 Python 示例共用同一数据集 |
+| [`example/sdk-aggregate`](example/sdk-aggregate) | Go SDK 类型化聚合示例（示例本身用 `count`/`sum`/`avg`/`p95`；完整模式为 `count`/`sum`/`avg`/`p50`/`p90`/`p95`/`p99`）：`top`、`skipped`、`-json`；与 Python 示例共用同一数据集 |
 | [`example/query-agg`](example/query-agg) | 聚合/导出 quickstart：`count`、`--group-by`、CSV 与 JSON 数组；分步教程见 [`docs/aggregation-export-tutorial.md`](docs/aggregation-export-tutorial.md) |
 | [`example/query-stability`](example/query-stability) | 固定数据/并列值/缺字段的输出稳定性示例：三次运行逐字节一致，stdin 与 `--dir` 等价 |
 
@@ -412,7 +412,7 @@ KV`），适合横向扫读；`--format logfmt` 输出单行 `key=value`，适�
 `--agg count|sum|avg|p50|p90|p95|p99` 不输出逐条事件，而是输出一个汇总对象（JSON/CSV/text/
 table/logfmt 由 `--format` 决定）：`events` 是命中事件数，`samples` 是参与聚合的
 数值数，`skipped` 是缺失或非数值字段数，`value` 是结果。`count` 与字段无关。
-`p95` 使用 nearest-rank（排序后取 `ceil(0.95*n)`），未命中样本时 `value=0`。
+`p50`/`p90`/`p95`/`p99` 使用 nearest-rank（排序后取第 `ceil(p*n)` 个样本，如 p95 为 `ceil(0.95*n)`，不插值），未命中样本时 `value=0`。
 `--group-by` 把聚合拆成多行（`level/event/trace/span/parent/kv:KEY`），按 value
 降序、组名升序排序，`--top N` 截断；缺失字段归入 `(missing)`。
 

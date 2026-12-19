@@ -83,10 +83,11 @@ count group=kv:table:items = 20  events=20 samples=20 skipped=0
 count group=kv:table:orders = 20  events=20 samples=20 skipped=0
 ```
 
-## 4. 数值聚合：`sum` / `avg` / `p95`
+## 4. 数值聚合：`sum` / `avg` / `p50` / `p90` / `p95` / `p99`
 
-`sum`、`avg`、`p95` 都要求 `--agg-field` 指向数值字段，默认是 `dur`。
-`dur` 的单位是纳秒，所以 `22000000` 表示 22ms。
+`sum`、`avg`、`p50`/`p90`/`p95`/`p99` 都要求 `--agg-field` 指向数值字段，默认是
+`dur`。百分位统一用 nearest-rank：排序后取第 `ceil(p*n)` 个样本，不插值，空样本
+返回 0。`dur` 的单位是纳秒，所以 `22000000` 表示 22ms。
 
 按事件名汇总 `bytes`，直接导出 CSV：
 
