@@ -4,11 +4,13 @@ package main
 
 import (
 	"os"
+	"runtime"
 	"syscall"
 )
 
 // processPeakRSSKB returns the child's peak resident set size in KiB from
-// wait4 rusage. Android/Termux uses the same fields as Linux.
+// wait4 rusage. Linux and Android report ru_maxrss in KiB; Darwin reports it
+// in bytes, so rusagePeakRSSKB normalizes both to the same unit.
 func processPeakRSSKB(ps *os.ProcessState) (int64, bool) {
 	if ps == nil {
 		return 0, false
@@ -17,5 +19,5 @@ func processPeakRSSKB(ps *os.ProcessState) (int64, bool) {
 	if !ok || ru == nil {
 		return 0, false
 	}
-	return ru.Maxrss, true
+	return rusagePeakRSSKB(runtime.GOOS, ru.Maxrss), true
 }

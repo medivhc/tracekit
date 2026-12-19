@@ -11,6 +11,9 @@
 # Usage:
 #   ./scripts/verify-python-sdk.sh
 #   GO=go PYTHON=python3 ./scripts/verify-python-sdk.sh
+#
+# Works on Linux, macOS and Windows Git Bash: the CLI gets the host .exe suffix
+# when needed, and paths handed to native Python go through cygpath if present.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -27,16 +30,38 @@ if ! command -v "$PYTHON" >/dev/null 2>&1; then
   exit 1
 fi
 
+# Convert an MSYS/Git Bash POSIX path to a Windows path for a native Python
+# process. Linux and macOS do not have cygpath, so this is a no-op there.
+native_path() {
+  if command -v cygpath >/dev/null 2>&1; then
+    cygpath -m "$1"
+  else
+    printf '%s' "$1"
+  fi
+}
+
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/tracekit-pysdk.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
-BIN="$TMP/tracekit"
+EXE=""
+if [ "$("$GO" env GOOS)" = "windows" ]; then
+  EXE=".exe"
+fi
+BIN="$TMP/tracekit$EXE"
 OUT="$TMP/out"
+SDK_NATIVE="$(native_path "$SDK")"
+TMP_NATIVE="$(native_path "$TMP")"
+OUT_NATIVE="$(native_path "$OUT")"
+BIN_NATIVE="$(native_path "$BIN")"
 
 # Keep TRACEKIT_* out of the child so Config.from_env cannot pick up a stray
 # developer shell, while still importing only this checkout on PYTHONPATH.
 clean_env() {
-  env -u TRACEKIT_DIR -u TRACEKIT_SERVICE -u TRACEKIT_CAPACITY \
-    -u TRACEKIT_MIN_LEVEL -u TRACEKIT_PERSIST PYTHONPATH="$SDK" "$@"
+  (
+    unset TRACEKIT_DIR TRACEKIT_SERVICE TRACEKIT_CAPACITY \
+      TRACEKIT_MIN_LEVEL TRACEKIT_PERSIST
+    export PYTHONPATH="$SDK_NATIVE"
+    exec "$@"
+  )
 }
 
 cd "$ROOT"
@@ -56,7 +81,7 @@ print("import ok:", VERSION)
 '
 
 printf '\n==> core Tracer calls\n'
-clean_env "$PYTHON" - "$OUT" <<'PY'
+clean_env "$PYTHON" - "$OUT_NATIVE" <<'PY'
 import json
 import sys
 
@@ -91,7 +116,7 @@ assert stats["events_by_name"].get("release.tail") == 1, stats
 print("stats ok:", stats["events"], "events,", stats["segments"], "segment(s)")
 '
 "$BIN" tail --dir "$OUT" --follow=false --event 'release.*' -n 20 > "$TMP/tail.jsonl"
-"$PYTHON" - "$TMP/tail.jsonl" <<'PY'
+"$PYTHON" - "$TMP_NATIVE/tail.jsonl" <<'PY'
 import json
 import sys
 
@@ -103,7 +128,7 @@ print("tail ok:", ", ".join(names))
 PY
 
 printf '\n==> Python export + CLI parity\n'
-clean_env "$PYTHON" - "$OUT" "$TMP/export" <<'PY'
+clean_env "$PYTHON" - "$OUT_NATIVE" "$TMP_NATIVE/export" <<'PY'
 import sys
 
 from tracekit_embed import Reader
@@ -125,7 +150,7 @@ cmp "$TMP/export.csv" "$TMP/cli.csv"
 echo "export parity ok: Python and CLI bytes match"
 
 printf '\n==> exception paths\n'
-clean_env "$PYTHON" - "$OUT" "$TMP" <<'PY'
+clean_env "$PYTHON" - "$OUT_NATIVE" "$TMP_NATIVE" <<'PY'
 import os
 import sys
 
@@ -185,7 +210,7 @@ echo "CLI error paths ok: stats/tail missing dir, unknown export format"
 
 printf '\n==> sampling bench smoke (--quick)\n'
 clean_env "$PYTHON" sdk/python/bench/bench_sampling.py --quick --json > "$TMP/bench.json"
-"$PYTHON" - "$TMP/bench.json" <<'PY'
+"$PYTHON" - "$TMP_NATIVE/bench.json" <<'PY'
 import json
 import sys
 
@@ -200,7 +225,7 @@ print("sampling bench ok:", len(cases), "cases,", snap["count"], "emit calls")
 PY
 
 printf '\n==> Python unittest suite (TRACEKIT_BIN set)\n'
-TRACEKIT_BIN="$BIN" PYTHONPATH="$SDK" \
+TRACEKIT_BIN="$BIN_NATIVE" PYTHONPATH="$SDK_NATIVE" \
   "$PYTHON" -m unittest discover -s sdk/python/tests -t sdk/python -q
 
 printf '\npython SDK verified: import, core calls, CLI stats/tail and unittest suite are green\n'

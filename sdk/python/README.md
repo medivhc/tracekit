@@ -526,7 +526,7 @@ for ev in events:
     print(ev.span, ev.kv.get("status"))
 
 row = reader.aggregate(mode="p95", field="dur", event="http.*")
-print(row.events, row.samples, row.skipped, row.value)
+print("%d %d %d %g" % (row.events, row.samples, row.skipped, row.value))
 ```
 
 ## 与 Go SDK 的差异

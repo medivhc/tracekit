@@ -85,7 +85,7 @@ nav:
   - 快速开始:
       - 三步上手与演示数据: t08-onboarding.md
       - SDK 接入 5 步: sdk-quickstart.md
-      - 平台支持（Linux/Windows/Android）: PLATFORMS.md
+      - 平台支持（Linux/macOS/Windows/Android）: PLATFORMS.md
   - Python SDK:
       - 文档站首页: python-sdk/index.md
       - 使用指南: sdk/python.md

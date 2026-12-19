@@ -11,14 +11,28 @@
 # Usage:
 #   ./scripts/verify-quickstart.sh
 #   GO=go PYTHON=python3 ./scripts/verify-quickstart.sh
+#
+# Works on Linux, macOS and Windows Git Bash: the CLI gets the host .exe suffix
+# when needed, and paths handed to native Python go through cygpath if present.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 GO="${GO:-go}"
 PYTHON="${PYTHON:-python3}"
-CLI="$(mktemp -d)/tracekit"
+
+# Convert an MSYS/Git Bash POSIX path to a Windows path for a native Python
+# process. Linux and macOS do not have cygpath, so this is a no-op there.
+native_path() {
+  if command -v cygpath >/dev/null 2>&1; then
+    cygpath -m "$1"
+  else
+    printf '%s' "$1"
+  fi
+}
+
+CLI_DIR="$(mktemp -d)"
 TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP" "$(dirname "$CLI")"' EXIT
+trap 'rm -rf "$TMP" "$CLI_DIR"' EXIT
 
 # The examples pass an explicit --dir, but a stray TRACEKIT_TRACE=off in the
 # caller's shell would still disable them. Keep the check hermetic.
@@ -37,6 +51,16 @@ fi
 
 step() { printf '\n==> %s\n' "$*"; }
 
+EXE=""
+if [ "$("$GO" env GOOS)" = "windows" ]; then
+  EXE=".exe"
+fi
+CLI="$CLI_DIR/tracekit$EXE"
+SDK_NATIVE="$(native_path "$ROOT/sdk/python")"
+ROOT_NATIVE="$(native_path "$ROOT")"
+TMP_NATIVE="$(native_path "$TMP")"
+CLI_NATIVE="$(native_path "$CLI")"
+
 step "build CLI"
 (cd "$ROOT" && "$GO" build -o "$CLI" ./cmd/tracekit)
 "$CLI" version
@@ -45,7 +69,7 @@ step "README 3-step quickstart (seed -> stats -> query)"
 (cd "$ROOT" && "$GO" run ./example/demo/seed -dir "$TMP/demo" -events 500 >/dev/null)
 "$CLI" stats --dir "$TMP/demo" --by event --top 5
 "$CLI" query --dir "$TMP/demo" --event 'http.request.done' --limit 3 --format text >/dev/null
-"$PYTHON" - "$CLI" "$TMP/demo" <<'PY'
+"$PYTHON" - "$CLI_NATIVE" "$TMP_NATIVE/demo" <<'PY'
 import json
 import subprocess
 import sys
@@ -70,10 +94,10 @@ step "Go SDK example"
 (cd "$ROOT" && "$GO" run ./example/sdk-quickstart -dir "$TMP/go")
 
 step "Python SDK example"
-(cd "$ROOT" && PYTHONPATH="$ROOT/sdk/python" "$PYTHON" sdk/python/examples/quickstart.py --dir "$TMP/py")
+(cd "$ROOT" && PYTHONPATH="$SDK_NATIVE" "$PYTHON" sdk/python/examples/quickstart.py --dir "$TMP_NATIVE/py")
 
 step "CLI query + shared spec assertions"
-"$PYTHON" - "$ROOT" "$TMP/go" "$TMP/py" "$CLI" <<'PY'
+"$PYTHON" - "$ROOT_NATIVE" "$TMP_NATIVE/go" "$TMP_NATIVE/py" "$CLI_NATIVE" <<'PY'
 import json
 import os
 import subprocess
