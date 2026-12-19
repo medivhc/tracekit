@@ -121,6 +121,10 @@ Python 写路径约 122k–126k events/s（内存）、121k–124k（落盘）�
 [性能基准 §13](../benchmarks.md)。
 
 热数据面优先 Go SDK；Python 适合控制面、批处理、脚本与跨语言读取。
+基准脚本 `bench_smoke.py`/`bench_read.py`/`bench_index.py`/`bench_emit.py`
+都支持 `--quick --json`（stdout 单一 JSON、进度走 stderr），键名与计数不变量
+由 `test_bench_json_contract.py` 固定，说明见
+[bench/README.md](../../bench/README.md)。
 
 ## 7. 继续阅读
 

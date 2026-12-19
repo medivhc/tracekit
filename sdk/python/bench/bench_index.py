@@ -2,14 +2,17 @@
 """Segment-index cache benchmark for the Python read SDK.
 
     PYTHONPATH=sdk/python python3 sdk/python/bench/bench_index.py
+    PYTHONPATH=sdk/python python3 sdk/python/bench/bench_index.py --quick --json
 
 Generates the same deterministic 20k-event corpus as ``bench_read.py`` but
 splits it into 20 segments, then compares window scans and windowed exports
-with and without ``QueryFilter.index``. An 18s window selects the last 2,000
-events (2 segments), matching the Go ``Benchmark*Window*`` setup in
+with and without ``QueryFilter.index``. The default window selects the last
+2,000 events (2 segments), matching the Go ``Benchmark*Window*`` setup in
 ``bench/workload``.
 
 Absolute numbers are trend data for ``docs/benchmarks.md``, not CI thresholds.
+The ``--json`` document is consumed by dashboards and contract tests, so keep
+its shape stable.
 """
 
 from __future__ import annotations
@@ -17,7 +20,9 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import platform
 import statistics
+import sys
 import tempfile
 import time
 from typing import Callable, Dict, List
@@ -35,7 +40,15 @@ from tracekit_embed import (
 from bench_read import BASE_NS, _event, _level
 
 SEGMENT_EVENTS = 1_000
-WINDOW_OFFSET_NS = 18_000_000_000
+WINDOW_EVENTS = 2_000
+
+# Human-readable progress goes here. ``--json`` switches it to stderr so stdout
+# stays a single parseable JSON document for scripts and CI.
+_LOG = sys.stdout
+
+
+def _say(*args, **kwargs):
+    print(*args, file=_LOG, **kwargs)
 
 
 def write_segments(directory: str, events: int,
@@ -78,6 +91,16 @@ def write_segments(directory: str, events: int,
     }
 
 
+def window_since_ns(events: int) -> int:
+    """Return the inclusive window start for the last ``WINDOW_EVENTS``."""
+    start = max(0, events - WINDOW_EVENTS)
+    return BASE_NS + start * 1_000_000
+
+
+def _window_events(events: int) -> int:
+    return events - max(0, events - WINDOW_EVENTS)
+
+
 class _NullSink:
     """Writable binary stream that discards bytes like Go's io.Discard."""
 
@@ -108,6 +131,14 @@ def measure(fn: Callable[[], int], runs: int) -> Dict[str, float]:
     }
 
 
+def _timing(result: Dict[str, float]) -> Dict[str, float]:
+    return {
+        "median_ms": result["median"] * 1000,
+        "min_ms": result["min"] * 1000,
+        "max_ms": result["max"] * 1000,
+    }
+
+
 def _scan_count(f: QueryFilter) -> int:
     return sum(1 for _ in scan(f))
 
@@ -118,24 +149,48 @@ def _export_count(f: QueryFilter) -> int:
     return stats.written
 
 
+def _fail(problems, condition: bool, message: str) -> None:
+    if not condition:
+        problems.append(message)
+
+
 def main() -> int:
+    global _LOG
     parser = argparse.ArgumentParser()
+    parser.add_argument("--quick", action="store_true",
+                        help="tiny workload for CI smoke (implies --runs 1)")
     parser.add_argument("--events", type=int, default=20_000)
     parser.add_argument("--runs", type=int, default=5)
     parser.add_argument("--segment-events", type=int, default=SEGMENT_EVENTS)
     parser.add_argument("--dir", default="",
                         help="corpus directory (default: temporary directory)")
     parser.add_argument("--keep", action="store_true", help="keep the corpus")
+    parser.add_argument("--json", action="store_true",
+                        help="print a machine-readable JSON summary")
     args = parser.parse_args()
+
+    if args.json:
+        _LOG = sys.stderr
+    if args.runs < 1:
+        parser.error("--runs must be >= 1")
+    if args.events < 1:
+        parser.error("--events must be >= 1")
+    if args.segment_events < 1:
+        parser.error("--segment-events must be >= 1")
+    if args.quick:
+        args.events = min(args.events, 4_000)
+        args.segment_events = min(args.segment_events, 500)
+        args.runs = 1
 
     work = args.dir or tempfile.mkdtemp(prefix="tracekit-index-bench-")
     spec = write_segments(work, args.events, args.segment_events)
-    since_ns = BASE_NS + WINDOW_OFFSET_NS
+    since_ns = window_since_ns(args.events)
+    spec["window_since_ns"] = since_ns
     window = QueryFilter(dir=work, since=since_ns)
     full = QueryFilter(dir=work)
 
-    print("corpus events=%d segments=%d bytes=%d window_since_ns=%d"
-          % (spec["events"], spec["segments"], spec["bytes"], since_ns))
+    _say("corpus events=%d segments=%d bytes=%d window_since_ns=%d"
+         % (spec["events"], spec["segments"], spec["bytes"], since_ns))
 
     index_path = default_segment_index_path(work)
 
@@ -165,34 +220,91 @@ def main() -> int:
         ("export-full-on", full_indexed, _export_count),
     )
 
-    print()
-    print("| 场景 | 命中 | 中位耗时 | 范围 | 吞吐 |")
-    print("| --- | ---: | ---: | ---: | ---: |")
+    _say()
+    _say("| 场景 | 命中 | 中位耗时 | 范围 | 吞吐 |")
+    _say("| --- | ---: | ---: | ---: | ---: |")
     results = {}
+    summary_cases = {}
     for name, filt, fn in cases:
         result = measure(lambda: fn(filt), args.runs)
         results[name] = result
-        throughput = result["matched"] / result["median"] if result["median"] else 0
-        print("| %s | %d | %.2f ms | %.2f–%.2f ms | %.1fk matched/s |" % (
+        throughput = result["matched"] / result["median"] if result["median"] else 0.0
+        summary_cases[name] = {
+            "hits": result["matched"],
+            "median_ms": result["median"] * 1000,
+            "min_ms": result["min"] * 1000,
+            "max_ms": result["max"] * 1000,
+            "throughput": throughput,
+        }
+        _say("| %s | %d | %.2f ms | %.2f–%.2f ms | %.1fk matched/s |" % (
             name, result["matched"], result["median"] * 1000,
             result["min"] * 1000, result["max"] * 1000,
             throughput / 1000))
-    print("| build-index | %d segments | %.2f ms | %.2f–%.2f ms | — |" % (
+    _say("| build-index | %d segments | %.2f ms | %.2f–%.2f ms | — |" % (
         built["matched"], built["median"] * 1000,
         built["min"] * 1000, built["max"] * 1000))
-    print("| load-index | %d segments | %.2f ms | %.2f–%.2f ms | — |" % (
+    _say("| load-index | %d segments | %.2f ms | %.2f–%.2f ms | — |" % (
         loaded["matched"], loaded["median"] * 1000,
         loaded["min"] * 1000, loaded["max"] * 1000))
 
+    ratios = {}
     for scenario in ("scan-window", "export-window", "scan-full", "export-full"):
         off = results[scenario + "-off"]["median"]
         on = results[scenario + "-on"]["median"]
+        speedup = off / on if on else 0.0
+        ratios[scenario] = speedup
         if on:
-            print("# %s ratio off/on = %.2fx" % (scenario, off / on))
+            _say("# %s ratio off/on = %.2fx" % (scenario, speedup))
 
     if not args.keep and not args.dir:
         import shutil
         shutil.rmtree(work, ignore_errors=True)
+
+    summary = {
+        "python": platform.python_version(),
+        "platform": platform.platform(),
+        "quick": args.quick,
+        "events": args.events,
+        "runs": args.runs,
+        "segment_events": args.segment_events,
+        "corpus": spec,
+        "cases": summary_cases,
+        "index": {
+            "build": dict(_timing(built), segments=built["matched"]),
+            "load": dict(_timing(loaded), segments=loaded["matched"]),
+        },
+        "ratios": ratios,
+    }
+    problems = []
+    expected_window = _window_events(args.events)
+    for scenario in ("scan-window", "export-window"):
+        _fail(problems, summary_cases[scenario + "-off"]["hits"] == expected_window,
+              "%s-off hits=%d want %d"
+              % (scenario, summary_cases[scenario + "-off"]["hits"], expected_window))
+        _fail(problems, summary_cases[scenario + "-on"]["hits"] == expected_window,
+              "%s-on hits=%d want %d"
+              % (scenario, summary_cases[scenario + "-on"]["hits"], expected_window))
+    for scenario in ("scan-full", "export-full"):
+        _fail(problems, summary_cases[scenario + "-off"]["hits"] == args.events,
+              "%s-off hits=%d want %d"
+              % (scenario, summary_cases[scenario + "-off"]["hits"], args.events))
+        _fail(problems, summary_cases[scenario + "-on"]["hits"] == args.events,
+              "%s-on hits=%d want %d"
+              % (scenario, summary_cases[scenario + "-on"]["hits"], args.events))
+    _fail(problems, built["matched"] == spec["segments"],
+          "build-index segments=%d want %d" % (built["matched"], spec["segments"]))
+    _fail(problems, loaded["matched"] == spec["segments"],
+          "load-index segments=%d want %d" % (loaded["matched"], spec["segments"]))
+
+    summary["ok"] = not problems
+    if args.json:
+        print(json.dumps(summary, indent=2, sort_keys=True, allow_nan=False))
+    if problems:
+        for problem in problems:
+            print("bench_index: FAIL: %s" % problem, file=sys.stderr)
+        return 1
+    if args.json:
+        _say("bench_index: ok")
     return 0
 
 

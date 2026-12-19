@@ -11,14 +11,15 @@ version and remains `1`.
 
 ### Added
 
-- 五项目覆盖矩阵刷新与严格门禁（T-46）：把 `testdata/wt-coverage.json`
-  从落后的 `wt-tracekit` 分支快照切换到五个下游的 `origin/main`
-  （`b8d38b6`、`e144388`、`14d5dfd`、`a22e600`、`5048c2d`），关闭
-  tun-cake/fwdstack 的目录缺口，以 `session.complete`/`provider.chat_stream`
-  替换 agent-runtime 旧事件，并把 `api.request` 计入真实 trace 事件；
-  `TestWTCoverageMatrix` 固定检查 `branch=origin/main`、
-  `head==origin_head==main_head` 与 `reachable_from_main`。详见
-  [`docs/wt-coverage-audit.md`](docs/wt-coverage-audit.md) §16。
+- Python 基准脚本 JSON 契约统一（T-46）：`bench_read.py`、`bench_index.py`、
+  `bench_emit.py` 新增 `--json`（stdout 单一 JSON、`allow_nan=False`、进度
+  写 stderr）与 `--quick` 小负载模式，并内置命中数/段数/落盘计数不变量；
+  `bench_read.py` 的 case 字段与 `bench_smoke.py` 的 `query.cases` 对齐，
+  `bench_emit.py` 与 `emit.memory|persist` 对齐，`bench_index.py` 增加
+  `corpus.window_since_ns`、`index.build|load` 与 `ratios`。扩展
+  `sdk/python/tests/test_bench_json_contract.py` 锁定四个脚本的精确 schema
+  与输出通道（13 项），同步 `bench/README.md`、`sdk/python/README.md` 与
+  `docs/benchmarks.md` §31；不改变运行时、NDJSON `v:1` 或 `baseline.json`。
 - 跨平台三平台矩阵补齐（T-45，承接 v0.4 起的 W-40 交付线）：CI `native`
   矩阵新增 `macos-latest`，`python-sdk` 作业扩展为
   Linux/macOS/Windows 三平台矩阵；新增 `scripts/macos-smoke.sh`，并让

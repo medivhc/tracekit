@@ -1,6 +1,6 @@
 # tracekit 性能基准
 
-> 测量日期：2026-12-12（历史基线）/ 2026-12-13 至 2026-12-14（P24、P44、P44-B、P44-C、P32、T-30、T-31、T-32、T-33、T-34、T-36、T-37、T-43、P47）　代码：`main`
+> 测量日期：2026-12-12（历史基线）/ 2026-12-13 至 2026-12-14（P24、P44、P44-B、P44-C、P32、T-30、T-31、T-32、T-33、T-34、T-36、T-37、T-43、P47）　代码：`main`；T-46 契约补充：2026-12-19
 > （含 T-08/T-09）+ T-14
 > 版本：v0.5.0（数值基线见各节日期）　目的：给出可复现的 ring 写入、并发、查询 QPS、SDK 与
 > CLI 端到端基线；绝对耗时是趋势数据，不是 CI 门槛。
@@ -2888,3 +2888,52 @@ done
   1/64 单事件 268–302 ns vs 278 ns），不构成回归，基线不刷新。
 - 发布判定：v0.5.0 的采样/tracing 税与 P47 的 on/off 对照互相印证，
   没有需要修复的热路径问题。
+
+## 31. T-46 Python 基准脚本 `--json` 契约统一
+
+> 日期：2026-12-19，分支 `t46-par-sdk-docs-bench`，基于
+> `origin/main@ae319c7`；环境 Python 3.8.10 / Linux 5.15。
+> 范围：只改基准脚本、契约测试与文档，不改运行时、NDJSON `v:1` 或
+> `bench/baseline.json`。
+
+此前只有 `bench_smoke.py` 与 `bench_sampling.py` 提供机器可读输出，
+`bench_read.py`、`bench_index.py`、`bench_emit.py` 只能靠解析人类表格，仪表盘
+与回归脚本无法稳定消费。本轮为这三个脚本补齐与既有脚本一致的 `--json` 与
+`--quick`：
+
+| 脚本 | JSON 顶层键 | 自检不变量 |
+| --- | --- | --- |
+| `bench_read.py` | `ok`/`quick`/`python`/`platform`/`events`/`runs`/`corpus`/`cases` | `scan-all` 与 `query-all` 命中全部事件；`query-limit100` 命中 `min(100, events)`；`agg-p95-dur` 有样本 |
+| `bench_index.py` | `ok`/`quick`/`python`/`platform`/`events`/`runs`/`segment_events`/`corpus`/`cases`/`index`/`ratios` | 窗口 scan/export 命中最后 `min(2000, events)` 条；全量命中 `events`；索引构建/加载段数等于语料段数 |
+| `bench_emit.py` | `ok`/`quick`/`python`/`platform`/`cases` | 内存路径 emitted ≥ count；落盘路径 `write_errors=0` 且 written ≥ count |
+
+- 输出约定与 §13.7 相同：`--json` 时 stdout 恰好一个 JSON 文档（缩进 2、
+  `sort_keys=True`、`allow_nan=False`），语料/表格/`ok` 进度全部写 stderr；
+  普通模式的人类表格与之前保持一致。
+- `bench_read.py --json` 的每个 case 与 `bench_smoke.py` 的 `query.cases` 使用
+  同一组字段：`hits`/`median_ms`/`min_ms`/`max_ms`/`throughput`/`unit`。
+- `bench_index.py --json` 的八个场景沿用原表格名称，case 字段为
+  `hits`/`median_ms`/`min_ms`/`max_ms`/`throughput`（matched/s）；索引
+  构建/加载放在 `index.build`/`index.load`（`segments` + 中位/范围毫秒），
+  `ratios` 给出 `scan-window`/`export-window`/`scan-full`/`export-full` 的
+  off/on 中位比。窗口起点改为 `BASE_NS + max(0, events-2000)ms`，默认
+  20,000 事件时仍是原先的 18s 偏移，`--quick`（4,000 事件 / 500 事件一段）
+  也能覆盖窗口跳过部分分段的路径。
+- `bench_emit.py --json` 的 `memory`/`persist` 字段与 `bench_smoke.py` 的
+  `emit` 完全一致（`label`/`count`/`emitted`/`written`/`write_errors`/
+  `dropped`/`internal_events`/`events_per_second`/`median_us_per_event`/
+  `min_s`/`max_s`），单轮测量的 `min_s=max_s`。
+- 回归契约测试扩展在
+  [`sdk/python/tests/test_bench_json_contract.py`](../sdk/python/tests/test_bench_json_contract.py)：
+  原有 `bench_smoke.py` 7 项测试之外，新增 `bench_read.py`、`bench_index.py`、
+  `bench_emit.py` 各 2 项（stdout 单文档 + 进度在 stderr、精确 schema 与计数
+  不变量），共 13 项全部通过。运行：
+
+```bash
+PYTHONPATH=sdk/python python3 -m unittest \
+  sdk/python/tests/test_bench_json_contract.py -v
+```
+
+- 复现命令：`PYTHONPATH=sdk/python python3 sdk/python/bench/bench_{read,index,emit}.py --quick --json`。
+  本轮没有性能实现改动，§14 的 10% 门禁与 `baseline.json` 保持原样；三个
+  脚本的人类可读输出也保持不变，`sdk/python/tests/test_examples.py` 继续覆盖。
