@@ -169,11 +169,11 @@ func TestAggregateGroupsTiesAndSkipped(t *testing.T) {
 }
 
 // TestAggregateModeRejectsNonCanonicalStrings keeps mode matching strict: only
-// the four lower-case constants are accepted.
+// the lower-case count/sum/avg/percentile names are accepted.
 func TestAggregateModeRejectsNonCanonicalStrings(t *testing.T) {
 	rt, _ := aggFixture(t)
 	defer rt.Close()
-	for _, mode := range []string{"", "AVG", "Count", " median ", "p99"} {
+	for _, mode := range []string{"", "AVG", "Count", " median ", "P99", "p75"} {
 		t.Run(mode, func(t *testing.T) {
 			_, err := rt.Aggregate(tracekit.QueryFilter{}, mode, "dur")
 			if err == nil {

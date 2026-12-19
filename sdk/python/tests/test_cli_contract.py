@@ -211,7 +211,7 @@ class CLIContractTest(unittest.TestCase):
             tracer.close()
 
             reader = Reader(tmp)
-            for mode in ("sum", "avg", "p95"):
+            for mode in ("sum", "avg", "p50", "p90", "p95", "p99"):
                 with self.subTest(mode=mode):
                     proc = run_cli(
                         "query", "--dir", tmp, "--event", "cli.job",

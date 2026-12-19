@@ -146,6 +146,15 @@
 > stats/tail 示例、`docs/p2-query-hardening.md`、契约矩阵、README 与 CHANGELOG；
 > 不改变 tail 输出格式或 NDJSON `v:1`。
 
+> **T-55 聚合百分位 p50/p90/p99（2026-12-20）**：CLI `query --agg`、Go SDK
+> `Runtime.Aggregate`/`AggregateGroups`（`AggP50`/`AggP90`/`AggP99` 常量）与
+> Python SDK `aggregate`/`aggregate_groups`（`AggMode`）在 `p95` 之外新增
+> `p50`/`p90`/`p99`，统一由 `internal/agg.Percentile` 提供 nearest-rank 分数，
+> 空样本返回 0、不插值，分组排序与 CSV/JSON 输出不变。新增 CLI/Go/Python
+> 边界测试与 `testdata/sdk-parity.json` 跨语言用例；同步 API 参考、查询指南、
+> 聚合示例、SDK 契约、DESIGN、README、契约矩阵与 CHANGELOG；不改变
+> NDJSON `v:1`、SQLite schema 或 `baseline.json`。
+
 ## 2. T-27 迭代：SDK 缓存与批量导出
 
 **主题**：让读侧在**不改变 NDJSON 线格式**的前提下，对重复查询更快、对大批量

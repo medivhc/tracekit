@@ -135,7 +135,7 @@ golden diff 请用 `-f=false` 快照。
 
 ## 3. agg：用聚合代替逐条翻日志
 
-`--agg count|sum|avg|p95`，`--agg-field` 默认 `dur`，`--group-by` 支持
+`--agg count|sum|avg|p50|p90|p95|p99`，`--agg-field` 默认 `dur`，`--group-by` 支持
 `level|event|trace|span|parent|kv:KEY`，`--top` 在排序后截断。
 
 ### 3.1 HTTP 延迟 p95
@@ -206,7 +206,7 @@ count,,kv:status,500,11,11,11,0
 ## 4. 组合排查顺序
 
 1. `stats --by event` 找出刷屏的事件名；
-2. `query --agg p95/avg` 确认延迟或错误分布；
+2. `query --agg p95/p99/avg` 确认延迟或错误分布；
 3. `tail -f=false -n N --event ...` 看最近几条完整字段；
 4. 需要持续观察时再 `tail -n 0`，或回到 `query` 加时间窗。
 

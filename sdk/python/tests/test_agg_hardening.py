@@ -46,19 +46,20 @@ def write_segment(directory, name, lines):
 
 
 class AggModeContractTest(unittest.TestCase):
-    def test_agg_mode_literal_is_the_four_public_modes(self) -> None:
-        self.assertEqual(get_args(AggMode), ("count", "sum", "avg", "p95"))
+    def test_agg_mode_literal_lists_public_modes(self) -> None:
+        self.assertEqual(get_args(AggMode), (
+            "count", "sum", "avg", "p50", "p90", "p95", "p99"))
 
     def test_agg_mode_is_case_sensitive_and_rejects_non_strings(self) -> None:
         reader = Reader("")
-        for mode in ("COUNT", "Avg", "median", "", None, 1):
+        for mode in ("COUNT", "Avg", "median", "P99", "p75", "", None, 1):
             with self.subTest(mode=mode):
                 with self.assertRaises(QueryError):
                     reader.aggregate(mode=mode, field="dur")
 
     def test_non_count_modes_require_a_field(self) -> None:
         reader = Reader("")
-        for mode in ("sum", "avg", "p95"):
+        for mode in ("sum", "avg", "p50", "p90", "p95", "p99"):
             with self.subTest(mode=mode):
                 with self.assertRaises(QueryError) as caught:
                     reader.aggregate(mode=mode, field="")
@@ -95,9 +96,15 @@ class AggregateEdgeCaseTest(unittest.TestCase):
         avg = reader.aggregate(mode="avg", field="dur", event="agg.*")
         self.assertEqual(avg.value, 1_500_000)
 
-        p95 = reader.aggregate(mode="p95", field="dur", event="agg.*")
-        # nearest-rank: ceil(0.95 * 2) == 2, i.e. the largest sample.
-        self.assertEqual(p95.value, 2_000_000)
+        for mode, want in (
+            ("p50", 1_000_000), ("p90", 2_000_000),
+            ("p95", 2_000_000), ("p99", 2_000_000),
+        ):
+            with self.subTest(mode=mode):
+                got = reader.aggregate(mode=mode, field="dur", event="agg.*")
+                # nearest-rank with two samples: p50 is the 1st, p90+ the 2nd.
+                self.assertEqual(got.value, want)
+                self.assertEqual((got.events, got.samples, got.skipped), (7, 2, 5))
 
     def test_grouped_ties_sort_by_group_ascending_and_keep_skipped_rows(self) -> None:
         reader = Reader(self.dir)
@@ -136,25 +143,32 @@ class AggregateEdgeCaseTest(unittest.TestCase):
             )
             self.assertEqual(len(rows), 7)
 
-    def test_p95_empty_and_single_sample(self) -> None:
+    def test_percentiles_empty_and_single_sample(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             write_segment(tmp, "tracekit-p95.ndjson", [
                 wire_line(1, "info", "p.one", {"dur": 42}),
             ])
             reader = Reader(tmp)
-            self.assertEqual(reader.aggregate(mode="p95", field="dur").value, 42)
-            self.assertEqual(
-                reader.aggregate(mode="p95", field="missing").value, 0)
+            for mode in ("p50", "p90", "p95", "p99"):
+                with self.subTest(mode=mode):
+                    self.assertEqual(
+                        reader.aggregate(mode=mode, field="dur").value, 42)
+                    self.assertEqual(
+                        reader.aggregate(mode=mode, field="missing").value, 0)
 
-    def test_p95_twenty_samples_uses_19th_rank(self) -> None:
+    def test_percentiles_use_nearest_rank(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             write_segment(tmp, "tracekit-p95-20.ndjson", [
                 wire_line(i, "info", "p.many", {"dur": i})
-                for i in range(1, 21)
+                for i in range(1, 101)
             ])
-            # ceil(0.95 * 20) == 19: nearest-rank must not round up to the max.
-            self.assertEqual(
-                Reader(tmp).aggregate(mode="p95", field="dur").value, 19)
+            reader = Reader(tmp)
+            for mode, want in (
+                ("p50", 50), ("p90", 90), ("p95", 95), ("p99", 99),
+            ):
+                with self.subTest(mode=mode):
+                    self.assertEqual(
+                        reader.aggregate(mode=mode, field="dur").value, want)
 
     def test_group_by_whitespace_is_normalized(self) -> None:
         reader = Reader(self.dir)
@@ -184,7 +198,7 @@ class AggregateEdgeCaseTest(unittest.TestCase):
 
     def test_non_string_field_is_rejected_for_numeric_modes(self) -> None:
         reader = Reader(self.dir)
-        for mode in ("sum", "avg", "p95"):
+        for mode in ("sum", "avg", "p50", "p90", "p95", "p99"):
             with self.subTest(mode=mode):
                 with self.assertRaises(QueryError):
                     reader.aggregate(mode=mode, field=None)

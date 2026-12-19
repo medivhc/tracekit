@@ -19,8 +19,14 @@ const (
 	AggSum = "sum"
 	// AggAvg averages a numeric field over non-skipped samples.
 	AggAvg = "avg"
+	// AggP50 returns the nearest-rank 50th percentile (median) of a numeric field.
+	AggP50 = "p50"
+	// AggP90 returns the nearest-rank 90th percentile of a numeric field.
+	AggP90 = "p90"
 	// AggP95 returns the nearest-rank 95th percentile of a numeric field.
 	AggP95 = "p95"
+	// AggP99 returns the nearest-rank 99th percentile of a numeric field.
+	AggP99 = "p99"
 )
 
 // AggResult is one typed aggregate row. Its JSON shape is identical to
@@ -39,7 +45,7 @@ type AggResult struct {
 	Value   float64 `json:"value"`
 }
 
-// Aggregate reduces one numeric kv field with sum, avg or p95, or counts
+// Aggregate reduces one numeric kv field with sum, avg or a percentile, or counts
 // matching events with count. An empty Dir/Files filter uses the runtime's
 // segment directory, matching Query. It remains available after Close.
 //
@@ -167,7 +173,7 @@ func (a *aggAccumulator) add(mode, field string, ev tracekit.Event) {
 	}
 	a.result.Samples++
 	a.sum += value
-	if mode == AggP95 {
+	if _, ok := agg.Percentile(mode); ok {
 		a.values = append(a.values, value)
 	}
 }
@@ -183,18 +189,22 @@ func (a *aggAccumulator) finish(mode string) {
 		if a.result.Samples > 0 {
 			a.result.Value = a.sum / float64(a.result.Samples)
 		}
-	case AggP95:
-		a.result.Value = nearestRank(a.values, 0.95)
+	default:
+		if p, ok := agg.Percentile(mode); ok {
+			a.result.Value = nearestRank(a.values, p)
+		}
 	}
 }
 
 func validateAggMode(mode string) error {
 	switch mode {
-	case AggCount, AggSum, AggAvg, AggP95:
+	case AggCount, AggSum, AggAvg:
 		return nil
-	default:
-		return fmt.Errorf(`tracekitx: aggregate: unknown agg %s (want "count", "sum", "avg", or "p95")`, errValue(mode))
 	}
+	if _, ok := agg.Percentile(mode); ok {
+		return nil
+	}
+	return fmt.Errorf(`tracekitx: aggregate: unknown agg %s (want "count", "sum", "avg", "p50", "p90", "p95", or "p99")`, errValue(mode))
 }
 
 func normalizeAggField(mode, field string) (string, error) {

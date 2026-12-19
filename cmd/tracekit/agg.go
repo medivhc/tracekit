@@ -31,11 +31,19 @@ type aggResult struct {
 
 func validateAgg(mode string) error {
 	switch mode {
-	case "count", "sum", "avg", "p95":
+	case "count", "sum", "avg":
 		return nil
-	default:
-		return fmt.Errorf(`--agg: unknown %s (want "count", "sum", "avg", or "p95")`, quoteDiag(mode))
 	}
+	if _, ok := agg.Percentile(mode); ok {
+		return nil
+	}
+	return fmt.Errorf(`--agg: unknown %s (want "count", "sum", "avg", "p50", "p90", "p95", or "p99")`, quoteDiag(mode))
+}
+
+// isPercentileAgg reports whether mode selects a nearest-rank percentile and
+// returns its fraction.
+func isPercentileAgg(mode string) (float64, bool) {
+	return agg.Percentile(mode)
 }
 
 // normalizeGroupBy validates the aggregate grouping dimension and returns its
@@ -90,7 +98,7 @@ func (a *aggAccumulator) add(mode, field string, ev tracekit.Event) {
 	}
 	a.res.Samples++
 	a.sum += v
-	if mode == "p95" {
+	if _, ok := isPercentileAgg(mode); ok {
 		a.values = append(a.values, v)
 	}
 }
@@ -105,8 +113,10 @@ func (a *aggAccumulator) finish(mode string) {
 		if a.res.Samples > 0 {
 			a.res.Value = a.sum / float64(a.res.Samples)
 		}
-	case "p95":
-		a.res.Value = nearestRank(a.values, 0.95)
+	default:
+		if p, ok := isPercentileAgg(mode); ok {
+			a.res.Value = nearestRank(a.values, p)
+		}
 	}
 }
 

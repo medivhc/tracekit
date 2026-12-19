@@ -77,7 +77,7 @@ nil 或禁用 runtime 上都是 no-op。
 | `Query` | `(tracekit.QueryFilter) ([]Event, error)` | 读取分段；`Dir` 为空时默认 runtime 目录；`RequireDir` 可把缺失目录变成错误 |
 | `QueryWithStats` | `(tracekit.QueryFilter) ([]Event, ScanStats, error)` | 与 `Query` 同一趟扫描，额外返回本次 `ScanStats`；空过滤器默认 runtime 目录；关闭后仍可读 |
 | `ScanWithStats` | `(tracekit.QueryFilter, func(Event) error) (ScanStats, error)` | 流式回调扫描并返回计数；`fn == nil` 为 no-op；关闭后仍可读 |
-| `Aggregate` | `(tracekit.QueryFilter, mode, field string) (AggResult, error)` | 单组 `count`/`sum`/`avg`/`p95`；空过滤器默认 runtime 目录；流式扫描 |
+| `Aggregate` | `(tracekit.QueryFilter, mode, field string) (AggResult, error)` | 单组 `count`/`sum`/`avg`/`p50`/`p90`/`p95`/`p99`；空过滤器默认 runtime 目录；流式扫描 |
 | `AggregateGroups` | `(tracekit.QueryFilter, mode, field, groupBy string, top int) ([]AggResult, error)` | 按 `level`/`event`/`trace`/`span`/`parent`/`kv:KEY` 分组；`top>0` 截断 |
 
 `ScanStats`（`type ScanStats = tracekit.ScanStats`）拆分一次扫描的计数：
@@ -154,7 +154,7 @@ panic 记录 `http.request.panic` 后重新抛出。完整字段见
 | `QueryFilter`、`KVFilter` | `tracekit` 读侧过滤类型 |
 | `ScanStats` | `tracekit.ScanStats` 别名；`QueryWithStats`/`ScanWithStats` 返回，字段 `Files`/`IndexSkipped`/`Lines`/`BadLines`/`Skipped`/`Matched` |
 | `AggResult` | 聚合结果行：`Agg`、`Field`、`GroupBy`、`Group`、`Events`、`Samples`、`Skipped`、`Value`；JSON 与 CLI/Python 对齐 |
-| `AggCount` / `AggSum` / `AggAvg` / `AggP95` | 聚合模式常量，值分别为 `count`/`sum`/`avg`/`p95` |
+| `AggCount` / `AggSum` / `AggAvg` / `AggP50` / `AggP90` / `AggP95` / `AggP99` | 聚合模式常量，值分别为 `count`/`sum`/`avg`/`p50`/`p90`/`p95`/`p99`；百分位均用 nearest-rank |
 | `Backend`、`BackendConfig`、`Sink`、`NDJSONBackend`、`SinkStats`、`SinkStatser` | `tracekit` 存储后端 |
 | `Str` / `Int` / `Uint` / `Bool` / `Float` / `Dur` | 零分配字段构造器 |
 | `Clip` | `func Clip(s string, n int) string`，按 UTF-8 边界截断 |

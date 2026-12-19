@@ -30,7 +30,7 @@ from tracekit_embed import (
 | `MAX_LINE_BYTES` | `8388608` | 单行 NDJSON 上限（8 MiB） |
 | `AGG_CSV_HEADER` | `["agg","field","group_by","group","value","events","samples","skipped"]` | 聚合 CSV 列顺序，与 CLI `--format csv` 一致 |
 | `EVENT_CSV_HEADER` | `["ts","ts_ns","level","event","trace","span","parent","kv"]` | 事件 CSV 列顺序，与 Go `EventCSVHeader` 一致 |
-| `AggMode` | `Literal["count","sum","avg","p95"]` | 聚合模式的类型别名；运行时仍接受字符串，非法值抛 `QueryError` |
+| `AggMode` | `Literal["count","sum","avg","p50","p90","p95","p99"]` | 聚合模式的类型别名；运行时仍接受字符串，非法值抛 `QueryError` |
 
 ## 2. 写入端
 
@@ -145,7 +145,7 @@ assert not [i for i in issues if not i.warning], issues
 接受 `QueryFilter`、目录路径、文件序列或 `None`。
 
 `Tracer.aggregate`/`Reader.aggregate` 与对应的 `*_groups` 的 `mode` 参数类型为
-`AggMode`（`Literal["count","sum","avg","p95"]`），返回类型固定为
+`AggMode`（`Literal["count","sum","avg","p50","p90","p95","p99"]`），返回类型固定为
 `AggResult` / `List[AggResult]`，便于 IDE 与 mypy 推断。
 
 ### 3.2 `QueryFilter` 与 `KVFilter`

@@ -106,8 +106,8 @@ Query flags:
                      columns with a header), or logfmt (one line of key=value
                      pairs, grep/awk-friendly)
   --stats            write one JSON line of scan counters to stderr
-  --agg MODE         aggregate: count|sum|avg|p95 (default field dur)
-  --agg-field KEY    numeric field for sum|avg|p95 (default dur)
+  --agg MODE         aggregate: count|sum|avg|p50|p90|p95|p99 (default field dur)
+  --agg-field KEY    numeric field for sum|avg|percentiles (default dur)
   --group-by DIM     group aggregates by level|event|trace|span|parent|kv:KEY
   --top N            keep the top N groups by value (0 = all)
   --examples         print runnable query examples and exit
@@ -168,7 +168,7 @@ func runQuery(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	limit := fs.Int("limit", 0, "maximum matches")
 	format := fs.String("format", "jsonl", "output format: jsonl|json-array|csv|text|table|logfmt")
 	scanStats := fs.Bool("stats", false, "write scan counters as one JSON line to stderr")
-	agg := fs.String("agg", "", "aggregate: count|sum|avg|p95")
+	agg := fs.String("agg", "", "aggregate: count|sum|avg|p50|p90|p95|p99")
 	aggField := fs.String("agg-field", "dur", "numeric kv field for --agg (ignored by count)")
 	groupBy := fs.String("group-by", "", "group aggregates by level|event|trace|span|parent|kv:KEY")
 	top := fs.Int("top", 0, "keep the top N aggregate groups (0 = all)")

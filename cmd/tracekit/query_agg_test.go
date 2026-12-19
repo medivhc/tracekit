@@ -39,7 +39,10 @@ func TestQueryAggregateModes(t *testing.T) {
 	}{
 		{"sum", 600},
 		{"avg", 200},
+		{"p50", 200},
+		{"p90", 300},
 		{"p95", 300},
+		{"p99", 300},
 	}
 	for _, tc := range tests {
 		t.Run(tc.mode, func(t *testing.T) {
@@ -64,7 +67,7 @@ func TestQueryAggregateModes(t *testing.T) {
 	}
 }
 
-func TestQueryAggregateNearestRankP95(t *testing.T) {
+func TestQueryAggregateNearestRankPercentiles(t *testing.T) {
 	dir := t.TempDir()
 	lines := make([]string, 0, 100)
 	for i := 1; i <= 100; i++ {
@@ -73,18 +76,30 @@ func TestQueryAggregateNearestRankP95(t *testing.T) {
 	}
 	writeSeg(t, dir, "tracekit-1.ndjson", lines...)
 
-	out, _, err := runQueryString(t, []string{
-		"--dir", dir, "--agg", "p95", "--agg-field", "dur",
-	}, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	res := decodeAgg(t, out)
-	if res.Value != 95 {
-		t.Fatalf("p95 = %v, want nearest rank 95", res.Value)
-	}
-	if res.Samples != 100 {
-		t.Fatalf("samples = %d, want 100", res.Samples)
+	for _, tc := range []struct {
+		mode string
+		want float64
+	}{
+		{"p50", 50},
+		{"p90", 90},
+		{"p95", 95},
+		{"p99", 99},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			out, _, err := runQueryString(t, []string{
+				"--dir", dir, "--agg", tc.mode, "--agg-field", "dur",
+			}, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			res := decodeAgg(t, out)
+			if res.Value != tc.want {
+				t.Fatalf("%s = %v, want nearest rank %v", tc.mode, res.Value, tc.want)
+			}
+			if res.Samples != 100 {
+				t.Fatalf("samples = %d, want 100", res.Samples)
+			}
+		})
 	}
 }
 
@@ -174,7 +189,7 @@ func TestQueryAggregateEmptyAndValidation(t *testing.T) {
 		args []string
 		want []string
 	}{
-		{"unknown mode", []string{"--dir", dir, "--agg", "median"}, []string{"--agg", "median", "sum", "avg", "p95"}},
+		{"unknown mode", []string{"--dir", dir, "--agg", "median"}, []string{"--agg", "median", "sum", "avg", "p50", "p90", "p95", "p99"}},
 		{"empty field", []string{"--dir", dir, "--agg", "sum", "--agg-field", ""}, []string{"--agg-field", "empty"}},
 		{"field without agg", []string{"--dir", dir, "--agg-field", "wait"}, []string{"--agg-field", "--agg"}},
 		{"default field without agg", []string{"--dir", dir, "--agg-field", "dur"}, []string{"--agg-field", "--agg"}},

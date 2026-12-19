@@ -98,13 +98,14 @@ class AnnotationTest(unittest.TestCase):
         )
 
     def test_aggregate_modes_use_the_typed_alias(self) -> None:
-        self.assertEqual(get_args(AggMode), ("count", "sum", "avg", "p95"))
+        self.assertEqual(get_args(AggMode), (
+            "count", "sum", "avg", "p50", "p90", "p95", "p99"))
         for fn in (Reader.aggregate, Reader.aggregate_groups,
                    Tracer.aggregate, Tracer.aggregate_groups):
             with self.subTest(fn=fn.__qualname__):
                 self.assertEqual(
                     get_args(get_type_hints(fn)["mode"]),
-                    ("count", "sum", "avg", "p95"),
+                    ("count", "sum", "avg", "p50", "p90", "p95", "p99"),
                 )
 
 

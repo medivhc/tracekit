@@ -58,8 +58,8 @@ tracekit version
 | `--limit N` | 整数 | 命中 N 条后停止扫描（按扫描顺序，不是最近 N 条） |
 | `--stats` | 布尔 | 扫描结束后向 stderr 写一行 JSON 扫描计数；stdout 不变 |
 | `--format` | `jsonl`（默认）、`json-array`、`csv`、`text`、`table`、`logfmt` | 只改变输出，不改变过滤/顺序；`json`/`ndjson` 是 `jsonl` 别名 |
-| `--agg` | `count`、`sum`、`avg`、`p95` | 只输出汇总行 |
-| `--agg-field` | 字段名，默认 `dur` | `count` 忽略；`sum`/`avg`/`p95` 要求数值字段 |
+| `--agg` | `count`、`sum`、`avg`、`p50`、`p90`、`p95`、`p99` | 只输出汇总行 |
+| `--agg-field` | 字段名，默认 `dur` | `count` 忽略；`sum`/`avg`/`p50`/`p90`/`p95`/`p99` 要求数值字段 |
 | `--group-by` | `level`、`event`、`trace`、`span`、`parent`、`kv:KEY` | 聚合分组；缺失 kv 归入 `(missing)` |
 | `--top N` | 整数 | 分组按 value 降序、组名升序后截断；`0` 表示全部 |
 | `--index PATH` | 文件或 `auto` | 使用 `tracekit index` 生成的段级缓存；`auto` 读 `<dir>/.tracekit-index.json` |
