@@ -78,6 +78,7 @@ nav:
       - P48 v0.5.0 定稿: p48-v05-final.md
       - P50 v0.5.0 发布产物核验: p50-release-verify.md
       - P51 发布 tag 门禁: p51-tag-gate.md
+      - T-45 五项目采纳回访: t45-adoption-parity.md
       - T-27 发布后回归: t27-post-release.md
   - v0.4 规划:
       - 路线图与落地起步: v04-roadmap.md

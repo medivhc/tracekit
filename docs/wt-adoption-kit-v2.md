@@ -39,15 +39,17 @@ v2 相对 v1 的变化：
 版本一致性由 `TestReleaseMetadata` 与 Python `test_version_sync.py` 校验；
 升级时不要只改 `go.mod` 或 `pyproject.toml` 其中一处。
 
-> **下游现状（2026-12-14 P51 tag 门禁轮）**：五个项目仍分别停留在 platoon
-> vendored 0.2.0、tun-cake vendored 0.3.0、agent-runtime v0.2.0、
-> fwdstack v0.1.0、certwarden v0.1.0。v0.5.0 候选对 tracing 面兼容，
-> 但版本升级与 fwdstack CLI 接线仍由下游推进；certwarden 的
+> **下游现状（2026-12-19 T-45 回访，P51 tag 门禁轮之后）**：platoon 仍
+> vendored 0.2.0、tun-cake vendored 0.3.0、fwdstack 仍 v0.1.0、certwarden
+> 仍 v0.1.0；agent-runtime 已升到 v0.5.0 并接上 `process.stop`，fwdstack 的
+> `cmd/fwdstack` daemon 模式已接 `trace.New`（`trace: true`）。v0.5.0 对
+> tracing 面兼容，未升级项目的版本推进仍由下游负责；certwarden 的
 > `internal/certutil` 已修复，`internal/api` 在 P49 回访中已可构建并通过测试
 > （上一轮深化-11 快照里的合并事故不再复现）。
 > 历史证据见
-> [深化-11 五项目接入回访](adoption/deepen-11-sweep.md)；P49 接入方视角
-> 走查的当前状态见 [adoption/README.md](adoption/README.md)。
+> [深化-11 五项目接入回访](adoption/deepen-11-sweep.md)；T-45 逐项证据见
+> [五项目 v0.5.0 采纳回访](t45-adoption-parity.md)，状态表见
+> [adoption/README.md](adoption/README.md)。
 
 ## 3. 10 分钟接入
 

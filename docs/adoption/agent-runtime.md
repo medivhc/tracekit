@@ -3,10 +3,10 @@
 > 项目：`agent-runtime`（Go：会话 / turn / 工具调用 / provider）
 > 目标：一次 session 一条 trace，tool 和 provider 子 span 可下钻，错误路径
 > 直接带 `error` 字段。
-> 状态：tracing 已合入 main（`83a66b6`）；依赖已从本地 `../tracekit`
-> 目录依赖改为 `require v0.2.0` + `replace => github.com/medivhc/tracekit
-> v0.2.0`，独立 clone 可以构建；还缺 `process.stop`，建议按下文升级到
-> v0.5.0。
+> 状态：tracing 已合入 main（`83a66b6`）；T-45 回访 `origin/main@10b55ef`
+> 确认依赖已是 `require medivhc/tracekit v0.5.0` + `replace => github.com/medivhc/tracekit
+> v0.5.0`，独立 clone 可以构建；`process.stop` 已在 `cmd/agent-runtime/main.go`
+> 接线。
 
 ## 1. 先看结论
 
@@ -27,9 +27,9 @@ require medivhc/tracekit v0.5.0
 replace medivhc/tracekit => github.com/medivhc/tracekit v0.5.0
 ```
 
-当前 main 已经是版本化依赖（`v0.2.0` + `replace` 到
-`github.com/medivhc/tracekit`），不再指向本地 `../tracekit`；升级只需把版本
-从 `v0.2.0` 提到 `v0.5.0`。
+当前 main 已经是 `v0.5.0`（`require` + `replace` 到
+`github.com/medivhc/tracekit`），不再指向本地 `../tracekit`，也无需再升版本；
+保留 `replace`，因为模块路径 `medivhc/tracekit` 本身不能被 `go` 直接解析。
 
 ## 3. 快速接入片段（可复制可跑）
 
@@ -158,7 +158,7 @@ func callProvider(rt *tracekitx.Runtime, ctx context.Context, session string, fa
 | `rt.Start(ctx, "tool.call")` | `internal/tools` | 工具调用成功/拒绝/取消 |
 | `rt.Start(ctx, "provider.request")` | `internal/provider/openai` | 请求、重试、流式响应 |
 | `rt.EmitError(...)` | `internal/tracing` `EmitError`/`Err` | 自动截断并附加 `error` 字段 |
-| `rt.Close()` | `cmd/agent-runtime/main.go` `defer tracing.Close()` | 关闭前 flush；项目当前只写 `process.start`，`process.stop` 尚未接线 |
+| `rt.Close()` | `cmd/agent-runtime/main.go` `defer tracing.Close()` | 关闭前 flush；同一个 defer 链先 emit `process.stop` 再 `Close()` |
 
 ## 5. 配置与默认值
 
@@ -176,7 +176,7 @@ func callProvider(rt *tracekitx.Runtime, ctx context.Context, session string, fa
 
 | 类别 | 事件 | 级别 |
 | --- | --- | --- |
-| 进程 | `process.start`（`process.stop` 尚未接线） | info |
+| 进程 | `process.start`、`process.stop`（带 `command`/`version`/`commit`/`dur`） | info |
 | 会话 / turn | `session.create`、`session.status`、`session.cancel`、`session.recover`、`turn.enqueue`、`turn.claim`、`turn.finish`（含 `.failed`） | info/error |
 | 工具 | `tool.call`、`tool.result`、`tool.error`、`tool.denied`、`tool.cancelled` | info/warn/error |
 | Provider | `provider.request`、`provider.retry`、`provider.response`、`provider.error` | info/warn/error |
@@ -223,15 +223,17 @@ tracekit tail  --dir ./out -f --level error
 2. **`AGENT_TRACE=off` 但仍在拼字段**：facade 是 no-op，但调用方如果先做了
    昂贵序列化仍会浪费；热路径先判断 `tracing.Enabled()`。
 3. **`error` 字段过长**：facade 截断到 160 字节；不要把完整响应体塞进去。
-4. **关闭顺序**：`Close()` 前把最后一个事件写完；项目当前没有
-   `process.stop`，不要照抄一个不存在的生命周期事件。`defer` 在 `os.Exit`
-   前不执行。
+4. **关闭顺序**：`Close()` 前把最后一个事件写完；当前 main 在同一个 defer
+   链里先 emit `process.stop` 再 `tracing.Close()`。不要只依赖跨 `os.Exit`
+   的 `defer`，早退路径要显式关闭。
 
 ## 10. 状态与后续
 
 - `wt-tracekit` 已合入 main；本文的查询命令对当前 main 生效。
-- 依赖已改为 `require v0.2.0` + `replace` 到
-  `github.com/medivhc/tracekit`，独立 clone 可以构建；建议升到 `v0.5.0`，
-  并补一个从真实 `cmd/agent-runtime` 入口出发的进程级 smoke test。
-- `process.stop` 仍是缺口（当前只有 `process.start`）；补上后同步本文事件表。
+- T-45 回访 `origin/main@10b55ef`：依赖已是 `require medivhc/tracekit v0.5.0`
+  + `replace` 到 `github.com/medivhc/tracekit`，保留 `replace`；独立 clone
+  可以构建。
+- `process.stop` 已接线（`cmd/agent-runtime/main.go` 的 defer 链），事件表已
+  同步；`serve`/`run`/`replay`/`doctor`/`token`/`service` 六个子命令共用该
+  生命周期。
 - 新增事件时同步更新项目内 `docs/tracing.md` 与本文事件表。
