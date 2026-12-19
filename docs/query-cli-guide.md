@@ -470,7 +470,9 @@ tracekit query --dir ./traces --level error \
 - 坏 JSON 默认报错（`stdin:行号` 或 `file:行号`）；`--skip-bad` 跳过。
   单行上限 8 MiB。
 - `tracekit tail` 跟随目录时按文件身份识别轮转：同路径文件被替换（即使新文件
-  更大或等大）或同一文件被截断，都会从偏移 0 重新读取并在 stderr 告警。
+  更大或等大）、同一文件被截断，或同一 inode 被 `copytruncate` 原地重写并回涨
+  到旧偏移以上（按旧偏移前 64 字节指纹判断），都会从偏移 0 重新读取并在 stderr
+  告警；正常追加前缀不变，不会重复读取。
 - 不自动解压 gzip；先 `zcat`/`gunzip -c`。
 - `--limit`、时间窗、级别、event/kv 在 stdin 上同样生效。
 

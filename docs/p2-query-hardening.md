@@ -60,7 +60,9 @@ tracekit tail  --dir ./traces -f --kv 'queue=inbound'
 - `-n N` 先输出现有分段拼接后的最后 N 条匹配事件；`-n 0` 只看新事件。
 - 轮转/新建 `*.ndjson` 自动发现；按文件身份（`os.SameFile`）识别同路径
   rename+recreate 轮转（即使新文件比旧偏移更大或等大），与同一文件变短截断
-  一样从 0 重读并在 stderr 告警。
+  一样从 0 重读并在 stderr 告警。同一 inode 经 `copytruncate` 原地重写并回涨到
+  旧偏移以上（或等长）时，依据旧偏移前 64 字节指纹变化识别并输出
+  `rewritten in place, restarting at 0`；正常追加不触发。
 
 ```bash
 tracekit tail --dir ./traces -f -n 0 --level warn
@@ -76,7 +78,7 @@ tracekit tail --dir ./traces -f=false -n 50
 | 未写完的末行（无 `\n`） | 忽略该残行，不报错；下一次查询/下一 tick 再读 |
 | 超大行（> 8 MiB） | query/stats 默认明确报错，`--skip-bad` 跳过；tail 跳过该行、stderr 告警并继续 |
 | 并发追加 | query 读取 `[0,size)` 快照；tail 用字节偏移增量读取，只消费完整行，不重复 |
-| 文件截断/轮转 | tail 检测文件身份变化（rename+recreate）或 `size < offset`（截断）后从头重读 |
+| 文件截断/轮转 | tail 检测文件身份变化（rename+recreate）、`size < offset`（截断）或旧偏移前 64 字节指纹变化（`copytruncate` 原地重写回涨/等长）后从头重读 |
 
 ## 5. 验证
 

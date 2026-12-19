@@ -445,7 +445,7 @@ zcat old.ndjson.gz | tracekit query - --since 2026-12-01 --format text
 `/var/log/tracekit/fwdstack/`），这样 `tail --project` 可以直接按项目排障。
 
 `stats` 汇总级别/事件名/时间范围（可用 `--index PATH|auto` 跳过无关分段），
-`tail` 跟随分段轮转（按文件身份识别 rename+recreate 与截断）；`--project` 按项目
+`tail` 跟随分段轮转（按文件身份识别 rename+recreate 与截断，并按偏移前指纹识别 `copytruncate` 原地重写回涨）；`--project` 按项目
 目录过滤，`--json` 输出带 `"project"` 归属的规范化 JSON。完整参数见
 [docs/p1-query-extras.md](docs/p1-query-extras.md)、
 [docs/p2-query-hardening.md](docs/p2-query-hardening.md)、
@@ -476,7 +476,7 @@ tracekit bridge sync --db /var/lib/tracekit/trace.db --dir /var/log/tracekit --f
 ```
 
 - 每个源文件记录字节偏移，偏移与事件在**同一个事务**提交；重复运行不会重复插入。
-- 只消费以换行结尾的完整行；轮转出来的新分段是独立源；文件变短视为截断并重放。
+- 只消费以换行结尾的完整行；轮转出来的新分段是独立源；文件变短视为截断并重放（`tail` 还按旧偏移前指纹识别同 inode 原地重写回涨）。
 - `query` 复用 NDJSON 路径的 `MatchEvent`，时间/级别/span/event/glob/kv 语义完全一致；
   `bridge query --format` 支持与 `query` 相同的六种格式（`--raw` 原样回放原始行，
   不能与显式 `--format` 同用）。

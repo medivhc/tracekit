@@ -137,7 +137,8 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 			if err != nil {
 				return err
 			}
-			states[name] = tailFileState{info: info, off: end}
+			sig, _ := readTailFingerprint(name, end)
+			states[name] = tailFileState{info: info, off: end, tail: sig}
 		}
 		for _, line := range ring.lines() {
 			if _, err := out.Write(line); err != nil {
@@ -157,7 +158,8 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 			if err != nil {
 				return err
 			}
-			states[name] = tailFileState{info: info, off: info.Size()}
+			sig, _ := readTailFingerprint(name, info.Size())
+			states[name] = tailFileState{info: info, off: info.Size(), tail: sig}
 		}
 	}
 	if err := out.Flush(); err != nil {
@@ -186,21 +188,35 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 				}
 				st, seen := states[name]
 				off := int64(0)
+				tail := []byte(nil)
 				if seen {
 					off = st.off
-					// A rename+recreate (or copytruncate followed by a new file)
-					// keeps the same path but changes the file identity. Restart at
-					// 0 even when the replacement is larger or the same size as
-					// the old offset, which a size-only check would miss.
+					tail = st.tail
+					// A rename+recreate keeps the same path but changes the file
+					// identity. Restart at 0 even when the replacement is larger
+					// than or the same size as the old offset, which a size-only
+					// check would miss.
 					if !os.SameFile(st.info, info) {
 						fmt.Fprintf(stderr, "tracekit tail: %s rotated, restarting at 0\n", name)
 						off = 0
+						tail = nil
 					} else if info.Size() < off {
 						fmt.Fprintf(stderr, "tracekit tail: %s truncated, restarting at 0\n", name)
 						off = 0
+						tail = nil
+					} else if off > 0 && len(tail) > 0 && (info.Size() > off || !info.ModTime().Equal(st.info.ModTime())) {
+						// copytruncate rewrites the same inode and may regrow past
+						// the old offset before the next poll; size/inode checks
+						// cannot see that, so verify the bytes before off.
+						sig, sigErr := readTailFingerprint(name, off)
+						if sigErr == nil && !bytes.Equal(sig, tail) {
+							fmt.Fprintf(stderr, "tracekit tail: %s rewritten in place, restarting at 0\n", name)
+							off = 0
+							tail = nil
+						}
 					}
 				}
-				st = tailFileState{info: info, off: off}
+				st = tailFileState{info: info, off: off, tail: tail}
 				if info.Size() == off {
 					states[name] = st
 					continue
@@ -227,6 +243,7 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 				}
 				if end > off {
 					st.off = end
+					st.tail, _ = readTailFingerprint(name, end)
 				}
 				states[name] = st
 				if skipped > 0 {
@@ -244,12 +261,45 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 	}
 }
 
-// tailFileState remembers the last offset and file identity observed for one
-// segment path. os.SameFile detects rename/recreate rotation even when the new
-// file is larger than or equal to the previous offset.
+// tailFileState remembers the last offset, file identity, and a short
+// fingerprint of the bytes immediately before off for one segment path.
+// os.SameFile detects rename/recreate rotation even when the new file is larger
+// than or equal to the previous offset; the fingerprint catches in-place
+// copytruncate+regrow where the inode stays the same and the new size passes
+// the old offset.
 type tailFileState struct {
 	info os.FileInfo
 	off  int64
+	tail []byte
+}
+
+const tailFingerprintBytes = 64
+
+// readTailFingerprint returns up to tailFingerprintBytes bytes ending at end.
+// The caller compares the slice with the previously stored fingerprint to
+// detect an in-place rewrite that grew past the old offset.
+func readTailFingerprint(name string, end int64) ([]byte, error) {
+	if end <= 0 {
+		return nil, nil
+	}
+	start := end - tailFingerprintBytes
+	if start < 0 {
+		start = 0
+	}
+	f, err := os.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	buf := make([]byte, end-start)
+	n, err := f.ReadAt(buf, start)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return nil, err
+	}
+	if int64(n) != end-start {
+		return nil, io.ErrUnexpectedEOF
+	}
+	return buf, nil
 }
 
 // readChunk reads [offset, size) and calls fn for every complete line. A

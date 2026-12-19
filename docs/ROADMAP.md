@@ -126,6 +126,15 @@
 > 约降 15%，全量 `Scan` 同档；实测见 [benchmarks.md](benchmarks.md) §36。
 > 同步 benchmarks 结论、ROADMAP 与 CHANGELOG。
 
+> **T-54 tail 原地重写/回涨轮转检测（2026-12-19）**：`tail` 在每个分段状态中保存
+> 偏移前 64 字节指纹；当同一 inode 经 `copytruncate` 重写并增长到旧偏移以上
+> （或等长）时，`os.SameFile` 与 `size < offset` 均无法发现，现在比较旧偏移前
+> 指纹发现变化后从 0 重读并输出 `rewritten in place, restarting at 0` 告警；正常
+> 追加前缀不变不重复读取。新增 `TestTailFollowsCopyTruncateRegrow` 覆盖重写回涨、
+> 告警、后续追加与无重复输出；同步 CLI 参考、query CLI 指南、
+> stats/tail 示例、`docs/p2-query-hardening.md`、契约矩阵、README 与 CHANGELOG；
+> 不改变 tail 输出格式或 NDJSON `v:1`。
+
 ## 2. T-27 迭代：SDK 缓存与批量导出
 
 **主题**：让读侧在**不改变 NDJSON 线格式**的前提下，对重复查询更快、对大批量
