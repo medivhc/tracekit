@@ -61,6 +61,11 @@
 > 中 CLI 的 `N/A` 缺口。见 [CLI API 参考](api-reference/cli.md) 与
 > [query CLI 实战指南](query-cli-guide.md)。
 
+> **T-49 历史桥查询计数（2026-12-19）**：Go `bridge.Store.QueryWithStats` 与
+> Python `Store.rows_with_stats`/`scan_with_stats`/`query_with_stats` 暴露同一
+> `ScanStats`，CLI `bridge query --stats` 将计数写到 stderr、stdout 不变；
+> 文档同步 CLI/Python API 参考与历史桥页面。
+
 ## 2. T-27 迭代：SDK 缓存与批量导出
 
 **主题**：让读侧在**不改变 NDJSON 线格式**的前提下，对重复查询更快、对大批量

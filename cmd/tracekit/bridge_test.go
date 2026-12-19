@@ -3,9 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -180,5 +182,137 @@ func appendFileLine(t *testing.T, path, line string) {
 	defer f.Close()
 	if _, err := f.WriteString(line + "\n"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestBridgeQueryStatsMatchesQueryStdout(t *testing.T) {
+	dir := t.TempDir()
+	writeSeg(t, dir, "tracekit-0001.ndjson", bridgeEventLines()...)
+	db := filepath.Join(t.TempDir(), "trace.db")
+	var out, errOut bytes.Buffer
+	if err := runBridge([]string{"sync", "--db", db, "--dir", dir}, &out, &errOut); err != nil {
+		t.Fatalf("bridge sync: %v (%s)", err, errOut.String())
+	}
+
+	cases := []struct {
+		name   string
+		args   []string
+		stdout string
+		want   map[string]int64
+	}{
+		{
+			name:   "glob json",
+			args:   []string{"--event", "http.*"},
+			stdout: "glob-json",
+			want: map[string]int64{
+				"files": 0, "index_skipped": 0, "lines": 3,
+				"bad_lines": 0, "skipped": 0, "matched": 2,
+			},
+		},
+		{
+			name:   "raw output",
+			args:   []string{"--event", "queue.*", "--raw"},
+			stdout: "raw",
+			want: map[string]int64{
+				"files": 0, "index_skipped": 0, "lines": 3,
+				"bad_lines": 0, "skipped": 0, "matched": 1,
+			},
+		},
+		{
+			name:   "limit stops scan",
+			args:   []string{"--event", "http.*", "--limit", "1"},
+			stdout: "limit",
+			want: map[string]int64{
+				"files": 0, "index_skipped": 0, "lines": 1,
+				"bad_lines": 0, "skipped": 0, "matched": 1,
+			},
+		},
+		{
+			name:   "exact pushdown",
+			args:   []string{"--event", "http.request", "--level", "warn"},
+			stdout: "pushdown",
+			want: map[string]int64{
+				"files": 0, "index_skipped": 0, "lines": 1,
+				"bad_lines": 0, "skipped": 0, "matched": 1,
+			},
+		},
+		{
+			name:   "empty result",
+			args:   []string{"--event", "nope.*"},
+			stdout: "empty",
+			want: map[string]int64{
+				"files": 0, "index_skipped": 0, "lines": 3,
+				"bad_lines": 0, "skipped": 0, "matched": 0,
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			base := append([]string{"query", "--db", db}, tc.args...)
+			plainOut, plainErr := new(bytes.Buffer), new(bytes.Buffer)
+			if err := runBridge(base, plainOut, plainErr); err != nil {
+				t.Fatalf("plain bridge query: %v (%s)", err, plainErr.String())
+			}
+			if plainErr.Len() != 0 {
+				t.Fatalf("plain bridge query stderr = %q", plainErr.String())
+			}
+			if tc.stdout == "empty" && plainOut.Len() != 0 {
+				t.Fatalf("empty bridge query stdout = %q", plainOut.String())
+			}
+			if tc.stdout == "raw" && !strings.Contains(plainOut.String(), `"event":"queue.drop"`) {
+				t.Fatalf("raw bridge query stdout = %q", plainOut.String())
+			}
+
+			statsOut, statsErr := new(bytes.Buffer), new(bytes.Buffer)
+			if err := runBridge(append(append([]string{}, base...), "--stats"), statsOut, statsErr); err != nil {
+				t.Fatalf("bridge query --stats: %v (%s)", err, statsErr.String())
+			}
+			if statsOut.String() != plainOut.String() {
+				t.Fatalf("--stats changed stdout:\nplain:\n%s\nwith stats:\n%s", plainOut.String(), statsOut.String())
+			}
+			got := decodeQueryStats(t, statsErr.String())
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("bridge --stats = %v, want %v", got, tc.want)
+			}
+		})
+	}
+
+	// Pre-scan filter validation fails before a scan exists, so --stats must
+	// not write anything to either stream.
+	statsOut, statsErr := new(bytes.Buffer), new(bytes.Buffer)
+	if err := runBridge([]string{"query", "--db", db, "--level", "loud", "--stats"}, statsOut, statsErr); err == nil {
+		t.Fatal("invalid --level succeeded, want error")
+	}
+	if statsOut.Len() != 0 || statsErr.Len() != 0 {
+		t.Fatalf("invalid filter wrote out=%q err=%q, want both empty", statsOut.String(), statsErr.String())
+	}
+
+	// A corrupt stored raw row fails the query after counting that candidate
+	// row, and --stats still reports the partial counters to stderr.
+	dbConn, err := sql.Open("sqlite", db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dbConn.Exec(`UPDATE events SET raw = '{bad' WHERE event = 'http.request' AND ts_ns = 1000`); err != nil {
+		dbConn.Close()
+		t.Fatal(err)
+	}
+	if err := dbConn.Close(); err != nil {
+		t.Fatal(err)
+	}
+	statsOut, statsErr = new(bytes.Buffer), new(bytes.Buffer)
+	if err := runBridge([]string{"query", "--db", db, "--event", "http.request", "--stats"}, statsOut, statsErr); err == nil {
+		t.Fatal("corrupt raw query succeeded, want decode error")
+	}
+	if statsOut.Len() != 0 {
+		t.Fatalf("corrupt raw query stdout = %q, want empty", statsOut.String())
+	}
+	broken := decodeQueryStats(t, statsErr.String())
+	wantBroken := map[string]int64{
+		"files": 0, "index_skipped": 0, "lines": 1,
+		"bad_lines": 1, "skipped": 0, "matched": 0,
+	}
+	if !reflect.DeepEqual(broken, wantBroken) {
+		t.Fatalf("corrupt raw --stats = %v, want %v", broken, wantBroken)
 	}
 }

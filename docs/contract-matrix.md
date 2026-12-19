@@ -88,6 +88,17 @@ CLI 的行与文件计数直接来自核心 `ScanWithStats` / stdin 的同规则
 `--skip-bad`、严格坏行、`--agg` 与 `--index`，并断言加 `--stats` 前后 stdout
 逐字节一致。
 
+SQLite 历史桥复用同一 `ScanStats` 结构，但桥没有分段文件，坏行也在 ingest
+阶段被跳过，因此 `files`/`index_skipped`/`skipped` 恒为 `0`；`lines` 统计 SQL
+候选行解码数，`matched` 统计交付命中数，`bad_lines` 统计库内无法解码的 raw 行。
+
+| 契约 | Go `bridge.Store` | Python `bridge.Store` | CLI `bridge query --stats` | 共享用例 / 备注 |
+| --- | --- | --- | --- | --- |
+| 一次性读取 | `QueryWithStats(filter, fn)` → `(int, ScanStats, error)` | `query_with_stats(...)` → `(List[Event], ScanStats)` | `bridge query --stats`；stdout 与默认/`--raw` 逐字节一致 | `fn` 回调与 Python 列表交付事件一致 |
+| 流式读取 | `QueryWithStats` 回调逐行交付 `Row` | `rows_with_stats` / `scan_with_stats` 惰性更新计数 | 无流式子命令（每次进程写完再退出） | Python 提前停止只含已消费前缀 |
+| 过滤与 limit | 精确 event/levels 下推减少候选行；`Limit` 命中后停止 | 同 | `--event`/`--level`/`--limit` 等同规则 | 空结果仍计数已扫描候选行 |
+| 错误计数 | 坏 raw 计入 `bad_lines` 并返回错误；回调错误保留已累计计数 | 坏 raw 抛 `QueryError`，`stats` 保留 `lines`/`bad_lines` | 严格错误退出码 `1`，stderr 仍写已累计计数；扫描前校验不写 | 描述见 `bridge/store_test.go` 与 `test_bridge.py` |
+
 ## 2. 可执行用例
 
 | Surface | 测试 |

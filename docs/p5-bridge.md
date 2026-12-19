@@ -117,8 +117,10 @@ with Store("./trace.db") as store:
 ```
 
 `sync`/`sync_dir`、`rows`/`scan`/`query`、`sources`、`stats` 与 Go 的
-`Sync`/`SyncDir`、`Query`、`Sources`、`Stats` 同义；`QueryFilter` 参数完全相同，
-`raw`/`source`/`line_no` 可用于定位原始分段。示例
+`Sync`/`SyncDir`、`Query`、`Sources`、`Stats` 同义；`query_with_stats` /
+`scan_with_stats` / `rows_with_stats` 对应 Go `QueryWithStats` 并返回同一
+`ScanStats` 计数。`QueryFilter` 参数完全相同，`raw`/`source`/`line_no`
+可用于定位原始分段。示例
 [`sdk/python/examples/bridge_demo.py`](../sdk/python/examples/bridge_demo.py) 可
 直接运行：
 
@@ -196,7 +198,10 @@ WAL、`busy_timeout=5000`、`synchronous=NORMAL`、`foreign_keys=ON` 在 `Open`
    全部 `--kv` 操作符（`!=`、`~`、数值/时长比较、存在性）。
 
 `event`/`level` 的现有索引因此可直接服务精确过滤；glob 模式仍留在解码后的
-`MatchEvent` 路径，保证与 NDJSON 查询结果一致。
+`MatchEvent` 路径，保证与 NDJSON 查询结果一致。Go `Store.QueryWithStats`
+（T-49）与 Python `rows_with_stats`/`scan_with_stats`/`query_with_stats` 返回同一
+套 `ScanStats` 计数；`tracekit bridge query --stats` 把 `files=0`、
+`index_skipped=0`、`skipped=0` 与候选行/解码失败/命中数写到 stderr，stdout 不变。
 
 因此与 NDJSON 查询的行为一致：时间边界含端点、`Limit` 在命中后停止、缺失字段
 的 `!=`/`!~` 语义相同。差异只有两点：
@@ -249,8 +254,10 @@ Python `tracekit_embed.bridge.Store`（T-47）复用同一 schema、offset 与�
 | `TestSyncTruncationResetsSource` | 文件变短重放 |
 | `TestSyncDirAndSeekEnd` | 目录 glob、忽略非 ndjson、`--from end` |
 | `TestQueryFiltersMatchNDJSONSemantics` | level/event/glob/kv/since/limit/顺序/raw |
+| `TestQueryWithStatsCountsCandidatesMatchesAndLimit` | 候选行/命中/下推/limit/空结果/回调错误/坏 raw 计数 |
 | `TestStats` / `TestOpenCreatesParentDir` | 聚合与自动建目录 |
 | `TestBridgeSyncQueryStatsInfo` | CLI 全链路 |
+| `TestBridgeQueryStatsMatchesQueryStdout` | CLI `bridge query --stats` stdout 不变与各过滤模式计数 |
 | `TestBridgeWatchFollowsAppends` | `--watch` 跟随追加并可取消 |
 | `TestBridgeRequiresFlags` | 缺参数/未知子命令报错 |
 | `TestPythonBridgeInterop`（根目录 `python_bridge_test.go`） | Go/Python 双向建库、查询、续 sync 与 stats/sources 一致性 |

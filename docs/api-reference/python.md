@@ -246,6 +246,7 @@ URI，也是上下文管理器（`close()` 幂等）。
 | `Store.sync_dir(directory, *, batch_size=512, seek_end=False)` | 按文件名顺序导入目录下 `*.ndjson`，返回 `List[SyncResult]` |
 | `Store.rows(f=None, **kw)` | 流式产出 `Row(event, raw, source, line_no)`；过滤参数同 `QueryFilter`，忽略 `files/dir/index`，按 `(ts_ns, id)` 排序；精确事件/`levels` 下推 SQL 索引 |
 | `Store.scan(f=None, **kw)` / `Store.query(f=None, **kw)` | 只产出 `Event` 的流 / 列表快捷方式 |
+| `Store.rows_with_stats` / `Store.scan_with_stats` / `Store.query_with_stats` | 与 `rows`/`scan`/`query` 同参数，额外返回 `(..., ScanStats)`；桥的 `files`/`index_skipped`/`skipped` 为 0，`lines`/`bad_lines`/`matched` 统计 SQL 候选行 |
 | `Store.sources()` | 每个已知源的 `SourceInfo(source, offset, size, line_no, updated_ns)` |
 | `Store.stats()` | `BridgeStats(path, sources, events, bytes, from_ns, to_ns, levels, events_by_name)`，带 `to_dict()` |
 | `SCHEMA_VERSION` / `DEFAULT_BATCH_SIZE` | `1` / `512` |
