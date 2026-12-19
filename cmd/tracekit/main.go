@@ -96,7 +96,7 @@ Selection flags (query/stats/tail):
   --skip-bad         skip malformed lines instead of failing
 
 Index flags:
-  --index PATH       use a cache built by "tracekit index" (query only;
+  --index PATH       use a cache built by "tracekit index" (query/stats;
                      "auto" reads <dir>/.tracekit-index.json)
 
 Query flags:

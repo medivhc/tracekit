@@ -24,7 +24,8 @@ go run ./example/demo/seed -dir ./traces -events 2000 -seed 7
 ## 1. stats：先看量和分布
 
 `stats` 不逐条格式化事件，适合作为排障第一步。`--by level|event|trace|span`，
-`--top N`（0 = 全部），`--json` 给脚本。
+`--top N`（0 = 全部），`--json` 给脚本；已构建段级缓存时可用 `--index auto` 或
+`--index PATH` 跳过不可能命中的分段，结果与不带索引时一致。
 
 ### 1.1 按事件名看 Top N
 
@@ -127,7 +128,9 @@ golden diff 请用 `-f=false` 快照。
 
 实时流没有结束边界，`json-array`/`csv` 这类容器格式会被拒绝；脚本消费优先用
 `--format logfmt` 或 `--json`。`table` 表头只在启动时写一次，长事件名会推后右侧
-列。
+列。启动后的新分段从头读取；同路径分段被 rename+recreate 替换（不论新文件比旧
+偏移更大还是等大）或同一文件变短时，`tail` 都会从偏移 0 重新读取并在 stderr
+告警，避免漏掉轮转后的开头事件。
 
 ## 3. agg：用聚合代替逐条翻日志
 

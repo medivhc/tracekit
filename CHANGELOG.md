@@ -11,6 +11,17 @@ version and remains `1`.
 
 ### Added
 
+- CLI 查询优化与 tail 轮转跟随（T-52）：`tracekit stats` 新增
+  `--index PATH|auto`，复用 `tracekit index` 的段级缓存跳过不可能命中的分段，
+  `segments`/`bytes` 仍统计全部已发现分段，输出与无索引逐字节一致；索引缺失、
+  版本不匹配或 `--index auto` 缺 `--dir` 时在扫描前报错，与 `query --index`
+  一致。`tracekit tail` 改为按文件身份（`os.SameFile`）跟踪每个分段：同路径
+  rename+recreate 后无论新文件比旧偏移更大还是等大（大小检查会漏掉的两种情况）
+  都从偏移 0 重读并输出 stderr 告警，同一文件变短仍按截断重读，新分段从头读取。
+  新增 `TestStatsUsesSegmentIndexCache` 与 `TestTailFollowsRenameRecreateRotation`，
+  同步顶层 usage、CLI API 参考、query CLI 指南、`docs/query-stats-tail-agg.md`、
+  `docs/sdk-cache-export.md`、`docs/contract-matrix.md`、README 与
+  `docs/ROADMAP.md`；不改变无索引默认行为、tail 输出格式或 NDJSON `v:1`。
 - SQLite 历史桥 `QueryWithStats` 双端基准与文档复核（T-51）：
   `bridge/fixed_bench_test.go` 为过滤、精确事件、精确 `Levels` 集合与
   `limit=100` 路径补齐 plain/`QueryWithStats` 对照基准并断言候选行/命中计数；

@@ -178,6 +178,75 @@ func TestTailFollowsRotation(t *testing.T) {
 	}
 }
 
+func TestTailFollowsRenameRecreateRotation(t *testing.T) {
+	dir := t.TempDir()
+	pathA := writeSeg(t, dir, "tracekit-1.ndjson", testLine(1000, "info", "seed-a", ``, 1, 1))
+	pathB := writeSeg(t, dir, "tracekit-2.ndjson", testLine(1000, "info", "seed-b", ``, 1, 2))
+
+	var out syncBuffer
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- runTailContext(ctx, []string{"--dir", dir, "-n", "1", "--interval", "10ms"}, &out, io.Discard)
+	}()
+	waitFor(t, 2*time.Second, func() bool { return strings.Contains(out.String(), `"event":"seed-b"`) })
+
+	// Rename+recreate A with a file larger than the old offset: a size-only
+	// check would seek into the middle of the new file and miss rotated-a1.
+	if err := os.Rename(pathA, pathA+".1"); err != nil {
+		t.Fatal(err)
+	}
+	writeSeg(t, dir, "tracekit-1.ndjson",
+		testLine(2000, "info", "rotated-a1", ``, 1, 3),
+		testLine(2001, "info", "rotated-a2", ``, 1, 4),
+		testLine(2002, "info", "rotated-a3", ``, 1, 5),
+	)
+
+	// Rename+recreate B with a file of exactly the old size: a size-only
+	// check would see size == offset and never read it.
+	if err := os.Rename(pathB, pathB+".1"); err != nil {
+		t.Fatal(err)
+	}
+	writeSeg(t, dir, "tracekit-2.ndjson", testLine(1000, "info", "seed-c", ``, 1, 2))
+
+	waitFor(t, 2*time.Second, func() bool {
+		text := out.String()
+		return strings.Contains(text, `"event":"rotated-a1"`) &&
+			strings.Contains(text, `"event":"rotated-a2"`) &&
+			strings.Contains(text, `"event":"rotated-a3"`) &&
+			strings.Contains(text, `"event":"seed-c"`)
+	})
+
+	// Continued appends to the recreated file must follow from the new end.
+	appendFile(t, filepath.Join(dir, "tracekit-1.ndjson"),
+		testLine(3000, "warn", "rotated-after", ``, 1, 6))
+	waitFor(t, 2*time.Second, func() bool { return strings.Contains(out.String(), `"event":"rotated-after"`) })
+
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("runTailContext: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("tail did not stop after cancel")
+	}
+	lines := nonEmptyLines(out.String())
+	seen := make(map[string]int)
+	for _, line := range lines {
+		for _, ev := range []string{"seed-b", "rotated-a1", "rotated-a2", "rotated-a3", "seed-c", "rotated-after"} {
+			if strings.Contains(line, `"event":"`+ev+`"`) {
+				seen[ev]++
+			}
+		}
+	}
+	for _, ev := range []string{"seed-b", "rotated-a1", "rotated-a2", "rotated-a3", "seed-c", "rotated-after"} {
+		if seen[ev] != 1 {
+			t.Fatalf("event %s seen %d times, want 1:\n%s", ev, seen[ev], out.String())
+		}
+	}
+}
+
 func appendFile(t *testing.T, path, line string) {
 	t.Helper()
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)

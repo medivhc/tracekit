@@ -49,6 +49,9 @@ tracekit index --dir ./out --out /var/cache/tracekit/out.index.json --json
 
 # 重复查询时复用缓存；auto 表示读取 <dir>/.tracekit-index.json
 tracekit query --dir ./out --index auto --last 10m --level warn
+
+# stats 也复用同一缓存跳过无关分段，输出与不带索引时一致
+tracekit stats --dir ./out --index auto --by event --top 10
 ```
 
 重复执行 `tracekit index` 会刷新已有的 tracekit 索引；如果 `--out` 指向一个
