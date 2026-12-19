@@ -386,3 +386,16 @@ NDJSON `v:1`、公开 API、输出/统计语义与 `baseline.json` 不变。
 - 不改写 T-56 Go 预筛选实现，不改变 Go/Python 写端字段顺序。
 - 不预筛仅 `kv` 过滤（需要完整解码 `kv`），不新增公开 API 或统计字段。
 - 不更新 `baseline.json`，不把绝对耗时设为 CI 阈值。
+## 5. T-57 迭代：T-56 预筛选文档/契约矩阵复核与独立微基准
+
+> **T-57 `Scan` 保守行级头部预筛选文档/契约矩阵复核与基准（2026-12-20）**：
+> 承接 T-56，核对 `prefilter.go`/`scan.go` 与 `docs/contract-matrix.md`
+> §1.4/§2、`docs/api-reference/core.md`、`docs/DESIGN.md`、
+> `docs/query-cli-guide.md` 及 `docs/benchmarks.md` §39 的边界与统计说明，确认
+> 无过期“Go 文件扫描行级预筛选未实现”表述，并明确保守回退适用于已知头部字段、
+> 未知键/`kv` 仍由结构跳过且拒绝前整行 `json.Valid`；新增
+> `prefilter_bench_test.go` 的 `BenchmarkRejectHeaderLine` 覆盖规范拒绝/命中、
+> 转义值/折叠键/复杂 glob 回退，实测均 0 B/op、0 allocs/op（见
+> [benchmarks.md](benchmarks.md) §41，不改既有 §39 编号）；在
+> `docs/contract-matrix.md` §6 与 `bench/README.md` 末尾追加复核记录；不改变
+> 运行时、公开 API、NDJSON `v:1`、SQLite schema v1 或 `baseline.json`。
