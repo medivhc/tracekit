@@ -364,3 +364,155 @@ func TestTailJSONWithoutProject(t *testing.T) {
 		t.Fatalf("unexpected event: %v", got)
 	}
 }
+
+func TestTailFormatsMatchQueryOutput(t *testing.T) {
+	dir := t.TempDir()
+	writeSeg(t, dir, "tracekit-1.ndjson",
+		testLine(1000, "info", "queue.enqueue", `"len":8`, 1, 1),
+		testLine(2000, "warn", "queue.drop", `"len":64`, 1, 2),
+	)
+	for _, format := range []string{"jsonl", "text", "table", "logfmt"} {
+		t.Run(format, func(t *testing.T) {
+			var out, errOut bytes.Buffer
+			if err := runTailContext(context.Background(), []string{
+				"--dir", dir, "--follow=false", "-n", "10", "--format", format,
+			}, &out, &errOut); err != nil {
+				t.Fatalf("tail --format %s: %v (%s)", format, err, errOut.String())
+			}
+			wantOut, wantErr, err := runQueryString(t, []string{"--dir", dir, "--format", format}, "")
+			if err != nil {
+				t.Fatalf("query --format %s: %v (%s)", format, err, wantErr)
+			}
+			if out.String() != wantOut {
+				t.Fatalf("tail --format %s output differs from query:\ntail:\n%s\nquery:\n%s",
+					format, out.String(), wantOut)
+			}
+		})
+	}
+}
+
+func TestTailFormatValidationAndJSONCompatibility(t *testing.T) {
+	dir := t.TempDir()
+	writeSeg(t, dir, "tracekit-1.ndjson",
+		testLine(1000, "info", "e1", ``, 1, 1),
+	)
+	var out, errOut bytes.Buffer
+	if err := runTailContext(context.Background(), []string{
+		"--dir", dir, "--follow=false", "--format", "csv",
+	}, &out, &errOut); err == nil || !strings.Contains(err.Error(), "unknown") {
+		t.Fatalf("csv tail error = %v, want unknown format", err)
+	}
+	if err := runTailContext(context.Background(), []string{
+		"--dir", dir, "--follow=false", "--json", "--format", "logfmt",
+	}, &out, &errOut); err == nil || !strings.Contains(err.Error(), "--json cannot be combined") {
+		t.Fatalf("json+format error = %v", err)
+	}
+	if err := runTailContext(context.Background(), []string{
+		"--dir", dir, "--follow=false", "-n", "1", "--json", "--format", "jsonl",
+	}, &out, &errOut); err != nil {
+		t.Fatalf("json + jsonl alias: %v", err)
+	}
+	if !strings.Contains(out.String(), `"event":"e1"`) {
+		t.Fatalf("json+jsonl output = %q", out.String())
+	}
+}
+
+func TestTailFormatProjectAttributionAndAliases(t *testing.T) {
+	root := t.TempDir()
+	writeSeg(t, filepath.Join(root, "platoon"), "tracekit-1.ndjson",
+		testLine(1000, "info", "platoon.ready", `"worker":1`, 1, 1),
+	)
+	writeSeg(t, filepath.Join(root, "fwdstack"), "tracekit-1.ndjson",
+		testLine(2000, "error", "net.drop", ``, 2, 2),
+	)
+	for _, flag := range [][]string{
+		{"--json"},
+		{"--format", "jsonl"},
+		{"--format", "JSON"},
+	} {
+		args := append([]string{
+			"--dir", root, "--project", "platoon", "--follow=false", "-n", "10",
+		}, flag...)
+		var out, errOut bytes.Buffer
+		if err := runTailContext(context.Background(), args, &out, &errOut); err != nil {
+			t.Fatalf("tail %v: %v (%s)", flag, err, errOut.String())
+		}
+		lines := nonEmptyLines(out.String())
+		if len(lines) != 1 {
+			t.Fatalf("tail %v lines = %d, want 1:\n%s", flag, len(lines), out.String())
+		}
+		var got struct {
+			Project string `json:"project"`
+			Event   string `json:"event"`
+		}
+		if err := json.Unmarshal([]byte(lines[0]), &got); err != nil {
+			t.Fatalf("tail %v decode: %v\n%s", flag, err, lines[0])
+		}
+		if got.Project != "platoon" || got.Event != "platoon.ready" {
+			t.Fatalf("tail %v got %+v", flag, got)
+		}
+		if strings.Contains(out.String(), "net.drop") {
+			t.Fatalf("tail %v leaked fwdstack event:\n%s", flag, out.String())
+		}
+	}
+}
+
+func TestTailExplicitRawPreservesLine(t *testing.T) {
+	dir := t.TempDir()
+	raw := `{"v":1,"ts":"2026-12-12T00:00:00.001Z","ts_ns":1000,"level":"info","trace":"0x1","span":"0x2","parent":"0","event":"raw.keep","kv":{"x":1},"future":"kept"}`
+	if err := os.WriteFile(filepath.Join(dir, "tracekit-1.ndjson"), []byte(raw+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"--dir", dir, "--follow=false", "-n", "1"},
+		{"--dir", dir, "--follow=false", "-n", "1", "--format", "raw"},
+		{"--dir", dir, "--follow=false", "-n", "1", "--format", "RAW"},
+	} {
+		var out, errOut bytes.Buffer
+		if err := runTailContext(context.Background(), args, &out, &errOut); err != nil {
+			t.Fatalf("tail %v: %v (%s)", args, err, errOut.String())
+		}
+		if out.String() != raw+"\n" {
+			t.Fatalf("tail %v output = %q, want original line + newline", args, out.String())
+		}
+	}
+}
+
+func TestTailFollowFormatTableWritesHeaderOnce(t *testing.T) {
+	dir := t.TempDir()
+	writeSeg(t, dir, "tracekit-1.ndjson",
+		testLine(1000, "info", "first", `"n":1`, 1, 1),
+	)
+	var out syncBuffer
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- runTailContext(ctx, []string{
+			"--dir", dir, "--format", "table", "-n", "1", "--interval", "10ms",
+		}, &out, io.Discard)
+	}()
+	waitFor(t, 2*time.Second, func() bool { return strings.Contains(out.String(), "first") })
+	appendFile(t, filepath.Join(dir, "tracekit-1.ndjson"),
+		testLine(2000, "warn", "appended", `"n":2`, 1, 2))
+	waitFor(t, 2*time.Second, func() bool { return strings.Contains(out.String(), "appended") })
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("runTailContext: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("tail did not stop after cancel")
+	}
+	text := out.String()
+	if got := strings.Count(text, "TIME"); got != 1 {
+		t.Fatalf("table header count = %d, want 1:\n%s", got, text)
+	}
+	lines := nonEmptyLines(text)
+	if len(lines) != 3 {
+		t.Fatalf("table lines = %d, want header + 2 rows:\n%s", len(lines), text)
+	}
+	if !strings.Contains(lines[1], "first") || !strings.Contains(lines[2], "appended") {
+		t.Fatalf("unexpected table rows:\n%s", text)
+	}
+}

@@ -107,6 +107,7 @@ SQLite 历史桥复用同一 `ScanStats` 结构，但桥没有分段文件，坏
 | Go SDK | [`sdk/go/tracekitx/contract_matrix_test.go`](../sdk/go/tracekitx/contract_matrix_test.go)：`TestSDKContractFieldOperators`、`TestSDKContractTimeWindowIsInclusive`、`TestSDKContractDefaultsToRuntimeDir`、`TestSDKContractQueryErrorSemantics`、`TestSDKContractCloseSemantics`、`TestSDKContractPythonFieldOperators`；索引/导出见 `cache_export_test.go`：`TestRuntimeExportMatchesCore`、`TestRuntimeExportFileAndIndexErrors`；扫描计数见 `scan_stats_test.go`：`TestRuntimeQueryWithStatsCountsDefaultDirAndClosed`、`TestRuntimeScanWithStatsIndexBadLinesAndErrors`、`TestRuntimeScanWithStatsNilDisabledAndNoop` |
 | CLI | [`cmd/tracekit/contract_matrix_test.go`](../cmd/tracekit/contract_matrix_test.go)：`TestCLIContractFieldOperators`、`TestCLIContractEventPatterns`、`TestCLIContractLevelAliases`、`TestCLIContractRelativeTime`、`TestCLIContractErrorSemantics`、`TestCLIContractStreamingBoundaries`；扫描计数见 [`scan_stats_test.go`](../cmd/tracekit/scan_stats_test.go)：`TestQueryStatsFileScanKeepsStdoutUnchanged`、`TestQueryStatsBadLinesSkipBadAndStrictError`、`TestQueryStatsStdinCountsAndLimit`、`TestQueryStatsCoversAggregateAndIndexedScans`、`TestQueryStatsEmptyDirAndPreScanErrors`、`TestQueryStatsHelpAndExamples` |
 | Python SDK | [`sdk/python/tests/test_contract_matrix.py`](../sdk/python/tests/test_contract_matrix.py)：`FieldOperatorMatrixTest`、`LevelMatrixTest`、`EncodingMatrixTest`、`StreamingBoundaryTest`、`ErrorSemanticsTest`、`TimeAndIdentityMatrixTest`；[`test_wire_alignment.py`](../sdk/python/tests/test_wire_alignment.py)：顶层字段顺序/类型、Go 行解码、未知字段忽略；[`test_export.py`](../sdk/python/tests/test_export.py) 与 [`test_index_export.py`](../sdk/python/tests/test_index_export.py)：导出格式/gzip/原子写/取消与索引回退；扫描计数见 [`test_scan_stats.py`](../sdk/python/tests/test_scan_stats.py) |
+| SQLite 历史桥（T-49） | Go [`bridge/store_test.go`](../bridge/store_test.go)：`TestQueryWithStatsCountsCandidatesMatchesAndLimit`；Python [`sdk/python/tests/test_bridge.py`](../sdk/python/tests/test_bridge.py)：`test_query_stats_helpers`、`test_query_stats_counts_corrupt_raw_rows`；CLI [`cmd/tracekit/bridge_test.go`](../cmd/tracekit/bridge_test.go)：`TestBridgeQueryStatsMatchesQueryStdout`；双端互操作 [`python_bridge_test.go`](../python_bridge_test.go)：`TestPythonBridgeInterop` | 候选行/命中/limit/精确下推/空结果/回调错误/坏 raw 计数，CLI stdout 与默认及 `--raw` 逐字节一致、stderr 单行计数，Go/Python 共用 schema 与统计 |
 | 双端字段对齐 | [`wire_alignment_test.go`](../wire_alignment_test.go)：`TestPythonSDKNDJSONFieldAlignment` 让 Go/Python 各写一个分段，逐行比较顶层 key 顺序并用 `DecodeLine` 读回 |
 | 双端索引/导出互操作 | [`python_index_export_test.go`](../python_index_export_test.go)：`TestPythonIndexAndExportInterop` 验证 Python 建索引 Go 读取、Go 建索引 Python 读取，以及 Python/Go 导出的 JSONL 逐字节一致 |
 | 双端同输入同输出（parity） | [`sdk/go/tracekitx/parity_test.go`](../sdk/go/tracekitx/parity_test.go)：`TestSDKCrossLanguageParity` 用 [`testdata/sdk-parity.json`](../testdata/sdk-parity.json) 的 query/aggregate/export/emit 四组用例，分别跑 Go SDK 与 [`parity_probe.py`](../sdk/python/tests/parity_probe.py)，比较命中 id 序列、每次查询的 `ScanStats` 计数、聚合行、导出字节与 emit `kv` |
@@ -147,6 +148,9 @@ NDJSON，再由 Go SDK 跑全部字段算子，确保编码端与读取端没有
    优先的取舍，不是线格式差异。
 8. **tail 只在 CLI**：两套 SDK 都不提供 `tail` API；Python 写出的分段可直接
    用 `tracekit tail --follow=false` 做快照，顺序与 `Reader.scan()` 一致。
+   `tail --format raw`（默认）原样回放匹配行，`jsonl`/`text`/`table`/`logfmt`
+   与 `query` 对应格式逐字节一致，`--json` 等价于 `--format jsonl` 并附带项目归属；
+   `json-array`/`csv` 需要有限结果集，不适用于持续跟随。
 
 ## 4. 验证命令
 

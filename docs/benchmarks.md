@@ -3013,3 +3013,117 @@ Go/Python 的精确过滤下推与查询结果由双端单测、`TestPythonBridg
 `bench_bridge.py` 只是趋势数据，不进入 10% 门禁；文档同步
 [`docs/python-sdk/bridge.md`](python-sdk/bridge.md)、`docs/p5-bridge.md`、
 `bench/README.md`、`sdk/python/README.md` 与 API 参考（补回 SQLite 桥小节）。
+
+## 33. T-50 历史桥 `bridge query` 基准与 T-49 契约复核
+
+> 日期：2026-12-19，分支 `t50-next`，基于 `origin/main@702c410`；
+> 环境 Go 1.23.1 / Linux 5.15（i7-12700，20 逻辑核）。范围：Go 固定负载
+> `QueryWithStats` 基准、`bench/cli` 的 `bridge` 端到端套件与 T-49 文档/契约
+> 矩阵复核；同一 T-50 分支另加 CLI `tail --format` 输出格式对等（功能/文档，
+> 不涉及性能口径）。不改变运行时、SQLite schema v1、NDJSON `v:1` 或
+> `baseline.json`。
+
+### 33.1 T-49 `bridge query --stats` 文档与契约矩阵复核
+
+逐页核对结果：`docs/api-reference/cli.md` §5 已列出 `bridge query --stats` 的
+参数与 stderr 计数语义；`docs/api-reference/python.md` §3.5 与
+`docs/python-sdk/bridge.md` §2/§4 已列出 `rows_with_stats`/`scan_with_stats`/
+`query_with_stats` 及桥的 `files`/`index_skipped`/`skipped` 恒 0、候选行/坏
+raw/命中计数；`docs/p5-bridge.md` §6/§9 已描述 Go 入口、SQL 下推与测试覆盖；
+`docs/contract-matrix.md` §1.2 的桥子表已覆盖一次性/流式/过滤 limit/错误计数，
+`CHANGELOG.md` 与 `docs/ROADMAP.md` 已有 T-49 记录。语义无缺口。
+
+唯一补齐项是 `docs/contract-matrix.md` §2 的“可执行用例”表此前没有列出桥的
+测试入口；本轮新增 SQLite 历史桥一行，指向 Go
+`TestQueryWithStatsCountsCandidatesMatchesAndLimit`、Python
+`test_query_stats_helpers` / `test_query_stats_counts_corrupt_raw_rows`、CLI
+`TestBridgeQueryStatsMatchesQueryStdout` 与跨端 `TestPythonBridgeInterop`。这些
+用例固定了候选行/命中/limit/精确下推/空结果/回调错误/坏 raw 计数，以及 CLI
+加 `--stats` 前后 stdout 逐字节一致（含 `--raw`）。
+
+### 33.2 Go 固定负载 `QueryWithStats`（20k 事件）
+
+新增 `bridge/fixed_bench_test.go` 的
+`BenchmarkBridgeQueryWithStatsFixedWorkload`：与 `BenchmarkBridgeQueryFixedWorkload`
+使用同一份 20k 固定语料，直接调用 `Store.QueryWithStats`，并在每轮迭代断言
+`lines=matched=20000` 与 `files/index_skipped/bad_lines/skipped=0`。
+
+```bash
+go test -run '^$' -bench \
+  'Benchmark(BridgeQuery|BridgeQueryWithStats|BridgeQueryFiltered|BridgeQueryLimit100)FixedWorkload$' \
+  -benchmem -benchtime=3x -count=3 ./bridge
+```
+
+| 基准 | 命中 | 中位耗时（范围） | 吞吐（中位） | B/op | allocs/op |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `BridgeQueryFixedWorkload` | 20,000 | 116.0 ms（115.7–119.3） | 172,463 events/s | 64.16 MB | 1,157,742 |
+| `BridgeQueryWithStatsFixedWorkload` | 20,000 | **112.6 ms**（112.6–114.3） | 177,579 events/s | 64.16 MB | 1,157,742 |
+| `BridgeQueryFilteredFixedWorkload` | 2,000 | 17.7 ms（16.9–17.9） | 1,130,756 语料 events/s | 6.64 MB | 120,996 |
+| `BridgeQueryLimit100FixedWorkload` | 100 | 0.623 ms（0.574–0.662） | 1,604 queries/s | 319 KB | 5,702 |
+
+- `QueryWithStats` 与 `Query` 的时间、64.16 MB 分配与 1,157,742 allocs/op 完全
+  同档；多返回的六个计数是循环内已有状态的累加，没有新增每行分配。
+- 过滤与 limit 行沿用 §32.1 的固定语料路径：`min_level=warn` + 精确
+  `http.request` 命中 2,000，`limit=100` 提前停止；本轮数字只作趋势记录，
+  没有刷新 `baseline.json`。
+
+### 33.3 CLI `bridge query` 端到端（10 MB / 100 MB）
+
+`bench/cli` 新增 `-suite query|bridge|all`（默认 `query`，不改变既有命令）。
+`bridge` 套件在 [`bench/cli/main.go`](../bench/cli/main.go) 中先对生成的确定性
+NDJSON 执行 `bridge sync` 建库，再以子进程运行 11 个 `bridge query` 场景；
+每个场景一次预热后取 3 轮中位数，stdout 丢弃到 `/dev/null`、stderr 单独收集。
+场景覆盖全量、全量 `--stats`、事件 glob、`level>=warn`、`status>=500`、组合
+过滤、时间窗、`limit=100`、`limit=100 --stats`、`--raw --limit=1000` 及其
+`--stats` 变体。
+
+```bash
+go run ./bench/cli -dir /tmp/tracekit-bridge-bench -suite bridge -count 3 -keep
+```
+
+生成语料：10 MB 为 38,778 事件 / 1 段；100 MB 为 387,552 事件 / 6 段。
+
+| 数据集 | 场景 | 事件数 | 中位耗时 | 峰值 RSS | 输入吞吐 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 10 MB | all | 38,778 | 344 ms | 16 MB | 29 MB/s |
+| 10 MB | all --stats | 38,778 | 340 ms | 16 MB | 29 MB/s |
+| 10 MB | event-glob | 38,778 | 297 ms | 16 MB | 34 MB/s |
+| 10 MB | level>=warn | 38,778 | 48 ms | 16 MB | 210 MB/s |
+| 10 MB | kv-status>=500 | 38,778 | 223 ms | 16 MB | 45 MB/s |
+| 10 MB | combined | 38,778 | 233 ms | 16 MB | 43 MB/s |
+| 10 MB | time-window | 38,778 | 317 ms | 16 MB | 32 MB/s |
+| 10 MB | limit-100 | 38,778 | 5 ms | 9 MB | 1913 MB/s |
+| 10 MB | limit-100 --stats | 38,778 | 5 ms | 9 MB | 1895 MB/s |
+| 10 MB | raw-1000 | 38,778 | 13 ms | 13 MB | 774 MB/s |
+| 10 MB | raw-1000 --stats | 38,778 | 13 ms | 13 MB | 788 MB/s |
+| 100 MB | all | 387,552 | 3380 ms | 17 MB | 30 MB/s |
+| 100 MB | all --stats | 387,552 | 3458 ms | 17 MB | 29 MB/s |
+| 100 MB | event-glob | 387,552 | 3048 ms | 17 MB | 33 MB/s |
+| 100 MB | level>=warn | 387,552 | 460 ms | 16 MB | 217 MB/s |
+| 100 MB | kv-status>=500 | 387,552 | 2205 ms | 17 MB | 45 MB/s |
+| 100 MB | combined | 387,552 | 2302 ms | 17 MB | 43 MB/s |
+| 100 MB | time-window | 387,552 | 3222 ms | 17 MB | 31 MB/s |
+| 100 MB | limit-100 | 387,552 | 6 ms | 9 MB | 17862 MB/s |
+| 100 MB | limit-100 --stats | 387,552 | 6 ms | 9 MB | 17666 MB/s |
+| 100 MB | raw-1000 | 387,552 | 13 ms | 13 MB | 7538 MB/s |
+| 100 MB | raw-1000 --stats | 387,552 | 13 ms | 12 MB | 7455 MB/s |
+
+- `--stats` 在每个场景只多写一行 stderr JSON，耗时与不带 `--stats` 同档或略快
+  （10 MB all 340 vs 344 ms，100 MB all 3458 vs 3380 ms，约 2% 噪声；limit/raw
+  均 5–6 ms / 13 ms 相同），峰值 RSS 也在 9–17 MB 同档。
+- `level>=warn` 走 `level` 索引预过滤，100 MB 从 3380 ms 降到 460 ms；`limit=100`
+  与 `--raw` 提前停止，因此表内“输入吞吐”按数据集大小 / 耗时计算，只用于同表
+  横向对照，不代表实际扫描字节数。
+- `bench/cli/main_test.go` 新增
+  `TestBridgeScenariosCoverStatsRawAndPlaceholders`，锁定桥场景唯一性、`--db`
+  首位与占位符展开，以及 `--stats`/`--raw` 覆盖。
+
+### 33.4 结论
+
+- T-49 `bridge query --stats` 的公开语义在 CLI、Python API 参考、桥设计页与
+  契约矩阵 §1.2 已完整且一致；本轮只补上契约矩阵 §2 的可执行测试索引。
+- Go `QueryWithStats` 相对 `Query` 没有可测的时间或分配回归；CLI `--stats`
+  在 10/100 MB 全量、过滤、limit 与 `--raw` 路径上同样没有可测开销，且不改变
+  stdout。
+- 新增基准均为趋势数据，不进入 `bench-gate.sh` 的 10% 门禁，也不更新
+  `baseline.json`；复现命令见 §33.2/§33.3。

@@ -11,6 +11,29 @@ version and remains `1`.
 
 ### Added
 
+- CLI `tail` 输出格式对等（T-50）：`tracekit tail` 新增
+  `--format raw|jsonl|text|table|logfmt`（默认 `raw` 原样回放），其余四种格式复用
+  `query` 对应输出逐字节一致（`text`/`table`/`logfmt` 直接复用查询格式化器）；`table` 在启动时
+  只写一次表头。`--json` 保持 `--format jsonl` 的别名并在 `--project` 时附加顶层
+  `project` 归属；`json`/`ndjson` 是 `jsonl` 别名。`--json` 与其他 `--format`
+  冲突、`json-array`/`csv` 因持续流没有结束边界而不支持，均在写出任何内容前以
+  退出码 `1` 失败。新增 `TestTailFormatsMatchQueryOutput`、
+  `TestTailFormatValidationAndJSONCompatibility`、
+  `TestTailFormatProjectAttributionAndAliases`、`TestTailExplicitRawPreservesLine`
+  与 `TestTailFollowFormatTableWritesHeaderOnce`，并同步顶层 usage、CLI API 参考、
+  query CLI 指南、`docs/query-stats-tail-agg.md`、`docs/query-examples.md` 与
+  `docs/contract-matrix.md`；不改变默认 `raw` 回放、过滤/跟随顺序或 NDJSON `v:1`。
+
+- SQLite 历史桥基准与契约复核（T-50）：`bridge` 新增
+  `BenchmarkBridgeQueryWithStatsFixedWorkload`（20k 固定语料，覆盖候选行/命中
+  计数与 `Query` 同档时间/分配）；`bench/cli` 新增 `-suite query|bridge|all`，
+  默认 `query` 保持既有输出，`bridge` 先在确定性 10 MB/100 MB 语料上建库再测
+  `bridge query` 的过滤、`--level`、`--limit`、`--raw` 与对应 `--stats` 变体；
+  复核 T-49 `bridge query --stats` 在 CLI/Python API 参考、`docs/p5-bridge.md`、
+  `docs/python-sdk/bridge.md` 与 `docs/contract-matrix.md` §1.2 的语义一致，并在
+  契约矩阵 §2 补上 Go/Python/CLI/互操作可执行用例引用；实测记入
+  `docs/benchmarks.md` §33，同步 `bench/README.md`、README、`docs/ROADMAP.md`；
+  不改变运行时行为、NDJSON `v:1` 或 `baseline.json`。
 - SQLite 历史桥查询计数（T-49）：Go 新增 `bridge.Store.QueryWithStats`
   （`Query` 复用同一实现），返回 `tracekit.ScanStats`；Python `Store` 新增
   `rows_with_stats` / `scan_with_stats` / `query_with_stats`，计数语义与

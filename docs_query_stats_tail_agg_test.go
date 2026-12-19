@@ -92,6 +92,43 @@ func commandExamples() []commandExample {
 			},
 		},
 		{
+			name: "tail-queue-table",
+			line: "./bin/tracekit tail --dir ./traces -f=false -n 3 --event 'queue.*' --format table",
+			check: func(t *testing.T, out string) {
+				t.Helper()
+				lines := nonEmptyExampleLines(out)
+				if len(lines) != 4 || !strings.HasPrefix(lines[0], "TIME") {
+					t.Fatalf("tail table lines = %d, want header + 3 rows:\n%s", len(lines), out)
+				}
+				for _, line := range lines[1:] {
+					if !strings.Contains(line, "queue.") {
+						t.Fatalf("tail --event queue.* returned %s", line)
+					}
+				}
+			},
+		},
+		{
+			name: "tail-warn-logfmt",
+			line: "./bin/tracekit tail --dir ./traces -f=false -n 2 --level warn --format logfmt",
+			check: func(t *testing.T, out string) {
+				t.Helper()
+				lines := nonEmptyExampleLines(out)
+				if len(lines) != 2 {
+					t.Fatalf("tail logfmt lines = %d, want 2:\n%s", len(lines), out)
+				}
+				for _, line := range lines {
+					if !strings.Contains(line, " level=warn ") &&
+						!strings.Contains(line, " level=error ") &&
+						!strings.Contains(line, " level=fatal ") {
+						t.Fatalf("tail --level warn returned lower level: %s", line)
+					}
+					if !strings.Contains(line, "ts=") || !strings.Contains(line, " event=") {
+						t.Fatalf("tail logfmt missing fields: %s", line)
+					}
+				}
+			},
+		},
+		{
 			name:  "agg-p95",
 			line:  "./bin/tracekit query --dir ./traces --event 'http.request.done' --agg p95 --agg-field dur --format text",
 			check: exactOutput("p95 dur = 33481966  events=283 samples=283 skipped=0\n"),

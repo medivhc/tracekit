@@ -65,6 +65,18 @@
 > Python `Store.rows_with_stats`/`scan_with_stats`/`query_with_stats` 暴露同一
 > `ScanStats`，CLI `bridge query --stats` 将计数写到 stderr、stdout 不变；
 > 文档同步 CLI/Python API 参考与历史桥页面。
+>
+> **T-50 tail 输出格式对等与 SQLite 桥基准（2026-12-19）**：`tracekit tail`
+> 新增 `--format raw|jsonl|text|table|logfmt`（默认 `raw`），`jsonl`/`text`/
+> `table`/`logfmt` 与 `query` 对应格式逐字节一致，`--json` 保留为
+> `--format jsonl` 别名（`--project` 时附 `project` 归属）；持续流没有结束边界，
+> `json-array`/`csv` 在写出前拒绝。见 [CLI API 参考](api-reference/cli.md)、
+> [query CLI 实战指南](query-cli-guide.md) 与
+> [stats/tail/agg 示例](query-stats-tail-agg.md)。另补齐 T-49
+> `bridge query --stats` 的契约矩阵可执行用例引用，新增 Go `QueryWithStats`
+> 固定负载基准与 `bench/cli -suite bridge`（10/100 MB，含 `--stats`/`--raw`/
+> 过滤/limit），实测见 [benchmarks.md](benchmarks.md) §33；不改变运行时行为、
+> 默认 `raw` 回放或 NDJSON `v:1`。
 
 ## 2. T-27 迭代：SDK 缓存与批量导出
 

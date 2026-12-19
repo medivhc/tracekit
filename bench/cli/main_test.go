@@ -121,6 +121,46 @@ func TestGenerateDatasetKeepsForeignSegments(t *testing.T) {
 	}
 }
 
+func TestBridgeScenariosCoverStatsRawAndPlaceholders(t *testing.T) {
+	scenarios := bridgeScenarios("2026-12-12T00:00:00Z")
+	if len(scenarios) < 8 {
+		t.Fatalf("bridge scenarios = %d, want comprehensive coverage", len(scenarios))
+	}
+	names := map[string]bool{}
+	stats, raw := 0, 0
+	for _, sc := range scenarios {
+		if names[sc.name] {
+			t.Fatalf("duplicate bridge scenario %q", sc.name)
+		}
+		names[sc.name] = true
+		args := expandFlags(sc.flags, "/data", "/work/trace.db")
+		if len(args) < 2 || args[0] != "--db" || args[1] != "/work/trace.db" {
+			t.Fatalf("%s args = %v, want --db placeholder expanded first", sc.name, args)
+		}
+		joined := strings.Join(args, " ")
+		if strings.Contains(joined, "%DIR%") || strings.Contains(joined, "%DB%") {
+			t.Fatalf("%s left placeholder unexpanded: %v", sc.name, args)
+		}
+		hasStats := strings.Contains(joined, "--stats")
+		if hasStats != strings.Contains(sc.name, "--stats") {
+			t.Fatalf("%s stats flag mismatch: %v", sc.name, args)
+		}
+		if hasStats {
+			stats++
+		}
+		if strings.Contains(joined, "--raw") {
+			raw++
+		}
+	}
+	if stats == 0 || raw == 0 {
+		t.Fatalf("bridge scenarios stats=%d raw=%d, want both covered", stats, raw)
+	}
+	if !names["all"] || !names["all --stats"] || !names["limit-100"] ||
+		!names["limit-100 --stats"] || !names["raw-1000 --stats"] {
+		t.Fatalf("missing expected bridge scenarios: %v", names)
+	}
+}
+
 func TestGenerateDatasetDeterministic(t *testing.T) {
 	a, b := t.TempDir(), t.TempDir()
 	if _, err := generateDataset(a, 200_000, segmentBytes); err != nil {

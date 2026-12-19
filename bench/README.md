@@ -69,9 +69,20 @@ PYTHONPATH=sdk/python python3 -m unittest \
 
 `bench_index.py --quick` 使用 4,000 事件 / 500 事件一段 / 1 次运行，窗口固定为
 最后 2,000 事件（默认 20,000 事件时仍是 `since` 偏移 18s）；因此快速模式也
-能覆盖“窗口只跳过部分分段”的索引路径。`bench_bridge.py --quick` 使用 2,000
+能覆盖“窗口只跳过部分分段”的索引路径。`bench/cli` 默认运行 NDJSON/CLI `query` 套件（`-suite query`）；`-suite bridge`
+在同一份确定性语料上先用 `bridge sync` 建库，再以子进程运行 `bridge query`
+的各过滤/limit/`--raw` 场景及对应 `--stats` 变体（`-suite all` 两者都跑）。
+`bridge` 套件只用于趋势对照，不写入 `baseline.json`。
+
+```bash
+go run ./bench/cli -dir /tmp/tracekit-bench -count 5
+go run ./bench/cli -dir /tmp/tracekit-bridge-bench -suite bridge -count 3 -keep
+```
+
+`bench_bridge.py --quick` 使用 2,000
 事件 / 1 轮（默认 20,000 事件 / 5 轮），覆盖冷 ingest 与预热查询。绝对耗时
-仍只是趋势数据，不写入 `baseline.json`。
+仍只是趋势数据，不写入 `baseline.json`；CLI `bridge` 套件实测见
+[`docs/benchmarks.md`](../docs/benchmarks.md) §33。
 
 ## 刷新基线
 
