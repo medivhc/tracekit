@@ -476,7 +476,9 @@ tracekit bridge sync --db /var/lib/tracekit/trace.db --dir /var/log/tracekit --f
 
 - 每个源文件记录字节偏移，偏移与事件在**同一个事务**提交；重复运行不会重复插入。
 - 只消费以换行结尾的完整行；轮转出来的新分段是独立源；文件变短视为截断并重放。
-- `query` 复用 NDJSON 路径的 `MatchEvent`，时间/级别/span/event/glob/kv 语义完全一致。
+- `query` 复用 NDJSON 路径的 `MatchEvent`，时间/级别/span/event/glob/kv 语义完全一致；
+  `bridge query --format` 支持与 `query` 相同的六种格式（`--raw` 原样回放原始行，
+  不能与显式 `--format` 同用）。
 - 详细设计、schema 与限制见 [docs/p5-bridge.md](docs/p5-bridge.md)。
 
 设计细节、事件 schema、ring 丢包口径见 [docs/DESIGN.md](docs/DESIGN.md)；

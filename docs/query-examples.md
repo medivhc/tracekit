@@ -245,8 +245,9 @@ zcat /var/log/tracekit/old.ndjson.gz \
 # 持续跟随新内容
 ./bin/tracekit bridge sync  --db ./trace.db --dir ./traces --from end --watch --quiet
 
-# 查询/统计
+# 查询/统计（--format 与 query 对齐，--raw 保留原始 NDJSON 行）
 ./bin/tracekit bridge query --db ./trace.db --level warn --last 1h
+./bin/tracekit bridge query --db ./trace.db --level warn --last 1h --format table
 ./bin/tracekit bridge stats --db ./trace.db --by event --top 10
 ./bin/tracekit bridge info  --db ./trace.db --json
 ```

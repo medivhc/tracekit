@@ -11,6 +11,18 @@ version and remains `1`.
 
 ### Added
 
+- SQLite 历史桥查询输出格式对等（T-51）：`tracekit bridge query` 新增
+  `--format jsonl|json-array|csv|text|table|logfmt`（默认 `jsonl`），与
+  `tracekit query --format` 共用 `normalizeQueryFormat` 和格式化器/导出编码器，
+  别名 `json`/`ndjson`/`array`/`json-arr` 及大小写、首尾空白归一；同一批事件
+  输出逐字节一致，空结果同样输出 CSV/table 表头或 `[]`。`--raw` 继续原样回放
+  入库 NDJSON 行，与显式 `--format` 冲突及非法格式均在打开数据库/扫描前以退出
+  码 `1` 失败且 stdout 为空；`--stats` 在任意格式下只追加一行 stderr 计数、不改变
+  stdout。关闭 `docs/query-cli-guide.md` 已宣称支持但 CLI 未实现的文档缺口；新增
+  `TestBridgeQueryFormatsMatchQueryOutput`，同步 `bridge` usage/help、CLI API
+  参考、`docs/p5-bridge.md`、`docs/query-cli-guide.md`、`docs/query-examples.md`、
+  README、`CHANGELOG.md` 与 `docs/ROADMAP.md`；不改变 NDJSON `v:1`、SQLite
+  schema v1 或既有默认 JSONL/`--raw` 输出。
 - CLI `tail` 输出格式对等（T-50）：`tracekit tail` 新增
   `--format raw|jsonl|text|table|logfmt`（默认 `raw` 原样回放），其余四种格式复用
   `query` 对应输出逐字节一致（`text`/`table`/`logfmt` 直接复用查询格式化器）；`table` 在启动时

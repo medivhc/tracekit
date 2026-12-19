@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"medivhc/tracekit"
 	"medivhc/tracekit/bridge"
 	"medivhc/tracekit/internal/platform"
 )
@@ -30,7 +31,7 @@ func runBridgeContext(ctx context.Context, args []string, stdout, stderr io.Writ
 
 Usage:
   tracekit bridge sync  --db FILE --dir DIR [--file SEG] [--from start|end] [--watch]
-  tracekit bridge query --db FILE [filter flags] [--limit N] [--raw] [--stats]
+  tracekit bridge query --db FILE [filter flags] [--limit N] [--format FORMAT] [--raw] [--stats]
   tracekit bridge stats --db FILE [--by level|event] [--top N] [--json]
   tracekit bridge info  --db FILE [--json]`)
 	}
@@ -48,13 +49,16 @@ Usage:
 		_, err := fmt.Fprint(stdout, `tracekit bridge - NDJSON to SQLite ingest and history query
 
   tracekit bridge sync  --db FILE --dir DIR [--file SEG] [--from start|end] [--watch]
-  tracekit bridge query --db FILE [filter flags] [--limit N] [--raw] [--stats]
+  tracekit bridge query --db FILE [filter flags] [--limit N] [--format FORMAT] [--raw] [--stats]
   tracekit bridge stats --db FILE [--by level|event] [--top N] [--json]
   tracekit bridge info  --db FILE [--json]
 
 sync reads complete lines only and persists per-file offsets in the same
 transaction as the inserted events, so re-running it is idempotent. Rotated
 segments are tracked separately; a shrunk file is re-ingested from zero.
+query prints normalized JSONL by default; --format selects the same six formats
+as "tracekit query" (json-array/csv are bounded), while --raw preserves the
+original NDJSON line and cannot be combined with --format.
 `)
 		return err
 	default:
@@ -220,13 +224,27 @@ func runBridgeQuery(args []string, stdout, stderr io.Writer) error {
 	var o filterOptions
 	addFilterFlags(fs, &o)
 	limit := fs.Int("limit", 0, "maximum matches")
-	raw := fs.Bool("raw", false, "print the original NDJSON line instead of re-encoded events")
+	formatFlag := fs.String("format", "jsonl", "output format: jsonl|json-array|csv|text|table|logfmt")
+	raw := fs.Bool("raw", false, "print the original NDJSON line instead of formatted events")
 	scanStats := fs.Bool("stats", false, "write bridge scan counters as one JSON line to stderr")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *db == "" {
 		return errors.New("bridge query: --db is required")
+	}
+	formatSet := false
+	fs.Visit(func(fl *flag.Flag) {
+		if fl.Name == "format" {
+			formatSet = true
+		}
+	})
+	format, err := normalizeQueryFormat(*formatFlag)
+	if err != nil {
+		return err
+	}
+	if *raw && formatSet {
+		return fmt.Errorf("bridge query: --raw cannot be combined with --format %s", quoteDiag(*formatFlag))
 	}
 	if err := requireBridgeDB("query", *db); err != nil {
 		return err
@@ -245,9 +263,35 @@ func runBridgeQuery(args []string, stdout, stderr io.Writer) error {
 
 	w := bufio.NewWriterSize(stdout, 64<<10)
 	defer w.Flush()
-	var enc *json.Encoder
+	// jsonl/json-array/csv reuse the SDK encoder so bridge query and query
+	// stay byte-identical; text/table/logfmt use the same CLI formatters.
+	var enc *tracekit.EventEncoder
 	if !*raw {
-		enc = json.NewEncoder(w)
+		switch format {
+		case "jsonl", "json-array", "csv":
+			enc, err = tracekit.NewEventEncoder(w, format, nil)
+			if err != nil {
+				return err
+			}
+		}
+		if format == "table" {
+			if err := writeEventTableHeader(w); err != nil {
+				return err
+			}
+		}
+	}
+	encodeEvent := func(ev *tracekit.Event) error {
+		if enc != nil {
+			return enc.Encode(ev)
+		}
+		switch format {
+		case "logfmt":
+			return writeEventLogfmt(w, ev)
+		case "table":
+			return writeEventTable(w, ev)
+		default:
+			return writeEventText(w, ev)
+		}
 	}
 	_, stats, queryErr := store.QueryWithStats(f, func(row bridge.Row) error {
 		if *raw {
@@ -256,8 +300,13 @@ func runBridgeQuery(args []string, stdout, stderr io.Writer) error {
 			}
 			return w.WriteByte('\n')
 		}
-		return enc.Encode(&row.Event)
+		return encodeEvent(&row.Event)
 	})
+	if enc != nil {
+		if err := enc.Close(); err != nil && queryErr == nil {
+			queryErr = err
+		}
+	}
 	if *scanStats {
 		if err := writeQueryScanStats(stderr, stats); err != nil && queryErr == nil {
 			queryErr = err
