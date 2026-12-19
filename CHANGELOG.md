@@ -11,6 +11,15 @@ version and remains `1`.
 
 ### Added
 
+- 查询读侧延迟解码 `kv`（T-53）：`Scan`/`Query`/`Export` 先解析顶层字段并执行
+  `matchHeader`（时间窗、级别、trace/span/parent、事件名），未命中事件不再构造
+  `kv` map，命中或需要 `kv` 过滤时再 `attachKV`；整行 `json.Unmarshal` 仍先
+  完成完整语法校验，因此畸形行错误、`SkipBad` 计数、`DecodeLine` 与非对象 `kv`
+  行为均不变。新增 `decode_lazy_test.go` 覆盖头部/`kv`/组合过滤、畸形行与
+  非对象 `kv`；`BenchmarkScanFiltered` 分配由 40.9 MB/640k allocs 降至
+  16.3 MB/298k allocs，中位耗时约降 15%（全量 `Scan` 同档），实测与复现命令
+  记入 `docs/benchmarks.md` §36，并同步 `docs/ROADMAP.md`；不改变 NDJSON `v:1`、
+  公开 API、SQLite schema 或 `bench/baseline.json`。
 - 文档契约与 `bridge query --format` 基准收尾（T-52）：契约矩阵 §1.2 的 SQLite
   桥子表新增 T-51 输出格式行，§2 可执行用例表新增
   `TestBridgeQueryFormatsMatchQueryOutput` 引用（六种格式与空结果逐字节对等、

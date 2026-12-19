@@ -109,6 +109,15 @@
 > stats/tail 示例、SDK 缓存文档、契约矩阵、README 与 CHANGELOG；不改变默认
 > 无索引查询、tail 输出格式或 NDJSON `v:1`。
 
+> **T-53 Scan 延迟解码 kv（2026-12-19）**：`Scan`/`Query`/`Export` 在读侧先以
+> `decodeWireHeader` 完成整行 JSON 校验与顶层字段解析，应用时间窗/级别/ID/
+> 事件名等头部过滤；未命中事件不再构造 `kv` map，命中后再填充 `kv`（`kv`
+> 过滤同样先过头部过滤再解码）。畸形行诊断、`SkipBad` 计数、`DecodeLine`
+> 语义与输出逐字段不变；新增 `decode_lazy_test.go` 覆盖等价性与错误路径，
+> `BenchmarkScanFiltered` 分配从 40.9 MB/640k 降至 16.3 MB/298k、中位耗时
+> 约降 15%，全量 `Scan` 同档；实测见 [benchmarks.md](benchmarks.md) §36。
+> 同步 benchmarks 结论、ROADMAP 与 CHANGELOG。
+
 ## 2. T-27 迭代：SDK 缓存与批量导出
 
 **主题**：让读侧在**不改变 NDJSON 线格式**的前提下，对重复查询更快、对大批量

@@ -165,7 +165,10 @@ type wireEvent struct {
 	TruncName bool            `json:"trunc_name"`
 }
 
-func (w *wireEvent) toEvent() Event {
+// headerEvent converts the top-level wire fields into an Event without
+// decoding the kv object. Scan uses it to reject non-matching events before
+// paying for the kv map; attachKV fills kv in only when the caller needs it.
+func (w *wireEvent) headerEvent() Event {
 	tsNS := w.TSNS
 	if tsNS == 0 && w.TS != "" {
 		if t, err := time.Parse(time.RFC3339Nano, w.TS); err == nil {
@@ -176,7 +179,7 @@ func (w *wireEvent) toEvent() Event {
 	if !ok {
 		lvl = LevelInfo
 	}
-	ev := Event{
+	return Event{
 		Version:   w.Version,
 		Time:      time.Unix(0, tsNS),
 		TimeNS:    tsNS,
@@ -187,15 +190,37 @@ func (w *wireEvent) toEvent() Event {
 		Name:      w.Event,
 		Truncated: w.TruncKV || w.TruncName,
 	}
-	if len(w.KV) > 0 {
-		dec := json.NewDecoder(bytes.NewReader(w.KV))
-		dec.UseNumber()
-		var m map[string]any
-		if err := dec.Decode(&m); err == nil {
-			ev.KV = m
-		}
+}
+
+// attachKV decodes the raw kv object into ev.KV. Invalid non-object kv values
+// are ignored, matching the historical DecodeLine behavior.
+func (w *wireEvent) attachKV(ev *Event) {
+	if len(w.KV) == 0 {
+		return
 	}
+	dec := json.NewDecoder(bytes.NewReader(w.KV))
+	dec.UseNumber()
+	var m map[string]any
+	if err := dec.Decode(&m); err == nil {
+		ev.KV = m
+	}
+}
+
+func (w *wireEvent) toEvent() Event {
+	ev := w.headerEvent()
+	w.attachKV(&ev)
 	return ev
+}
+
+// decodeWireHeader unmarshals the full JSON document (so malformed syntax
+// still fails exactly as before) but leaves kv as raw bytes until attachKV is
+// requested.
+func decodeWireHeader(line []byte) (wireEvent, Event, error) {
+	var w wireEvent
+	if err := json.Unmarshal(line, &w); err != nil {
+		return wireEvent{}, Event{}, err
+	}
+	return w, w.headerEvent(), nil
 }
 
 func mustParseWireID(s string) uint64 {
@@ -252,7 +277,9 @@ func ParseTime(s string) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("tracekit: parse time %s: want RFC3339, 2006-01-02, Unix seconds or Unix nanoseconds", tktext.Quote(s))
 }
 
-func (f *QueryFilter) match(ev Event) bool {
+// matchHeader applies filters that only need top-level event fields. Scan
+// calls it before decoding kv so non-matching events skip the map entirely.
+func (f *QueryFilter) matchHeader(ev Event) bool {
 	if !f.Since.IsZero() && ev.TimeNS < f.Since.UnixNano() {
 		return false
 	}
@@ -277,12 +304,20 @@ func (f *QueryFilter) match(ev Event) bool {
 	if f.Event != "" && !matchEvent(f.Event, ev.Name) {
 		return false
 	}
+	return true
+}
+
+func (f *QueryFilter) matchKV(ev Event) bool {
 	for _, kv := range f.KV {
 		if !matchKV(ev.KV, kv) {
 			return false
 		}
 	}
 	return true
+}
+
+func (f *QueryFilter) match(ev Event) bool {
+	return f.matchHeader(ev) && f.matchKV(ev)
 }
 
 // levelInSet reports whether want contains lvl. QueryFilter.Levels is capped
