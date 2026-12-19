@@ -104,3 +104,11 @@ T-53 的 `stats --index` 端到端对照见 §36，T-54 的 `Scan` 延迟解码 
 
 单个 CI 运行抖动较大时，可临时用
 `TRACEKIT_BENCH_GATE_THRESHOLD=0.15` 复核；默认合并门禁仍是 10%。
+
+## 索引补充（T-57）
+
+T-56 的 `Scan` 保守行级头部预筛选端到端前后对照见
+[`docs/benchmarks.md`](../docs/benchmarks.md) §39；T-57 追加的
+`BenchmarkRejectHeaderLine` 隔离微基准（规范拒绝/命中与转义值、折叠键、复杂
+glob 回退，均 0 B/op、0 allocs/op）见同文档 §40，不改变既有小节编号与
+`baseline.json`。

@@ -349,3 +349,17 @@ T-40 新增的 `tracekit index --check` 与 `IndexCheck` 为第 4、5 项提供�
    先确认没有依赖“缺失目录 = 空结果”的启动探测。
 2. `trunc_error` 是否需要进入事件目录的 `limits` 模板？当前按普通布尔 kv
    处理，不占 `clip_bytes`。
+
+## 4. T-57 迭代：T-56 预筛选文档/契约矩阵复核与独立微基准
+
+> **T-57 `Scan` 保守行级头部预筛选文档/契约矩阵复核与基准（2026-12-20）**：
+> 承接 T-56，核对 `prefilter.go`/`scan.go` 与 `docs/contract-matrix.md`
+> §1.4/§2、`docs/api-reference/core.md`、`docs/DESIGN.md`、
+> `docs/query-cli-guide.md` 及 `docs/benchmarks.md` §39 的边界与统计说明，确认
+> 无过期“Go 文件扫描行级预筛选未实现”表述，并明确保守回退适用于已知头部字段、
+> 未知键/`kv` 仍由结构跳过且拒绝前整行 `json.Valid`；新增
+> `prefilter_bench_test.go` 的 `BenchmarkRejectHeaderLine` 覆盖规范拒绝/命中、
+> 转义值/折叠键/复杂 glob 回退，实测均 0 B/op、0 allocs/op（见
+> [benchmarks.md](benchmarks.md) §40，不改既有 §39 编号）；在
+> `docs/contract-matrix.md` §4 与 `bench/README.md` 末尾追加复核记录；不改变
+> 运行时、公开 API、NDJSON `v:1`、SQLite schema v1 或 `baseline.json`。

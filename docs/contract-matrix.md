@@ -204,3 +204,15 @@ go test ./sdk/go/tracekitx -run 'CrossLanguageParity' -v
 # Python（含共享 fixture）
 PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -t sdk/python -v
 ```
+
+## 4. T-57 复核记录：T-56 保守行级头部预筛选
+
+T-57 核对 §1.4/§2 与 `prefilter_test.go` 的测试引用、错误/统计语义及保守回退
+边界，确认 `docs/api-reference/core.md`、`docs/DESIGN.md`、
+`docs/query-cli-guide.md`、`docs/benchmarks.md` §39 与实现一致，无新增运行时
+契约；未知顶层键/`kv` 值由轻量解析器结构跳过，已知头部字段的转义/非 ASCII
+或折叠键等不确定输入回退完整解码，拒绝前仍要求整行 `json.Valid` 且可证明头部
+不匹配。新增隔离微基准 `prefilter_bench_test.go` 的
+`BenchmarkRejectHeaderLine`（拒绝/命中/回退六子场景均 `0 B/op`、`0 allocs/op`），
+实测与复现命令见 [`docs/benchmarks.md`](benchmarks.md) §40；不改变 NDJSON
+`v:1`、公开 API、SQLite schema v1 或 `baseline.json`。

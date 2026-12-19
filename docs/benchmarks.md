@@ -3665,3 +3665,67 @@ go test . -run '^$' \
 - 契约矩阵 §1.4/§2、API 参考、DESIGN、query CLI 指南、`bench/README.md` 与
   ROADMAP 已同步；不改变 NDJSON `v:1`、公开 API、SQLite schema v1 或
   `baseline.json`。
+
+## 40. T-57 T-56 预筛选文档/契约矩阵复核与独立微基准
+
+> 日期：2026-12-20；T-56 实现基于 `origin/main@d38b0bf`（分支 `t56-next`），
+> T-57 复核基于 `origin/main@5a998ef`（分支 `t57-par-sdk`）。环境 Go 1.23.1 /
+> Linux 5.15（i7-12700，20 逻辑核）。范围：复核 T-56 保守行级头部预筛选的
+> 文档与契约矩阵覆盖，并补 `rejectHeaderLine` 隔离微基准；不改动既有 §39
+> 编号或主线 T-56 章节，不改变运行时、NDJSON `v:1`、公开 API、SQLite schema v1
+> 或 `baseline.json`。
+
+### 40.1 T-56 文档与契约矩阵复核
+
+- `docs/contract-matrix.md` §1.4/§2 已覆盖触发条件（仅
+  `Since/Until/MinLevel/Levels/Trace/Span/Parent/Event` 任一存在）、诊断与统计
+  （拒绝前整行 `json.Valid`、畸形/类型错误仍走 `decodeWireHeader` 的
+  `path:line` 与 `BadLines`/`Skipped`）、保守回退边界（转义/非 ASCII 已知字段、
+  大小写折叠键、字段类型不符、`ts_ns=0` 且 `ts` 非空、含 `?`/`[`/`\` 的
+  event glob），并引用 `prefilter_test.go` 的六组测试；`docs/api-reference/core.md`
+  §3、`docs/DESIGN.md` §5、`docs/query-cli-guide.md` §3 性能提示与
+  `docs/benchmarks.md` §2/§39 的说明一致，未发现仍声称 Go 文件扫描“行级预筛选
+  未实现”的过期文字。
+- 复核保守边界补充：轻量解析器只在**已知头部字段**遇到转义/非 ASCII 字符串时
+  回退；未知顶层键与 `kv` 值只做结构跳过，且最终拒绝前仍要求整行 `json.Valid`
+  与可证明头部不匹配，因此不影响命中/诊断等价性。`prefilter_test.go` 的
+  14 组过滤器 × 45 条正常/异常语料与 `TestPrefilterBaselineParity` 已固定该语义；
+  Python 读侧仍整行 `json.loads`，CLI stdin/`tail` 仍走 `DecodeLine`。
+- 无运行时/契约缺口需要修改，T-57 仅在 `docs/contract-matrix.md` §4 与
+  `docs/ROADMAP.md` §4 追加复核记录，并在 `bench/README.md` 末尾补 §40 指针。
+
+### 40.2 T-57 新增基准：预筛选辅助函数隔离成本
+
+[`prefilter_bench_test.go`](../prefilter_bench_test.go) 新增
+`BenchmarkRejectHeaderLine`，对同一规范 ASCII 行分别测量可证明不匹配（含整行
+`json.Valid`）、头部命中（不跑 `json.Valid`）与保守回退路径，验证辅助函数本身
+零分配且回退分支在解析早期退出：
+
+```bash
+go test . -run '^$' -bench '^BenchmarkRejectHeaderLine$' \
+  -benchmem -benchtime=300ms -count=5
+```
+
+本机 5 轮结果（`SetBytes` 吞吐由行长约 184 B 计算）：
+
+| 子基准 | 场景 | 中位耗时（范围） | 中位吞吐 | B/op | allocs/op |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `BenchmarkRejectHeaderLine/canonical/reject-event` | 规范行，event 不匹配，含 `json.Valid` | 903.5 ns（788.6–957.5） | 203.66 MB/s | 0 | 0 |
+| `BenchmarkRejectHeaderLine/canonical/reject-level` | 规范行，级别不匹配，含 `json.Valid` | 791.6 ns（746.1–823.9） | 232.44 MB/s | 0 | 0 |
+| `BenchmarkRejectHeaderLine/canonical/match-event` | 规范行，event 命中，返回 false | 330.0 ns（309.8–343.5） | 557.52 MB/s | 0 | 0 |
+| `BenchmarkRejectHeaderLine/fallback/escaped-value` | 已知字段转义值，解析早期回退 | 94.81 ns（90.55–106.9） | 738.28 MB/s | 0 | 0 |
+| `BenchmarkRejectHeaderLine/fallback/folded-key` | 大小写折叠键，解析早期回退 | 39.45 ns（36.01–42.86） | 1292.88 MB/s | 0 | 0 |
+| `BenchmarkRejectHeaderLine/fallback/complex-glob` | `?` glob，解析头部后回退 | 382.6 ns（343.1–435.5） | 480.88 MB/s | 0 | 0 |
+
+- 拒绝路径的耗时主要来自整行 `json.Valid` 扫描（约 0.8–0.9 µs），命中路径只做
+  轻量头部解析（约 0.33 µs）；折叠键/转义值在解析层立即回退，不额外分配。
+- 六个子基准均为 `0 B/op`、`0 allocs/op`，说明预筛选本身不引入 per-line 分配；
+  端到端 `ScanFiltered`/`ScanHeaderReject` 收益仍以 §39 的同机前后对照为准。
+- 绝对耗时仅作趋势记录，不进入 10% 门禁，也不更新 `baseline.json`。
+
+### 40.3 结论
+
+- T-56 的预筛选实现、保守回退边界与契约矩阵/文档覆盖已复核，无过期文档表述；
+  T-57 仅追加复核记录与独立基准，不触碰既有 §39 编号。
+- `BenchmarkRejectHeaderLine` 锁定拒绝、命中与回退路径的零分配特征；不改变
+  运行时、SDK API、NDJSON `v:1`、SQLite schema v1 或 `baseline.json`。
