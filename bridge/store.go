@@ -448,8 +448,20 @@ type Row struct {
 // (no glob metacharacters) and exact Levels are pre-filtered through the
 // indexed columns; MatchEvent still runs on every decoded row.
 func (s *Store) Query(f tracekit.QueryFilter, fn func(Row) error) (int, error) {
+	n, _, err := s.QueryWithStats(f, fn)
+	return n, err
+}
+
+// QueryWithStats is Query plus the tracekit.ScanStats counters for the rows
+// actually examined. The bridge has no segment files, so Files and
+// IndexSkipped stay zero; Lines counts SQL candidate rows decoded, BadLines
+// counts raw rows that failed to decode, Skipped stays zero (bad rows never
+// enter the database), and Matched counts rows delivered to fn. On an error
+// the returned stats reflect work completed before the failure.
+func (s *Store) QueryWithStats(f tracekit.QueryFilter, fn func(Row) error) (int, tracekit.ScanStats, error) {
+	var stats tracekit.ScanStats
 	if fn == nil {
-		return 0, nil
+		return 0, stats, nil
 	}
 	var q strings.Builder
 	q.WriteString("SELECT raw, source, line_no FROM events WHERE 1=1")
@@ -499,7 +511,7 @@ func (s *Store) Query(f tracekit.QueryFilter, fn func(Row) error) (int, error) {
 
 	rows, err := s.db.Query(q.String(), args...)
 	if err != nil {
-		return 0, fmt.Errorf("bridge: query: %w", err)
+		return 0, stats, fmt.Errorf("bridge: query: %w", err)
 	}
 	defer rows.Close()
 
@@ -507,28 +519,31 @@ func (s *Store) Query(f tracekit.QueryFilter, fn func(Row) error) (int, error) {
 	for rows.Next() {
 		var raw, source string
 		var lineNo int64
+		stats.Lines++
 		if err := rows.Scan(&raw, &source, &lineNo); err != nil {
-			return matched, fmt.Errorf("bridge: scan: %w", err)
+			return matched, stats, fmt.Errorf("bridge: scan: %w", err)
 		}
 		ev, err := tracekit.DecodeLine([]byte(raw))
 		if err != nil {
-			return matched, fmt.Errorf("bridge: decode %s:%d: %w", source, lineNo, err)
+			stats.BadLines++
+			return matched, stats, fmt.Errorf("bridge: decode %s:%d: %w", source, lineNo, err)
 		}
 		if !tracekit.MatchEvent(f, ev) {
 			continue
 		}
 		if err := fn(Row{Event: ev, Raw: raw, Source: source, LineNo: lineNo}); err != nil {
-			return matched, err
+			return matched, stats, err
 		}
 		matched++
+		stats.Matched++
 		if f.Limit > 0 && matched >= f.Limit {
 			break
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return matched, fmt.Errorf("bridge: rows: %w", err)
+		return matched, stats, fmt.Errorf("bridge: rows: %w", err)
 	}
-	return matched, nil
+	return matched, stats, nil
 }
 
 // readRecord reads one newline-terminated line. An oversized line is drained

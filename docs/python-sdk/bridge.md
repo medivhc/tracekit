@@ -75,6 +75,9 @@ source_offset=... line_no=4
 | `Store.rows(f=None, **kw) -> Iterator[Row]` | 流式返回 `Row(event, raw, source, line_no)` |
 | `Store.scan(f=None, **kw) -> Iterator[Event]` | 流式返回匹配事件 |
 | `Store.query(f=None, **kw) -> List[Event]` | 一次性返回匹配事件 |
+| `Store.rows_with_stats(f=None, **kw) -> (Iterator[Row], ScanStats)` | 流式行加计数（读取时惰性更新） |
+| `Store.scan_with_stats(f=None, **kw) -> (Iterator[Event], ScanStats)` | 流式事件加计数 |
+| `Store.query_with_stats(f=None, **kw) -> (List[Event], ScanStats)` | 一次性事件加该趟计数 |
 | `Store.sources() -> List[SourceInfo]` | 每个源文件的 offset/size/line_no/updated_ns |
 | `Store.stats() -> BridgeStats` | 行数、源数、总字节、时间范围、level/event 计数 |
 | `SCHEMA_VERSION` / `DEFAULT_BATCH_SIZE` | `1` / `512`，与 Go 对齐 |
@@ -133,7 +136,11 @@ with Store("./trace.db") as store:
 ```
 
 `sync` 跳过的坏行不在库中；若数据库被外部改坏导致 `raw` 无法解码，查询会抛
-带 `source:line` 的 `QueryError`。
+带 `source:line` 的 `QueryError`。`*_with_stats` 返回的 `ScanStats` 与 NDJSON
+`Reader` 同字段：`files`/`index_skipped`/`skipped` 恒为 0（桥无分段文件且坏行在
+ingest 阶段已跳过），`lines` 为 SQL 候选行解码数（精确事件/级别下推会减少），
+`bad_lines` 为解码失败数，`matched` 为交付命中数；流式版本在消费时更新，提前
+停止或出错时保留已累计计数。
 
 ## 5. 与 Go / CLI 互操作
 

@@ -36,6 +36,7 @@ from ._read import (
     MAX_LINE_BYTES,
     Event,
     QueryFilter,
+    ScanStats,
     _coerce_filter,
     decode_line,
 )
@@ -670,6 +671,14 @@ class Store:
         ``levels`` sets are pre-filtered by SQL before decoding; glob event
         patterns and ``kv`` filters run in ``QueryFilter.match``.
         """
+        return self._rows(f, filter_kwargs)
+
+    def _rows(
+        self,
+        f: "Union[QueryFilter, str, os.PathLike[str], Sequence[Any], None]",
+        filter_kwargs: Dict[str, Any],
+        stats: "Optional[ScanStats]" = None,
+    ) -> Iterator[Row]:
         conn = self._require_open()
         qf = _coerce_filter(f, filter_kwargs)
         clauses = ["1=1"]
@@ -715,6 +724,8 @@ class Store:
         matched = 0
         try:
             for raw, source, line_no in cursor:
+                if stats is not None:
+                    stats.lines += 1
                 raw_text = str(raw)
                 location = int(line_no)
                 try:
@@ -722,6 +733,8 @@ class Store:
                         raw_text, source=str(source), line_no=location
                     )
                 except QueryError:
+                    if stats is not None:
+                        stats.bad_lines += 1
                     raise
                 if not qf.match(event):
                     continue
@@ -732,6 +745,8 @@ class Store:
                     line_no=location,
                 )
                 matched += 1
+                if stats is not None:
+                    stats.matched += 1
                 if qf.limit > 0 and matched >= qf.limit:
                     break
         except sqlite3.Error as exc:
@@ -755,6 +770,35 @@ class Store:
     ) -> List[Event]:
         """Return all matching stored events as a list."""
         return list(self.scan(f, **filter_kwargs))
+
+    def rows_with_stats(
+        self,
+        f: "Union[QueryFilter, str, os.PathLike[str], Sequence[Any], None]" = None,
+        **filter_kwargs: Any,
+    ) -> "Tuple[Iterator[Row], ScanStats]":
+        """Return ``(rows, stats)``; stats update lazily as rows are consumed."""
+        stats = ScanStats()
+        return self._rows(f, filter_kwargs, stats), stats
+
+    def scan_with_stats(
+        self,
+        f: "Union[QueryFilter, str, os.PathLike[str], Sequence[Any], None]" = None,
+        **filter_kwargs: Any,
+    ) -> "Tuple[Iterator[Event], ScanStats]":
+        """Yield ``(events, stats)`` with counters updated as events are read."""
+        stats = ScanStats()
+        rows = self._rows(f, filter_kwargs, stats)
+        return (row.event for row in rows), stats
+
+    def query_with_stats(
+        self,
+        f: "Union[QueryFilter, str, os.PathLike[str], Sequence[Any], None]" = None,
+        **filter_kwargs: Any,
+    ) -> "Tuple[List[Event], ScanStats]":
+        """Return all matching stored events plus that pass's ScanStats."""
+        stats = ScanStats()
+        events = [row.event for row in self._rows(f, filter_kwargs, stats)]
+        return events, stats
 
     def sources(self) -> List[SourceInfo]:
         """Return persisted ingest state for every known segment."""

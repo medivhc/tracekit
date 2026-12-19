@@ -162,12 +162,15 @@ SQLite 历史库路径：NDJSON 增量落入 SQLite，过滤语法与 NDJSON 查
 | 子命令 | 关键参数 |
 | --- | --- |
 | `bridge sync` | `--db FILE`、`--dir DIR`/`--file SEG`、`--from start\|end`、`--watch`、`--interval D`、`--batch N`、`--json`、`--quiet` |
-| `bridge query` | `--db FILE`、选择参数（§1）、`--limit N`、`--raw`；默认输出 JSONL，`--raw` 输出原始 NDJSON 行 |
+| `bridge query` | `--db FILE`、选择参数（§1）、`--limit N`、`--raw`、`--stats`；默认输出 JSONL，`--raw` 输出原始 NDJSON 行 |
 | `bridge stats` | `--db FILE`、`--by level\|event\|none`、`--top N`、`--json` |
 | `bridge info` | `--db FILE`、`--json`（每个源文件的 offset、插入数、截断标记） |
 
-`sync` 只读取完整行，并在同一事务里保存每文件 offset，因此可重复执行；轮转分段
-分别跟踪，文件缩短时从头重新摄取。
+`bridge query --stats` 在扫描结束后向 stderr 写一行与 `query --stats` 同 schema 的
+JSON 计数：`files`/`index_skipped` 恒为 `0`（桥不扫描分段文件），`lines` 为 SQL
+候选行解码数，`bad_lines` 为解码失败数，`skipped` 为 `0`，`matched` 为交付命中
+数；stdout 输出不变。`sync` 只读取完整行，并在同一事务里保存每文件 offset，
+因此可重复执行；轮转分段分别跟踪，文件缩短时从头重新摄取。
 
 ## 6. `version` 与帮助
 

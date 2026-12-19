@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -401,5 +402,95 @@ func TestOpenCreatesParentDir(t *testing.T) {
 	defer store.Close()
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("database file not created: %v", err)
+	}
+}
+
+func TestQueryWithStatsCountsCandidatesMatchesAndLimit(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "seg.ndjson")
+	writeFile(t, path,
+		wireLine(1000, "info", "http.request", `"status":200`),
+		wireLine(2000, "warn", "http.request", `"status":404`),
+		wireLine(3000, "error", "queue.drop", `"len":7`),
+		wireLine(4000, "info", "queue.enqueue", `"len":3`),
+	)
+	store, err := Open(filepath.Join(dir, "trace.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if _, err := store.Sync(path, SyncOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	var seen []string
+	n, stats, err := store.QueryWithStats(tracekit.QueryFilter{Event: "http.*"}, func(row Row) error {
+		seen = append(seen, row.Event.Name)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 2 || len(seen) != 2 {
+		t.Fatalf("glob query n=%d seen=%v", n, seen)
+	}
+	if stats.Lines != 4 || stats.Matched != 2 || stats.BadLines != 0 ||
+		stats.Files != 0 || stats.IndexSkipped != 0 || stats.Skipped != 0 {
+		t.Fatalf("glob stats = %+v, want lines=4 matched=2", stats)
+	}
+
+	_, exact, err := store.QueryWithStats(tracekit.QueryFilter{Event: "http.request"}, func(Row) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if exact.Lines != 2 || exact.Matched != 2 {
+		t.Fatalf("exact pushdown stats = %+v, want lines=2 matched=2", exact)
+	}
+
+	_, limited, err := store.QueryWithStats(tracekit.QueryFilter{Limit: 2}, func(Row) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if limited.Lines != 2 || limited.Matched != 2 {
+		t.Fatalf("limit stats = %+v, want lines=2 matched=2", limited)
+	}
+
+	// An unmatched glob scans all candidate rows but delivers zero matches.
+	_, empty, err := store.QueryWithStats(tracekit.QueryFilter{Event: "nope.*"}, func(Row) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if empty.Lines != 4 || empty.Matched != 0 {
+		t.Fatalf("empty stats = %+v, want lines=4 matched=0", empty)
+	}
+
+	// Nil callbacks are a no-op and do not touch the database.
+	if n, noop, err := store.QueryWithStats(tracekit.QueryFilter{}, nil); err != nil ||
+		n != 0 || noop != (tracekit.ScanStats{}) {
+		t.Fatalf("nil callback = n:%d stats:%+v err:%v", n, noop, err)
+	}
+
+	// Callback errors stop the scan and preserve the counters before failure.
+	stop := errors.New("stop")
+	n, partial, err := store.QueryWithStats(tracekit.QueryFilter{Event: "http.*"}, func(Row) error {
+		return stop
+	})
+	if !errors.Is(err, stop) || n != 0 {
+		t.Fatalf("callback error = n:%d err:%v", n, err)
+	}
+	if partial.Lines != 1 || partial.Matched != 0 {
+		t.Fatalf("callback error stats = %+v, want lines=1 matched=0", partial)
+	}
+
+	// A corrupt raw row is counted in BadLines and stops the pass.
+	if _, err := store.db.Exec(`UPDATE events SET raw = '{bad' WHERE event = 'http.request'`); err != nil {
+		t.Fatal(err)
+	}
+	_, broken, err := store.QueryWithStats(tracekit.QueryFilter{Event: "http.request"}, func(Row) error { return nil })
+	if err == nil {
+		t.Fatal("corrupt raw row: want decode error")
+	}
+	if broken.Lines != 1 || broken.BadLines != 1 || broken.Matched != 0 {
+		t.Fatalf("decode error stats = %+v", broken)
 	}
 }
