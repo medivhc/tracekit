@@ -127,8 +127,11 @@
 `Runtime.QueryWithStats`/`Runtime.ScanWithStats`（`tracekitx.ScanStats` 别名）与
 Python `query_with_stats`/`scan_with_stats`（`ScanStats`），计数语义相同。
 读取路径先对整行做完整 JSON 语法校验并应用时间窗/级别/ID/事件名等头部过滤，
-仅对命中或需要 `kv` 过滤的事件构造 `Event.KV` map；`DecodeLine`/`DecodeLineAt`
-仍立即解码 `kv`，输出、错误诊断与 `SkipBad` 计数不变。Python 读侧仍按整行
+仅对命中或需要 `kv` 过滤的事件构造 `Event.KV` map；T-56 起文件扫描在存在头部
+过滤时还会先尝试保守行级预筛选：只有整行 `json.Valid` 通过且能证明头部不匹配
+才跳过完整结构解码，转义/非 ASCII/大小写折叠键、字段类型异常、仅 `ts` 时间
+回退与复杂 glob 均回退完整解码，因此输出、错误诊断、统计与 `SkipBad` 计数
+不变。`DecodeLine`/`DecodeLineAt` 仍立即解码 `kv`；Python 读侧仍按整行
 `json.loads` 解码。
 
 ### 4.1 段级索引

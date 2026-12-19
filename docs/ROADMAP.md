@@ -163,6 +163,17 @@
 > 边界测试与 `testdata/sdk-parity.json` 跨语言用例；同步 API 参考、查询指南、
 > 聚合示例、SDK 契约、DESIGN、README、契约矩阵与 CHANGELOG；不改变
 > NDJSON `v:1`、SQLite schema 或 `baseline.json`。
+>
+> **T-56 Scan 保守行级头部预筛选（2026-12-20）**：`Scan`/`Query`/`Export` 在
+> 存在头部过滤时先用 `prefilter.go` 轻量扫描顶层字段，仅对可证明不匹配且整行
+> `json.Valid` 通过的规范 ASCII 行跳过 `decodeWireHeader`；畸形/类型错误行走
+> 原 `path:line` 诊断与 `BadLines`/`Skipped` 计数，转义/非 ASCII/大小写折叠键、
+> 仅 `ts` 时间回退与复杂 glob 回退完整解码，命中后仍延迟 `kv`。新增
+> `prefilter_test.go` 覆盖等价比对、诊断/统计与辅助函数；`BenchmarkScanFiltered`
+> 中位 48.3→23.2 ms、分配 16.3 MB/298k→7.6 MB/82k allocs，0% 命中 42.3→16.0 ms、
+> 260k→20k allocs，全量 `BenchmarkScan` 分配同档（见 [benchmarks.md](benchmarks.md)
+> §39）；同步契约矩阵 §1.4/§2、API 参考、DESIGN、query CLI 指南与 bench/README；
+> 不改变 NDJSON `v:1`、公开 API、SQLite schema 或 `baseline.json`。
 
 ## 2. T-27 迭代：SDK 缓存与批量导出
 

@@ -247,6 +247,9 @@ func Scan(f QueryFilter, fn func(Event) error) error
 ```
 
 - 文件按名字排序，事件按文件内顺序输出。
+- 存在头部过滤时，文件扫描先用保守行级预筛选跳过可证明不匹配的规范 ASCII 行；
+  只有整行 `json.Valid` 通过才跳过完整解码，其余回退 `decodeWireHeader`，
+  诊断、计数与过滤结果不变。
 - `KV` 比较使用解码后的字符串表示（`json.Number` 保留原始数字文本）；`~` 为子串，排序操作符按数字/duration 比较，非数值不匹配。
 - 缺失字段满足 `!=`、`!~`、`!exists`；其余操作符要求字段存在。
 - `Limit` 达到即停止读取；跨文件累计。

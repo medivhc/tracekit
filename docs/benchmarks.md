@@ -1,6 +1,6 @@
 # tracekit 性能基准
 
-> 测量日期：2026-12-12（历史基线）/ 2026-12-13 至 2026-12-14（P24、P44、P44-B、P44-C、P32、T-30、T-31、T-32、T-33、T-34、T-36、T-37、T-43、P47）　代码：`main`；T-46/T-51/T-52/T-53/T-54/T-55 契约补充：2026-12-19/2026-12-20
+> 测量日期：2026-12-12（历史基线）/ 2026-12-13 至 2026-12-14（P24、P44、P44-B、P44-C、P32、T-30、T-31、T-32、T-33、T-34、T-36、T-37、T-43、P47）　代码：`main`；T-46/T-51/T-52/T-53/T-54/T-55/T-56 契约补充：2026-12-19/2026-12-20
 > （含 T-08/T-09）+ T-14
 > 版本：v0.5.0（数值基线见各节日期）　目的：给出可复现的 ring 写入、并发、查询 QPS、SDK 与
 > CLI 端到端基线；绝对耗时是趋势数据，不是 CI 门槛。
@@ -124,8 +124,9 @@ go test -run '^$' -bench 'Benchmark(Scan|ScanFiltered|Query|QueryLimit100)$' \
 - `Limit=100` 提前停止，**约 1.2k–2.2k QPS**，内存降到约 303 KB/op；适合
   “只看最近/前 N 条”的排障路径。它仍按顺序解码到第 100 个匹配，片段越大、
   `--level` 过滤越稀，QPS 越低。
-- 过滤在解码后应用，因此 `ScanFiltered` 与 `Scan` 成本接近；T-53 已将非命中
-  事件的 `kv` map 解码延迟到头部过滤命中之后（见 §37），行级预筛选仍未实现。
+- T-53 已将非命中事件的 `kv` map 解码延迟到头部过滤命中之后（见 §37）；
+  T-56 进一步实现保守行级头部预筛选，规范 ASCII 行可跳过完整 `decodeWireHeader`
+  （见 §39），全量 `Scan` 仍按原路径解码。
 - 查询是离线/诊断路径，不是热路径；QPS 数字对页缓存、CPU 频率和 GC 很敏感。
 
 ## 3. Python embed SDK
@@ -183,7 +184,8 @@ done
   是纯 Python 的 `json.loads` 与 KV 过滤；`agg p95` 约 **6.7–6.9 µs/事件**。
 - `limit=100` 提前停止约 **0.6 ms**，与 Go 的 0.46–0.81 ms 同量级。
 - 过滤在解码后应用，所以 `query-filtered` 与 `scan-all` 的输入吞吐接近；
-  若要先匹配 `"level":"warn"` 再解码，可降低低命中率场景的成本（当前未实现）。
+  若要先匹配 `"level":"warn"` 再解码，可降低低命中率场景的成本（Python 读侧
+  当前未实现；Go 文件扫描的保守预筛选见 §39）。
 - 有界 ring + 后台 writer 保证 emit 不等待磁盘；ring 满丢最旧并计入
   `stats().dropped`。写出的 NDJSON 与 Go 完全兼容，已由
   `TestPythonSDKInterop` 跨语言验证。
@@ -306,9 +308,12 @@ go run ./bench/cli -dir /tmp/tracekit-bench -count 5 -keep
    该思路。
 2. **`--count` / 只统计模式**：不写 stdout，省掉约 2.7µs/事件，全量预计
    **1.5–1.7×**；适合“有多少错误/多少命中”的排障第一步。
-3. **解码前预筛选**：`--level` 可先匹配 `"level":"warn"` 子串，`--event` 的
-   精确/前缀形式可匹配 `"event":"http.`，命中率低时跳过 `json.Unmarshal` 与
-   KV map 分配。对 12% 命中的 `--level warn` 预计 **1.5–2×**。
+3. **解码前预筛选（Go 文件扫描已由 T-56 局部实现）**：`--level` 可先匹配
+   `"level":"warn"` 子串，`--event` 的精确/前缀形式可匹配 `"event":"http.`，
+   命中率低时跳过 `json.Unmarshal` 与 KV map 分配。T-56 在 Go 文件扫描中实现
+   保守行级头部预筛选，`BenchmarkScanFiltered` 中位约 2.1×、分配降至
+   7.6 MB/82k allocs（见 §39）；CLI 文件路径经核心 `Scan` 受益，Python 读侧
+   仍未使用该优化，端到端基准尚未重跑。
 4. **按段并行解码 + 有序归并**：100 MB 有 6 段、机器 20 线程，全量预计
    **2–4×**；需要处理跨段 `--limit` 与输出顺序，复杂度较高。
 5. **减少 per-event 分配**：§2 显示约 32 allocs/事件（KV map + `json.Number`）。
@@ -3589,3 +3594,74 @@ go test ./cmd/tracekit -run '^$' -bench '^BenchmarkReadTailFingerprint$' \
   的旧截断描述已同步。
 - 新增 `BenchmarkReadTailFingerprint` 证明 64 字节指纹读取为 O(1) 固定开销；
   不改变运行时、tail 输出、NDJSON `v:1` 或 `baseline.json`。
+
+
+## 39. T-56 `Scan` 保守行级头部预筛选与基准
+
+> 日期：2026-12-20；实现基于 `origin/main@d38b0bf`（分支 `t56-next`）。环境
+> Go 1.23.1 / Linux 5.15（i7-12700，20 逻辑核）。范围：Go 核心文件扫描在
+> 头部过滤下对可证明不匹配的合法 NDJSON 行跳过完整结构解码，复核等价性、
+> 错误/统计语义与基准；不改变 Python 读侧、CLI 输出、NDJSON `v:1`、SQLite
+> schema v1 或 `baseline.json`。
+
+### 39.1 实现与等价性契约
+
+[`prefilter.go`](../prefilter.go) 在 `hasHeaderFilter(f)` 为真时运行：仅当
+`Since/Until`、`MinLevel/Levels`、`Trace/Span/Parent` 或 `Event` 任一条件存在，
+才尝试扫描顶层 JSON 对象。轻量解析器只接受规范 ASCII 字符串和无转义键值，
+记录头部字段后调用与 `matchHeader` 同规则的判定；只有**可证明不匹配**且整行
+`json.Valid(raw)` 为真时 `rejectHeaderLine` 才返回 true，使 `scanFile` 跳过
+`decodeWireHeader`。其余情况一律回退完整解码，包括：
+
+- 转义或非 ASCII 的键/值、大小写折叠键、未知键的任意嵌套值；
+- 字段类型不符、数字溢出、重复键冲突交给 `encoding/json` 的边界；
+- `ts_ns=0` 且 `ts` 非空（需要 RFC3339Nano 回退解析）；
+- 含 `?`/`[`/`\` 的事件 glob，以及 ID/级别辅助函数无法覆盖的非 ASCII 输入；
+- 畸形语法、尾随 token、超长行等——拒绝前已由 `json.Valid` 拒绝，仍走原
+  `path:line` 错误、严格/`SkipBad` 路径与 `BadLines`/`Skipped` 计数。
+
+命中后仍复用 T-53 的延迟 `kv` 解码：头部通过才 `attachKV`，`--kv` 过滤也只在
+头部命中后执行；`DecodeLine`/`DecodeLineAt` 与无头部过滤的扫描热路径完全不变。
+[`prefilter_test.go`](../prefilter_test.go) 固定：14 组头部/组合/kv 过滤对 45 条
+正常与异常语料逐行校验“绝不拒绝应解码或畸形行”、
+`TestPrefilterIsConservativeOnUnusualInput` 的保守回退边界、
+`TestPrefilterScanKeepsDiagnosticsAndStats` 的严格/`SkipBad` 诊断与统计、
+`TestPrefilterHelpersMatchCore` 对齐 `ParseLevel`/`ParseID`/`matchEvent`、
+`TestPrefilterTimeFallsBackToTS` 以及 `TestPrefilterBaselineParity` 同输入
+`DecodeLine`+`match` 参考对照。
+
+### 39.2 前后对照基准
+
+同一份 20k 事件 `benchSegment` 语料、同一台机器、`-benchtime=400ms -count=5`；
+`origin/main@d38b0bf` 基线与 T-56 分支依次运行（中位耗时，括号内范围）：
+
+```bash
+go test . -run '^$' \
+  -bench '^BenchmarkScan$|^BenchmarkScanFiltered$|^BenchmarkScanHeaderReject$|^BenchmarkScanFilteredKV$' \
+  -benchmem -benchtime=400ms -count=5
+```
+
+| 基准 | 场景 | 基线中位耗时（范围） | T-56 后（范围） | 基线分配 | T-56 后分配 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `BenchmarkScan` | 全量命中，每行解码 `kv` | 78.28 ms（68.64–82.65） | 70.90 ms（63.34–73.86） | 40.9 MB / 640,013 | 40.9 MB / 640,014 |
+| `BenchmarkScanFiltered` | 10% 头部命中，仅命中者解码 `kv` | 48.32 ms（45.38–50.62） | **23.20 ms（22.68–27.43）** | 16.3 MB / 298,021 | **7.6 MB / 82,031** |
+| `BenchmarkScanHeaderReject` | 0% 头部命中，不解码 `kv` | 42.34 ms（41.96–44.33） | **15.99 ms（15.85–16.28）** | 13.5 MB / 260,022 | **3.9 MB / 20,026** |
+| `BenchmarkScanFilteredKV` | 10% 头部命中后再 `kv` 过滤 | 44.18 ms（43.51–44.72） | **22.28 ms（22.17–22.48）** | 16.3 MB / 298,021 | **7.6 MB / 82,031** |
+
+- 10% 头部命中路径中位耗时约 **2.1×** 加速，分配从 16.3 MB/298k 降至
+  7.6 MB/82k（约 -53% bytes / -72% allocs）；0% 头部命中约 **2.6×**，分配
+  13.5 MB/260k→3.9 MB/20k（约 -71% / -92%）。`BenchmarkScanFilteredKV` 与
+  `BenchmarkScanFiltered` 同档，说明 `kv` 过滤仍只在头部命中后构造/检查 map。
+- 全量 `BenchmarkScan` 无头部过滤、预筛选不启用，分配与基线相同（40.9 MB /
+  640k allocs，约 1 alloc/行来自读取器），耗时变化在共享机器噪声内。
+- 绝对耗时只作趋势记录，不进入 10% 门禁，也不更新 `baseline.json`；Python
+  读侧仍走整行 `json.loads`，保留原有输出与统计语义。
+
+### 39.3 结论
+
+- T-56 将 `docs/benchmarks.md` 中 Go 文件扫描“行级预筛选仍未实现”的缺口补齐，
+  且以“可证明不匹配 + 整行 `json.Valid`”为前置条件，所有不确定输入回退原
+  解码路径，畸形行诊断、`SkipBad`、`Limit` 与 `ScanStats` 计数逐项不变。
+- 契约矩阵 §1.4/§2、API 参考、DESIGN、query CLI 指南、`bench/README.md` 与
+  ROADMAP 已同步；不改变 NDJSON `v:1`、公开 API、SQLite schema v1 或
+  `baseline.json`。

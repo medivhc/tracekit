@@ -11,6 +11,19 @@ version and remains `1`.
 
 ### Added
 
+- 查询读侧保守行级头部预筛选（T-56）：Go 核心 `Scan`/`Query`/`Export` 在存在
+  头部过滤（`Since/Until`、`MinLevel/Levels`、`Trace/Span/Parent`、`Event`）时，
+  先经新文件 `prefilter.go` 轻量扫描顶层字段，只有可证明头部不匹配且整行
+  `json.Valid` 通过时才跳过 `decodeWireHeader`；畸形行仍走完整解码并保留
+  `path:line` 诊断、`BadLines`/`Skipped` 统计，转义/非 ASCII/大小写折叠键、
+  字段类型不符、仅 `ts` 时间回退与复杂事件 glob 均自动回退，命中/`kv` 过滤、
+  `Limit`、`ScanStats`、`DecodeLine` 及 SDK/CLI 输出不变。新增
+  `prefilter_test.go` 覆盖过滤器等价、错误与统计、辅助函数对齐和混合语料
+  对照；`BenchmarkScanFiltered` 中位 48.3→23.2 ms、分配 16.3 MB/298k→
+  7.6 MB/82k allocs，0% 命中 `BenchmarkScanHeaderReject` 42.3→16.0 ms、
+  260k→20k allocs，全量 `BenchmarkScan` 分配同档（见 `docs/benchmarks.md`
+  §39）；同步契约矩阵 §1.4、API/DESIGN/query 指南、bench/README 与
+  ROADMAP；不改变 NDJSON `v:1`、公开 API、SQLite schema 或 `baseline.json`。
 - `tail` `copytruncate` 回涨指纹文档/契约矩阵复核与基准（T-55）：复核 T-54
   的 64 字节偏移前指纹检测，修复并行 squash 合并 `fc88e28` 覆盖掉的
   T-54-next `tail` CHANGELOG 条目与 `docs/contract-matrix.md` T-52/T-54 跟随行
