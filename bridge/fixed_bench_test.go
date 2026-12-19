@@ -93,6 +93,29 @@ func BenchmarkBridgeQueryFixedWorkload(b *testing.B) {
 	b.ReportMetric(float64(b.N*spec.Events)/b.Elapsed().Seconds(), "events/s")
 }
 
+// BenchmarkBridgeQueryWithStatsFixedWorkload measures the T-49 stats-aware
+// entry point directly, including per-candidate lines/matched accounting and
+// the returned ScanStats value on the same fixed corpus as Query.
+func BenchmarkBridgeQueryWithStatsFixedWorkload(b *testing.B) {
+	spec := fixedCorpus(b)
+	store := seededStore(b, spec)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		n, stats, err := store.QueryWithStats(tracekit.QueryFilter{}, func(Row) error { return nil })
+		if err != nil {
+			b.Fatal(err)
+		}
+		if n != spec.Events || stats.Lines != int64(spec.Events) ||
+			stats.Matched != int64(spec.Events) || stats.Files != 0 ||
+			stats.IndexSkipped != 0 || stats.BadLines != 0 || stats.Skipped != 0 {
+			b.Fatalf("matched=%d stats=%+v, want lines=matched=%d", n, stats, spec.Events)
+		}
+	}
+	b.StopTimer()
+	b.ReportMetric(float64(b.N*spec.Events)/b.Elapsed().Seconds(), "events/s")
+}
+
 // BenchmarkBridgeQueryFilteredFixedWorkload exercises the indexed level
 // pre-filter plus the shared MatchEvent path.
 func BenchmarkBridgeQueryFilteredFixedWorkload(b *testing.B) {
