@@ -3803,3 +3803,29 @@ go test . -run '^$' -bench '^BenchmarkRejectHeaderLine$' \
   T-57 仅追加复核记录与独立基准，不触碰既有 §39 编号。
 - `BenchmarkRejectHeaderLine` 锁定拒绝、命中与回退路径的零分配特征；不改变
   运行时、SDK API、NDJSON `v:1`、SQLite schema v1 或 `baseline.json`。
+
+## 42. T-58 六格式导出对齐与验证
+
+> 2026-12-20 追加；不改变 §36–§41 的编号与既有基准结果，不更新
+> `baseline.json`。
+
+T-58 扩展 SDK 流式导出到 `text`/`table`/`logfmt` 并让 CLI `query`/`bridge
+query` 六种格式共用 `tracekit.EventEncoder`：
+
+- 热路径未改动 emit/scan/query 算法；新增三条展示格式分支均为逐事件写入，
+  不物化结果集，内存仍由编码器与调用方缓冲决定。`table` 表头在编码器创建
+  时写出，空结果仅表头。
+- 输出字节一致性由 `cmd/tracekit/export_display_test.go`（CLI 与 Go 核心
+  六格式全量/过滤/空结果）、`sdk/python/tests/test_cli_contract.py`（含父
+  span、截断、特殊键/值、原始数字词法、嵌套 kv 与空结果）及
+  `sdk/go/tracekitx/parity_test.go` 新增 `text-all`/`table-warn`/
+  `logfmt-http` 固定。
+- 复现：
+
+```bash
+PATH=/usr/local/go/bin:$PATH go test ./cmd/tracekit ./sdk/go/tracekitx -run 'TestExportDisplayFormats|TestRuntimeExportDisplayFormats|TestSDKCrossLanguageParity' -count=1
+PYTHONPATH=sdk/python python3 -m unittest sdk/python/tests/test_export.py sdk/python/tests/test_index_export.py -q
+```
+
+未新增独立微基准；既有 `ExportJSONL*`/`ExportCSV*` 基线不变，因为默认三
+格式仍走原编码路径。

@@ -13,6 +13,7 @@ import unittest
 from tracekit_embed import (
     EVENT_CSV_HEADER,
     Config,
+    EventEncoder,
     ExportError,
     ExportStats,
     Reader,
@@ -75,6 +76,95 @@ class ExportFormatsTest(unittest.TestCase):
             '"ts_ns":1797033601000000000,"level":"warn","trace":"0x3",'
             '"span":"0x4","parent":"0x2","event":"queue.drop",'
             '"kv":{"len":8,"reason":"overflow"}}'))
+
+    def test_display_formats_match_cli_rendering(self) -> None:
+        text = io.StringIO()
+        stats = self.reader.export(text, format="text")
+        self.assertEqual(stats.written, 2)
+        self.assertEqual(text.getvalue(), (
+            "2026-12-12T00:00:00.500Z  INFO   http.request                    "
+            "trace=0x1 span=0x2\n"
+            "    a=first status=200 z=last\n"
+            "2026-12-12T00:00:01.000Z  WARN   queue.drop                      "
+            "trace=0x3 span=0x4 parent=0x2\n"
+            "    len=8 reason=overflow\n"
+        ))
+
+        table = io.StringIO()
+        self.reader.export(table, format="table")
+        self.assertEqual(table.getvalue(), (
+            "TIME                      LEVEL  EVENT                           "
+            "TRACE               SPAN                PARENT              KV\n"
+            "2026-12-12T00:00:00.500Z  INFO   http.request                    "
+            "0x1                 0x2                                     "
+            "a=first status=200 z=last\n"
+            "2026-12-12T00:00:01.000Z  WARN   queue.drop                      "
+            "0x3                 0x4                 0x2                 "
+            "len=8 reason=overflow\n"
+        ))
+
+        logfmt = io.StringIO()
+        self.reader.export(logfmt, format="logfmt")
+        self.assertEqual(logfmt.getvalue(), (
+            "ts=2026-12-12T00:00:00.5Z level=info event=http.request "
+            "trace=0x1 span=0x2 a=first status=200 z=last\n"
+            "ts=2026-12-12T00:00:01Z level=warn event=queue.drop "
+            "trace=0x3 span=0x4 parent=0x2 len=8 reason=overflow\n"
+        ))
+
+        with self.assertRaisesRegex(
+                Exception, 'text.*table.*logfmt') as caught:
+            self.reader.export(io.StringIO(), format="yaml")
+        self.assertIn("unknown export format", str(caught.exception))
+
+    def test_display_values_quote_and_format_like_go(self) -> None:
+        from tracekit_embed import Event, Level
+        from tracekit_embed._display import format_kv_value
+
+        self.assertEqual(format_kv_value(1e6), "1e+06")
+        self.assertEqual(format_kv_value(123456.0), "123456")
+        self.assertEqual(format_kv_value(0.00001), "1e-05")
+        self.assertEqual(format_kv_value(True), "true")
+        self.assertEqual(format_kv_value("a b"), '"a b"')
+        self.assertEqual(format_kv_value("bell\x07"), "bell\x07")
+        self.assertEqual(format_kv_value("bell \x07"), '"bell \\a"')
+        self.assertEqual(
+            format_kv_value({"b": 1.0, "a": "<&>"}),
+            '{"a":"\\u003c\\u0026\\u003e","b":1}')
+
+        event = Event(
+            version=1, ts="2026-12-12T00:00:00.5Z",
+            ts_ns=1797033600500000000, level=Level.WARN,
+            trace_id=0xab, span_id=0xcd, parent_id=0xef,
+            name="odd name", truncated=True,
+            kv={"a b": "x=y", "len": 8},
+        )
+        out = io.StringIO()
+        encoder = EventEncoder(out, format="logfmt")
+        encoder.encode(event)
+        encoder.close()
+        self.assertEqual(
+            out.getvalue(),
+            'ts=2026-12-12T00:00:00.5Z level=warn event="odd name" '
+            'trace=0xab span=0xcd parent=0xef truncated=true '
+            '"a b"="x=y" len=8\n')
+
+        out = io.StringIO()
+        encoder = EventEncoder(out, format="text")
+        encoder.encode(event)
+        encoder.close()
+        self.assertEqual(
+            out.getvalue(),
+            ("2026-12-12T00:00:00.500Z  WARN   %-30s  trace=0xab span=0xcd "
+             "parent=0xef truncated=true\n"
+             '    a b="x=y" len=8\n') % "odd name")
+
+    def test_table_encoder_writes_header_for_empty_result(self) -> None:
+        out = io.StringIO()
+        encoder = EventEncoder(out, format="table")
+        encoder.close()
+        self.assertEqual(out.getvalue().count("TIME"), 1)
+        self.assertTrue(out.getvalue().endswith("KV\n"))
 
     def test_number_tokens_are_preserved(self) -> None:
         raw = (

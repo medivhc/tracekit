@@ -261,3 +261,35 @@ go test -count=1 ./...
 回归覆盖：索引与无索引查询/聚合/导出结果一致、过期条目回退、坏行与
 `skip_bad`、空分段跳过、索引版本校验、Python 与 Go 双向加载索引、三种导出
 格式、gzip、limit、进度/取消、原子写与覆盖保护。
+
+## 7. T-58 追加：展示格式流式导出
+
+§3 中 `format` 的 `jsonl`/`json-array`/`csv` 列表由本节扩展为六种：
+`jsonl`（默认）、`json-array`、`csv`、`text`、`table`、`logfmt`。对应模块
+常量已从 `tracekit_embed` 导出：`EXPORT_JSONL`、`EXPORT_JSON_ARRAY`、
+`EXPORT_CSV`、`EXPORT_TEXT`、`EXPORT_TABLE`、`EXPORT_LOGFMT`；别名
+`json`/`ndjson`/`array`/`json-arr` 保留。`export`、`export_file`、
+`Reader.export`/`export_file` 与 `EventEncoder` 均接受这些格式。
+
+```python
+import io
+from tracekit_embed import Reader, EXPORT_LOGFMT, EXPORT_TABLE, EXPORT_TEXT
+
+reader = Reader("./out")
+buf = io.StringIO()
+reader.export(buf, format=EXPORT_TABLE, event="queue.*")   # 先写表头，再逐行
+reader.export(buf, format=EXPORT_TEXT, min_level="warn")   # 文本块
+reader.export(buf, format=EXPORT_LOGFMT, limit=5)          # logfmt 单行
+```
+
+- `table` 在创建编码器时写表头，空结果也只输出表头；`text`/`logfmt` 空结果
+  无输出。`gzip=True`、路径原子写、覆盖保护、`limit`、`skip_bad`、进度/取消
+  与 `ExportStats` 计数对六种格式一致；`columns` 仅用于 CSV。
+- 输出与 `tracekit query --format` 逐字节一致：text 毫秒时间戳、table 固定
+  列宽与 `0x` id、logfmt RFC3339Nano 与小写级别；kv 键按 Unicode 码点（等
+  价 UTF-8 字节序）排序，字符串按 `BareOrQuoted`，嵌套值/浮点按 Go
+  `encoding/json` 与 `FormatFloat('g',-1)` 规则。未知格式抛 `QueryError`，
+  提示六项格式。
+- 覆盖测试：`sdk/python/tests/test_export.py`（含空表头与 Go 风格引号/float）、
+  `test_index_export.py`、`test_cli_contract.py`（真实 CLI 逐字节）以及
+  `sdk/go/tracekitx/parity_test.go`（Python/Go 跨语言逐字节）。

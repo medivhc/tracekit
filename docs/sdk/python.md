@@ -341,3 +341,13 @@ PYTHONPATH=sdk/python python3 -m unittest discover \
 - [Python SDK README](../../sdk/python/README.md)
 - [跨语言线格式](../sdk-wire-contract.md)
 - [SDK 接入 5 步](../sdk-quickstart.md)
+
+## T-58 追加：六格式导出
+
+`Reader.export`/`export_file` 与模块级 `export`/`export_file` 现支持
+`jsonl`（默认）、`json-array`、`csv`、`text`、`table`、`logfmt`，并导出
+`EXPORT_TEXT`/`EXPORT_TABLE`/`EXPORT_LOGFMT` 常量；`gzip`、原子写、覆盖
+保护、`limit`、`skip_bad`、进度/取消与 `ExportStats` 语义不变，输出与
+`tracekit query --format` 及 Go SDK 逐字节一致（含空结果 table 表头）。
+详见 [Python 缓存与导出](../python-sdk/cache-export.md) §7 与
+[Python API 参考](../api-reference/python.md) §9。

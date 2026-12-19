@@ -236,3 +236,23 @@ T-57 核对 §1.4/§2 与 `prefilter_test.go` 的测试引用、错误/统计语
 `BenchmarkRejectHeaderLine`（拒绝/命中/回退六子场景均 `0 B/op`、`0 allocs/op`），
 实测与复现命令见 [`docs/benchmarks.md`](benchmarks.md) §41；不改变 NDJSON
 `v:1`、公开 API、SQLite schema v1 或 `baseline.json`。
+
+## 7. T-58 六格式导出契约追加
+
+> 2026-12-20 追加；§1–§6 的编号与既有差异说明不变。§1 表格中“批量导出”
+> 与 CLI 输出格式行的“jsonl/json-array/csv”描述由本节扩展为六格式。
+
+| Surface | 语义 | 测试 |
+| --- | --- | --- |
+| Go 核心/SDK 导出格式 | `EventEncoder`/`Export`/`ExportFile` 与 SDK 常量新增 `ExportText`/`ExportTable`/`ExportLogfmt`；`jsonl` 默认与 `jsonl`/`json-array`/`csv` 行为不变，新增 `text`/`table`/`logfmt` 及错误文案含六项 | `cmd/tracekit/export_display_test.go`、`sdk/go/tracekitx/export_display_test.go` |
+| Python 导出格式 | `EventEncoder`/`export`/`export_file`/`Reader.export` 新增 `EXPORT_TEXT`/`EXPORT_TABLE`/`EXPORT_LOGFMT`；`_display.py` 对齐 Go 时间（text 毫秒、logfmt RFC3339Nano）、`%-30s` 事件列、`0x` id、排序 kv、`BareOrQuoted`/`json` 转义与 `strconv.FormatFloat('g',-1)` | `sdk/python/tests/test_export.py`、`sdk/python/tests/test_index_export.py`、`sdk/python/tests/test_cli_contract.py` |
+| 空结果与表头 | `table` 在编码器创建时立即写表头（空结果仅表头）；`text`/`logfmt` 空结果为空；`json-array` 空结果为 `[]\n`；`csv` 空结果仅表头 | `cmd/tracekit/export_display_test.go::TestExportDisplayFormatsEmptyMatchQuery`、`sdk/python/tests/test_index_export.py` |
+| CLI 共用编码器 | `query` 与 `bridge query` 的六种格式统一走 `tracekit.NewEventEncoder`；`tail` 仍支持 `raw/jsonl/text/table/logfmt`，表头在启动时写出一次 | `cmd/tracekit/export_display_test.go`（全量/过滤/空结果逐字节对照） |
+| 跨语言逐字节一致 | Go SDK 与 Python SDK 对 `text-all`、`table-warn`、`logfmt-http` 与既有 `jsonl`/`json-array`/`csv` 用例输出逐字节相同，并与 CLI 输出一致 | `sdk/go/tracekitx/parity_test.go`（`testdata/sdk-parity.json` 追加 3 条 export 用例） |
+
+验证命令追加：
+
+```bash
+go test ./cmd/tracekit ./sdk/go/tracekitx -run 'TestExportDisplayFormats|TestRuntimeExportDisplayFormats|TestSDKCrossLanguageParity' -count=1
+PYTHONPATH=sdk/python python3 -m unittest sdk/python/tests/test_export.py sdk/python/tests/test_index_export.py -q
+```

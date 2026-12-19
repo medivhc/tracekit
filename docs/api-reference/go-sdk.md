@@ -188,3 +188,21 @@ _ = span
 go test ./sdk/go/tracekitx -count=1
 go test ./sdk/go/tracekitx -run 'TestInit|TestRuntime|TestMiddleware' -v
 ```
+
+## 8. 六格式导出（T-58）
+
+`tracekitx` 追加三个与核心常量同值的导出格式常量：
+
+| 常量 | 值 | 说明 |
+| --- | --- | --- |
+| `ExportText` | `"text"` | 人类可读对齐事件块 |
+| `ExportTable` | `"table"` | 固定宽度表格，空结果也写表头 |
+| `ExportLogfmt` | `"logfmt"` | 单行 logfmt |
+
+原有 `ExportJSONL`、`ExportJSONArray`、`ExportCSV` 与 `ExportOptions` 签名
+不变。`Runtime.Export`/`Runtime.ExportFile` 与核心 `Export`/`ExportFile`
+对六种格式均支持 `Gzip`、`Columns`（仅 CSV）、`Limit`、`Overwrite`、
+`Context`、`OnProgress` 与相同的 `ExportStats` 计数；`text`/`table`/`logfmt`
+输出与 `tracekit query --format` 及 Python `export` 逐字节一致
+（`sdk/go/tracekitx/export_display_test.go`、跨语言 parity 的 `text-all`/
+`table-warn`/`logfmt-http` 用例）。
