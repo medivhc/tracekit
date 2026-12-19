@@ -20,6 +20,7 @@
 | 在 Go 服务里初始化、写事件、开 span | [Go SDK 参考](api-reference/go-sdk.md) |
 | 自定义存储后端、只读查询分段、看 ring 统计 | [核心包参考](api-reference/core.md) |
 | 在 Python 服务/脚本里读写同一批 NDJSON | [Python SDK 参考](api-reference/python.md) |
+| 把 NDJSON 增量落入 SQLite，与 Go/CLI 共用历史库 | [Python SQLite 历史桥](python-sdk/bridge.md)、[Go SQLite 桥](p5-bridge.md) |
 | 查日志、写管道、做聚合/导出 | [CLI 参考](api-reference/cli.md)、[查询示例索引](query-examples.md) |
 | 确认跨语言字段顺序、错误文案和加法兼容 | [线格式契约](sdk-wire-contract.md) |
 

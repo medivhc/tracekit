@@ -3,7 +3,8 @@
 > 适用版本：v0.5.0 起（索引格式 `version: 1`，NDJSON 线格式仍为 `v:1`）
 > 对应 Go 能力：[SDK 段级索引缓存与流式批量导出](../sdk-cache-export.md)
 > 关联：[Python SDK 使用指南](../sdk/python.md) ·
-> [Python 读侧契约](../sdk-py-contract.md)
+> [Python 读侧契约](../sdk-py-contract.md) ·
+> [SQLite 历史桥](bridge.md)
 
 Python `tracekit_embed` 的读侧现在与 Go `tracekitx` 对齐，提供同名的两组能力：
 

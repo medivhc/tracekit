@@ -61,13 +61,19 @@ Python 也是 9 条：业务事件、级别、字段和 `dur` 单位与 Go 示�
 | [`threaded_workers.py`](../../../sdk/python/examples/threaded_workers.py) | 线程池共用 tracer、每 job 一个 span、关闭后拒绝计数 |
 | [`slo_report.py`](../../../sdk/python/examples/slo_report.py) | 2xx/4xx/5xx、整体/路由 p95 与最慢请求 |
 | [`cache_export.py`](../../../sdk/python/examples/cache_export.py) | 构建/加载段级索引，流式导出 jsonl/csv/gzip |
+| [`bridge_demo.py`](../../../sdk/python/examples/bridge_demo.py) | `tracekit_embed.bridge.Store` 增量入库、过滤查询与 stats/sources（共享 Go SQLite schema） |
 
 ```bash
 PYTHONPATH=sdk/python python3 sdk/python/examples/config_preflight.py
 PYTHONPATH=sdk/python python3 sdk/python/examples/threaded_workers.py
 PYTHONPATH=sdk/python python3 sdk/python/examples/slo_report.py
 PYTHONPATH=sdk/python python3 sdk/python/examples/cache_export.py
+PYTHONPATH=sdk/python python3 sdk/python/examples/bridge_demo.py
 ```
+
+SQLite 历史桥的设计、Go/Python 互操作与 CLI 命令见
+[Python SDK：SQLite 历史桥](../../python-sdk/bridge.md) 与
+[SQLite 历史桥设计与 Go API](../../p5-bridge.md)。
 
 ## 用 CLI 读取与导出
 

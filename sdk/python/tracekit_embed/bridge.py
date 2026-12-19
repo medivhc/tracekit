@@ -1,0 +1,814 @@
+"""Incremental NDJSON -> SQLite history bridge for the Python SDK.
+
+The database schema, ``PRAGMA user_version`` and ingest cursor semantics are
+shared with the Go ``medivhc/tracekit/bridge`` package and ``tracekit bridge``
+CLI. A database created by Go can be queried or extended from Python, and a
+Python-created database can be queried by Go/CLI.
+
+The module uses only the standard library (``sqlite3``, ``json``, ...), like
+the rest of ``tracekit_embed``. WAL mode allows one writer and concurrent
+readers; callers still serialize ``sync`` calls for the same database.
+
+Typical use::
+
+    from tracekit_embed.bridge import Store
+
+    with Store("./trace.db") as store:
+        result = store.sync_dir("./out")
+        for event in store.query(event="queue.*", kv="len>=64", limit=20):
+            print(event.ts_ns, event.name, event.kv)
+        print(store.stats().events)
+        print(store.sources())
+"""
+
+from __future__ import annotations
+
+import glob as _glob
+import json
+import os
+import sqlite3
+import time
+from dataclasses import dataclass, field as _dc_field
+from typing import Any, BinaryIO, Dict, Iterator, List, Optional, Sequence, Tuple, Union
+
+from ._errors import BridgeError, QueryError
+from ._read import (
+    MAX_LINE_BYTES,
+    Event,
+    QueryFilter,
+    _coerce_filter,
+    decode_line,
+)
+from ._schema import wire_id
+
+# SchemaVersion is stored in PRAGMA user_version and shared with Go.
+SCHEMA_VERSION = 1
+
+# DefaultBatchSize is the number of events per SQLite transaction.
+DEFAULT_BATCH_SIZE = 512
+
+_CHUNK_SIZE = 64 << 10
+_SQLITE_BUSY_RETRY_SECONDS = 5.0
+
+
+def _sqlite_busy(exc: BaseException) -> bool:
+    message = str(exc).lower()
+    return (
+        "database is locked" in message
+        or "sqlite_busy" in message
+        or "database table is locked" in message
+    )
+
+
+def _exec_pragma(conn: sqlite3.Connection, statement: str) -> None:
+    """Run a PRAGMA, retrying a transient WAL transition lock like Go."""
+    deadline = time.monotonic() + _SQLITE_BUSY_RETRY_SECONDS
+    delay = 0.01
+    while True:
+        try:
+            conn.execute(statement)
+            return
+        except sqlite3.OperationalError as exc:
+            if not _sqlite_busy(exc) or time.monotonic() >= deadline:
+                raise
+            time.sleep(delay)
+            if delay < 0.1:
+                delay *= 2
+
+
+@dataclass
+class SyncResult:
+    """Counters for one ingest pass over one source segment."""
+
+    source: str
+    offset: int = 0
+    bytes: int = 0
+    lines: int = 0
+    inserted: int = 0
+    duplicates: int = 0
+    skipped: int = 0
+    oversized: int = 0
+    truncated: bool = False
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "source": self.source,
+            "offset": self.offset,
+            "bytes": self.bytes,
+            "lines": self.lines,
+            "inserted": self.inserted,
+            "duplicates": self.duplicates,
+            "skipped": self.skipped,
+            "oversized": self.oversized,
+            "truncated": self.truncated,
+        }
+
+
+@dataclass
+class SourceInfo:
+    """Persisted ingest state for one segment file."""
+
+    source: str
+    offset: int = 0
+    size: int = 0
+    line_no: int = 0
+    updated_ns: int = 0
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "source": self.source,
+            "offset": self.offset,
+            "size": self.size,
+            "line_no": self.line_no,
+            "updated_ns": self.updated_ns,
+        }
+
+
+@dataclass
+class Row:
+    """One stored event plus its source location and original NDJSON line."""
+
+    event: Event
+    raw: str
+    source: str
+    line_no: int
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "event": self.event.to_dict(),
+            "raw": self.raw,
+            "source": self.source,
+            "line_no": self.line_no,
+        }
+
+
+@dataclass
+class BridgeStats:
+    """Database-wide event/source summary, mirroring Go ``bridge.Stats``."""
+
+    path: str = ""
+    sources: int = 0
+    events: int = 0
+    bytes: int = 0
+    from_ns: int = 0
+    to_ns: int = 0
+    levels: Dict[str, int] = _dc_field(default_factory=dict)
+    events_by_name: Dict[str, int] = _dc_field(default_factory=dict)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "path": self.path,
+            "sources": self.sources,
+            "events": self.events,
+            "bytes": self.bytes,
+            "from_ns": self.from_ns,
+            "to_ns": self.to_ns,
+            "levels": {key: self.levels[key] for key in sorted(self.levels)},
+            "events_by_name": {
+                key: self.events_by_name[key]
+                for key in sorted(self.events_by_name)
+            },
+        }
+
+
+class _RecordReader:
+    """Read complete newline-terminated records with Go bridge byte rules.
+
+    The reader consumes at most ``limit`` bytes from the underlying binary
+    stream. A trailing partial line is returned with ``complete=False`` so the
+    caller can leave the persisted byte offset before it. Oversized lines are
+    drained and reported with ``oversized=True``; like Go's ``readRecord`` an
+    oversized final line at EOF counts as complete and is skipped.
+    """
+
+    def __init__(self, stream: BinaryIO, limit: int) -> None:
+        self._stream = stream
+        self._remaining = max(0, int(limit))
+        self._buffer = bytearray()
+
+    def _fill(self) -> bool:
+        if self._remaining <= 0:
+            return False
+        chunk = self._stream.read(min(_CHUNK_SIZE, self._remaining))
+        if not chunk:
+            self._remaining = 0
+            return False
+        self._remaining -= len(chunk)
+        self._buffer.extend(chunk)
+        return True
+
+    def read_record(
+        self, max_bytes: int
+    ) -> Optional[Tuple[bytes, int, bool, bool]]:
+        """Return ``(line, consumed, complete, oversized)`` or None at EOF."""
+        line = bytearray()
+        consumed = 0
+        oversized = False
+        while True:
+            if not self._buffer:
+                if not self._fill():
+                    if oversized:
+                        return b"", consumed, True, True
+                    if consumed == 0:
+                        return None
+                    return bytes(line), consumed, False, False
+            newline = self._buffer.find(b"\n")
+            if newline >= 0:
+                fragment = bytes(self._buffer[: newline + 1])
+                del self._buffer[: newline + 1]
+                consumed += len(fragment)
+                if oversized or len(line) + len(fragment) > max_bytes:
+                    return b"", consumed, True, True
+                line.extend(fragment)
+                return bytes(line), consumed, True, False
+            fragment = bytes(self._buffer)
+            self._buffer.clear()
+            consumed += len(fragment)
+            if not oversized:
+                if len(line) + len(fragment) > max_bytes:
+                    oversized = True
+                    line.clear()
+                else:
+                    line.extend(fragment)
+
+
+class Store:
+    """SQLite bridge database handle.
+
+    ``Store(path)`` creates the parent directory and schema on demand. It is
+    safe to query concurrently from other processes while a single writer runs
+    ``sync``/``sync_dir``. Close the store (or use ``with Store(...) as s``)
+    when done. ``:memory:`` and ``file:`` SQLite URIs are accepted.
+    """
+
+    def __init__(self, path: "Union[str, os.PathLike[str]]") -> None:
+        raw_path = os.fspath(path)
+        if not isinstance(raw_path, str):
+            raise BridgeError("bridge: database path must be text")
+        db_path = raw_path.strip()
+        if not db_path:
+            raise BridgeError("bridge: empty database path")
+        self._path = db_path
+        self._closed = False
+        uri = db_path.startswith("file:")
+        if db_path != ":memory:" and not uri:
+            parent = os.path.dirname(os.path.abspath(db_path))
+            if parent:
+                try:
+                    os.makedirs(parent, exist_ok=True)
+                except OSError as exc:
+                    raise BridgeError(
+                        "bridge: create %s: %s" % (parent, exc)
+                    ) from exc
+        try:
+            self._conn = sqlite3.connect(
+                db_path,
+                timeout=_SQLITE_BUSY_RETRY_SECONDS,
+                isolation_level=None,
+                uri=uri,
+            )
+        except sqlite3.Error as exc:
+            raise BridgeError(
+                "bridge: open %s: %s" % (db_path, exc)
+            ) from exc
+        try:
+            for pragma in (
+                "PRAGMA busy_timeout=5000",
+                "PRAGMA journal_mode=WAL",
+                "PRAGMA synchronous=NORMAL",
+                "PRAGMA foreign_keys=ON",
+            ):
+                try:
+                    _exec_pragma(self._conn, pragma)
+                except sqlite3.Error as exc:
+                    raise BridgeError(
+                        "bridge: %s: %s" % (pragma, exc)
+                    ) from exc
+            self._ensure_schema()
+        except BaseException:
+            self._conn.close()
+            self._closed = True
+            raise
+
+    @classmethod
+    def open(cls, path: "Union[str, os.PathLike[str]]") -> "Store":
+        """Explicit constructor matching Go ``bridge.Open``."""
+        return cls(path)
+
+    @property
+    def path(self) -> str:
+        """Database path as supplied to the constructor."""
+        return self._path
+
+    def _require_open(self) -> sqlite3.Connection:
+        if self._closed:
+            raise BridgeError("bridge: store is closed")
+        return self._conn
+
+    def close(self) -> None:
+        """Close the database. Idempotent."""
+        if self._closed:
+            return
+        self._closed = True
+        self._conn.close()
+
+    def __enter__(self) -> "Store":
+        return self
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        self.close()
+
+    def _ensure_schema(self) -> None:
+        conn = self._conn
+        try:
+            row = conn.execute("PRAGMA user_version").fetchone()
+        except sqlite3.Error as exc:
+            raise BridgeError(
+                "bridge: read schema version: %s" % exc
+            ) from exc
+        version = int(row[0]) if row is not None else 0
+        if version > SCHEMA_VERSION:
+            raise BridgeError(
+                "bridge: database schema v%d is newer than supported v%d"
+                % (version, SCHEMA_VERSION)
+            )
+        if version == SCHEMA_VERSION:
+            return
+        statements = [
+            """CREATE TABLE IF NOT EXISTS events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ts_ns INTEGER NOT NULL,
+                level INTEGER NOT NULL,
+                level_name TEXT NOT NULL,
+                trace TEXT NOT NULL,
+                span TEXT NOT NULL,
+                parent TEXT NOT NULL,
+                event TEXT NOT NULL,
+                kv TEXT NOT NULL,
+                raw TEXT NOT NULL,
+                source TEXT NOT NULL,
+                line_offset INTEGER NOT NULL,
+                line_no INTEGER NOT NULL,
+                ingested_ns INTEGER NOT NULL,
+                UNIQUE(source, line_offset)
+            )""",
+            "CREATE INDEX IF NOT EXISTS events_ts ON events(ts_ns)",
+            "CREATE INDEX IF NOT EXISTS events_level_ts ON events(level, ts_ns)",
+            "CREATE INDEX IF NOT EXISTS events_event_ts ON events(event, ts_ns)",
+            "CREATE INDEX IF NOT EXISTS events_trace ON events(trace)",
+            "CREATE INDEX IF NOT EXISTS events_span ON events(span)",
+            """CREATE TABLE IF NOT EXISTS ingest_state (
+                source TEXT PRIMARY KEY,
+                offset INTEGER NOT NULL,
+                size INTEGER NOT NULL,
+                line_no INTEGER NOT NULL,
+                updated_ns INTEGER NOT NULL
+            )""",
+        ]
+        try:
+            conn.execute("BEGIN")
+        except sqlite3.Error as exc:
+            raise BridgeError("bridge: begin schema: %s" % exc) from exc
+        try:
+            for statement in statements:
+                conn.execute(statement)
+            conn.execute("PRAGMA user_version=%d" % SCHEMA_VERSION)
+            conn.execute("COMMIT")
+        except sqlite3.Error as exc:
+            try:
+                conn.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            raise BridgeError("bridge: create schema: %s" % exc) from exc
+        except BaseException:
+            try:
+                conn.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            raise
+
+    def _state(self, source: str) -> Optional[Tuple[int, int, int]]:
+        conn = self._require_open()
+        try:
+            row = conn.execute(
+                "SELECT offset, size, line_no FROM ingest_state WHERE source=?",
+                (source,),
+            ).fetchone()
+        except sqlite3.Error as exc:
+            raise BridgeError(
+                "bridge: read state %s: %s" % (source, exc)
+            ) from exc
+        if row is None:
+            return None
+        return int(row[0]), int(row[1]), int(row[2])
+
+    def _set_state(
+        self, source: str, offset: int, size: int, line_no: int
+    ) -> None:
+        conn = self._require_open()
+        try:
+            conn.execute(
+                """INSERT INTO ingest_state(source, offset, size, line_no, updated_ns)
+                   VALUES (?,?,?,?,?)
+                   ON CONFLICT(source) DO UPDATE SET
+                       offset=excluded.offset,
+                       size=excluded.size,
+                       line_no=excluded.line_no,
+                       updated_ns=excluded.updated_ns""",
+                (source, offset, size, line_no, time.time_ns()),
+            )
+        except sqlite3.Error as exc:
+            raise BridgeError(
+                "bridge: update state %s: %s" % (source, exc)
+            ) from exc
+
+    def _reset_source(self, source: str) -> None:
+        conn = self._require_open()
+        try:
+            conn.execute("BEGIN")
+            conn.execute("DELETE FROM events WHERE source=?", (source,))
+            conn.execute("DELETE FROM ingest_state WHERE source=?", (source,))
+            conn.execute("COMMIT")
+        except sqlite3.Error as exc:
+            try:
+                conn.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            raise BridgeError(
+                "bridge: reset source %s: %s" % (source, exc)
+            ) from exc
+        except BaseException:
+            try:
+                conn.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            raise
+
+    def _flush_batch(
+        self,
+        source: str,
+        batch: List[Tuple[int, int, Event, bytes]],
+        offset: int,
+        size: int,
+        line_no: int,
+    ) -> Tuple[int, int]:
+        conn = self._require_open()
+        now = time.time_ns()
+        inserted = 0
+        duplicates = 0
+        try:
+            conn.execute("BEGIN")
+            for line_offset, row_line_no, event, _raw in batch:
+                kv_text = json.dumps(
+                    event.kv, ensure_ascii=False, separators=(",", ":")
+                )
+                cursor = conn.execute(
+                    """INSERT OR IGNORE INTO events
+                       (ts_ns, level, level_name, trace, span, parent, event,
+                        kv, raw, source, line_offset, line_no, ingested_ns)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (
+                        event.ts_ns,
+                        int(event.level),
+                        event.level.wire,
+                        wire_id(event.trace_id),
+                        wire_id(event.span_id),
+                        wire_id(event.parent_id),
+                        event.name,
+                        kv_text,
+                        _raw.decode("utf-8"),
+                        source,
+                        line_offset,
+                        row_line_no,
+                        now,
+                    ),
+                )
+                if cursor.rowcount > 0:
+                    inserted += 1
+                else:
+                    duplicates += 1
+            conn.execute(
+                """INSERT INTO ingest_state(source, offset, size, line_no, updated_ns)
+                   VALUES (?,?,?,?,?)
+                   ON CONFLICT(source) DO UPDATE SET
+                       offset=excluded.offset,
+                       size=excluded.size,
+                       line_no=excluded.line_no,
+                       updated_ns=excluded.updated_ns""",
+                (source, offset, size, line_no, now),
+            )
+            conn.execute("COMMIT")
+        except sqlite3.Error as exc:
+            try:
+                conn.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            raise BridgeError(
+                "bridge: flush %s: %s" % (source, exc)
+            ) from exc
+        except BaseException:
+            try:
+                conn.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            raise
+        return inserted, duplicates
+
+    def sync(
+        self,
+        source: "Union[str, os.PathLike[str]]",
+        *,
+        batch_size: int = DEFAULT_BATCH_SIZE,
+        seek_end: bool = False,
+    ) -> SyncResult:
+        """Ingest complete new lines from one segment into SQLite.
+
+        Offsets advance only over complete newline-terminated records (or
+        drained oversized records), and each batch's rows plus ingest state
+        commit in one transaction. Re-running is idempotent. If the file
+        shrinks below the persisted offset it is treated as rotated/replaced:
+        old rows for that source are removed and the file is replayed from
+        zero. ``seek_end=True`` skips the existing contents only for a source
+        that has no stored state yet.
+        """
+        self._require_open()
+        try:
+            display_source = os.fspath(source)
+        except TypeError as exc:
+            raise BridgeError("bridge: source path must be text") from exc
+        if not isinstance(display_source, str):
+            raise BridgeError("bridge: source path must be text")
+        absolute = os.path.abspath(display_source)
+        result = SyncResult(source=absolute)
+        try:
+            info = os.stat(absolute)
+        except OSError as exc:
+            raise BridgeError("bridge: stat %s: %s" % (absolute, exc)) from exc
+
+        state = self._state(absolute)
+        reset = False
+        if state is not None and info.st_size < state[0]:
+            result.truncated = True
+            self._reset_source(absolute)
+            state = None
+            reset = True
+        if state is None and not reset and seek_end:
+            self._set_state(absolute, info.st_size, info.st_size, 0)
+            result.offset = info.st_size
+            return result
+        current_offset = state[0] if state is not None else 0
+        current_line_no = state[2] if state is not None else 0
+        if info.st_size == current_offset:
+            result.offset = current_offset
+            return result
+
+        try:
+            fh = open(absolute, "rb")
+        except OSError as exc:
+            raise BridgeError(
+                "bridge: open %s: %s" % (absolute, exc)
+            ) from exc
+        try:
+            fh.seek(current_offset, os.SEEK_SET)
+            reader = _RecordReader(fh, info.st_size - current_offset)
+            pos = current_offset
+            line_no = current_line_no
+            offset = current_offset
+            pending_line = line_no
+            size_for_batch = info.st_size
+            effective_batch = (
+                batch_size if batch_size and batch_size > 0 else DEFAULT_BATCH_SIZE
+            )
+            batch: List[Tuple[int, int, Event, bytes]] = []
+            while True:
+                record = reader.read_record(MAX_LINE_BYTES)
+                if record is None:
+                    break
+                line_bytes, consumed, complete, oversized = record
+                if not complete:
+                    break
+                line_start = pos
+                pos += consumed
+                result.bytes += consumed
+                line_no += 1
+                pending_line = line_no
+                offset = pos
+                if oversized:
+                    result.oversized += 1
+                    result.skipped += 1
+                    continue
+                trimmed = line_bytes.rstrip(b"\r\n")
+                if len(trimmed) == 0:
+                    continue
+                result.lines += 1
+                try:
+                    event = decode_line(trimmed)
+                except QueryError:
+                    result.skipped += 1
+                    continue
+                batch.append((line_start, line_no, event, trimmed))
+                if len(batch) >= effective_batch:
+                    inserted, duplicates = self._flush_batch(
+                        absolute, batch, offset, size_for_batch, pending_line
+                    )
+                    result.inserted += inserted
+                    result.duplicates += duplicates
+                    batch.clear()
+            if batch:
+                inserted, duplicates = self._flush_batch(
+                    absolute, batch, offset, size_for_batch, pending_line
+                )
+                result.inserted += inserted
+                result.duplicates += duplicates
+            else:
+                self._set_state(
+                    absolute, offset, size_for_batch, pending_line
+                )
+        except OSError as exc:
+            raise BridgeError(
+                "bridge: read %s: %s" % (absolute, exc)
+            ) from exc
+        finally:
+            fh.close()
+        result.offset = offset
+        return result
+
+    def sync_dir(
+        self,
+        directory: "Union[str, os.PathLike[str]]",
+        *,
+        batch_size: int = DEFAULT_BATCH_SIZE,
+        seek_end: bool = False,
+    ) -> List[SyncResult]:
+        """Ingest every ``*.ndjson`` segment in *directory*, in name order."""
+        self._require_open()
+        try:
+            directory_path = os.fspath(directory)
+        except TypeError as exc:
+            raise BridgeError("bridge: directory path must be text") from exc
+        if not isinstance(directory_path, str):
+            raise BridgeError("bridge: directory path must be text")
+        matches = sorted(_glob.glob(os.path.join(directory_path, "*.ndjson")))
+        results: List[SyncResult] = []
+        for path in matches:
+            results.append(
+                self.sync(path, batch_size=batch_size, seek_end=seek_end)
+            )
+        return results
+
+    def rows(
+        self,
+        f: "Union[QueryFilter, str, os.PathLike[str], Sequence[Any], None]" = None,
+        **filter_kwargs: Any,
+    ) -> Iterator[Row]:
+        """Yield stored rows matching *f* in ``(ts_ns, id)`` order.
+
+        Selection uses the same :class:`QueryFilter` fields and matching rules
+        as the NDJSON SDK. ``files``/``dir``/``index``/``skip_bad`` are ignored
+        because the SQLite database is the source. ``raw`` is the original
+        NDJSON line and can be rendered directly.
+        """
+        conn = self._require_open()
+        qf = _coerce_filter(f, filter_kwargs)
+        clauses = ["1=1"]
+        args: List[Any] = []
+        if qf.since_ns is not None:
+            clauses.append("ts_ns >= ?")
+            args.append(qf.since_ns)
+        if qf.until_ns is not None:
+            clauses.append("ts_ns <= ?")
+            args.append(qf.until_ns)
+        if qf.min_level_value is not None:
+            clauses.append("level >= ?")
+            args.append(int(qf.min_level_value))
+        if qf.trace_id is not None:
+            clauses.append("trace = ?")
+            args.append(wire_id(qf.trace_id))
+        if qf.span_id is not None:
+            clauses.append("span = ?")
+            args.append(wire_id(qf.span_id))
+        if qf.parent_id is not None:
+            clauses.append("parent = ?")
+            args.append(wire_id(qf.parent_id))
+        sql = (
+            "SELECT raw, source, line_no FROM events WHERE "
+            + " AND ".join(clauses)
+            + " ORDER BY ts_ns, id"
+        )
+        try:
+            cursor = conn.execute(sql, args)
+        except sqlite3.Error as exc:
+            raise BridgeError("bridge: query: %s" % exc) from exc
+        matched = 0
+        try:
+            for raw, source, line_no in cursor:
+                raw_text = str(raw)
+                location = int(line_no)
+                try:
+                    event = decode_line(
+                        raw_text, source=str(source), line_no=location
+                    )
+                except QueryError:
+                    raise
+                if not qf.match(event):
+                    continue
+                yield Row(
+                    event=event,
+                    raw=raw_text,
+                    source=str(source),
+                    line_no=location,
+                )
+                matched += 1
+                if qf.limit > 0 and matched >= qf.limit:
+                    break
+        except sqlite3.Error as exc:
+            raise BridgeError("bridge: scan: %s" % exc) from exc
+        finally:
+            cursor.close()
+
+    def scan(
+        self,
+        f: "Union[QueryFilter, str, os.PathLike[str], Sequence[Any], None]" = None,
+        **filter_kwargs: Any,
+    ) -> Iterator[Event]:
+        """Yield matching stored :class:`Event` values."""
+        for row in self.rows(f, **filter_kwargs):
+            yield row.event
+
+    def query(
+        self,
+        f: "Union[QueryFilter, str, os.PathLike[str], Sequence[Any], None]" = None,
+        **filter_kwargs: Any,
+    ) -> List[Event]:
+        """Return all matching stored events as a list."""
+        return list(self.scan(f, **filter_kwargs))
+
+    def sources(self) -> List[SourceInfo]:
+        """Return persisted ingest state for every known segment."""
+        conn = self._require_open()
+        try:
+            cursor = conn.execute(
+                """SELECT source, offset, size, line_no, updated_ns
+                   FROM ingest_state ORDER BY source"""
+            )
+        except sqlite3.Error as exc:
+            raise BridgeError("bridge: list sources: %s" % exc) from exc
+        try:
+            return [
+                SourceInfo(
+                    source=str(row[0]),
+                    offset=int(row[1]),
+                    size=int(row[2]),
+                    line_no=int(row[3]),
+                    updated_ns=int(row[4]),
+                )
+                for row in cursor
+            ]
+        except sqlite3.Error as exc:
+            raise BridgeError("bridge: scan source: %s" % exc) from exc
+        finally:
+            cursor.close()
+
+    def stats(self) -> BridgeStats:
+        """Aggregate row counts, byte totals, time range and level/event maps."""
+        conn = self._require_open()
+        stats = BridgeStats(path=self._path)
+        try:
+            row = conn.execute(
+                """SELECT COUNT(*), COALESCE(MIN(ts_ns),0),
+                          COALESCE(MAX(ts_ns),0) FROM events"""
+            ).fetchone()
+            if row is not None:
+                stats.events = int(row[0])
+                stats.from_ns = int(row[1])
+                stats.to_ns = int(row[2])
+            row = conn.execute(
+                "SELECT COUNT(*), COALESCE(SUM(size),0) FROM ingest_state"
+            ).fetchone()
+            if row is not None:
+                stats.sources = int(row[0])
+                stats.bytes = int(row[1])
+            for name, count in conn.execute(
+                "SELECT level_name, COUNT(*) FROM events GROUP BY level_name"
+            ):
+                stats.levels[str(name)] = int(count)
+            for name, count in conn.execute(
+                """SELECT event, COUNT(*) FROM events
+                   GROUP BY event ORDER BY COUNT(*) DESC, event"""
+            ):
+                stats.events_by_name[str(name)] = int(count)
+        except sqlite3.Error as exc:
+            raise BridgeError("bridge: stats: %s" % exc) from exc
+        return stats
+
+
+__all__ = [
+    "BridgeError",
+    "BridgeStats",
+    "DEFAULT_BATCH_SIZE",
+    "Row",
+    "SCHEMA_VERSION",
+    "SourceInfo",
+    "Store",
+    "SyncResult",
+]

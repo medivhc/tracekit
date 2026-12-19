@@ -33,7 +33,9 @@ from ._budget import (
     load_event_catalog,
     parse_event_catalog,
 )
+from . import bridge as bridge
 from ._errors import (
+    BridgeError,
     ErrClosed,
     ErrInvalidConfig,
     ExportError,
@@ -147,6 +149,7 @@ __all__ = [
     "AggMode",
     "AggResult",
     "Bool",
+    "BridgeError",
     "BudgetIssue",
     "CatalogEvent",
     "CatalogProject",
@@ -187,6 +190,7 @@ __all__ = [
     "agg_results_to_csv",
     "build_index",
     "build_segment_index",
+    "bridge",
     "decode_events",
     "decode_line",
     "default_budget",
