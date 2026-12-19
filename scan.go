@@ -106,6 +106,7 @@ func scanFile(name string, f *QueryFilter, fn func(Event) error, stats *ScanStat
 	defer fh.Close()
 
 	r := bufio.NewReaderSize(fh, 64<<10)
+	prefilter := hasHeaderFilter(f)
 	line := 0
 	for {
 		raw, complete, _, err := tkwire.ReadLine(r, tkwire.MaxLineBytes)
@@ -138,6 +139,9 @@ func scanFile(name string, f *QueryFilter, fn func(Event) error, stats *ScanStat
 			continue
 		}
 		stats.Lines++
+		if prefilter && rejectHeaderLine(raw, f) {
+			continue
+		}
 		w, ev, err := decodeWireHeader(raw)
 		if err != nil {
 			err = fmt.Errorf("%s:%d: %w", name, line, err)

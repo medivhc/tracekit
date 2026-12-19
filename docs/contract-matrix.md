@@ -117,6 +117,22 @@ CLI 输出/计数均不变：
 `DecodeLine` / `DecodeLineAt` 仍立即填充 `kv`；延迟路径只影响 `scanFile` 中头部
 未命中或需要 `kv` 过滤的扫描顺序，不影响错误诊断、过滤等价性或 wire 字节。
 
+### 1.4 读侧解析优化：`Scan` 保守行级头部预筛选（T-56）
+
+T-56 在 T-53 延迟 `kv` 解码之前增加纯优化预筛选：仅当过滤器含头部条件时轻量
+扫描顶层字段，证明不匹配且整行 `json.Valid` 通过后才跳过 `decodeWireHeader`；
+任何不确定情况都回退原解码路径。NDJSON `v:1`、公开 API、Python 读侧与 CLI
+输出/计数均不变：
+
+| 契约 | Go 核心 / Go SDK | Python SDK | CLI | 共享用例 / 备注 |
+| --- | --- | --- | --- | --- |
+| 预筛选触发与语义 | 仅 `Since/Until/MinLevel/Levels/Trace/Span/Parent/Event` 任一存在时启用；规范 ASCII 行可先判不匹配，不构造 `wireEvent` 或 `kv` map；命中仍需完整解码后再 `attachKV`/`matchKV` | 读侧仍整行 `json.loads`（无预筛选路径），过滤结果与事件字段不变 | 文件路径经核心 `Scan` 受益；stdin 与 `tail` 走 `DecodeLine`，立即解码 `kv` | `prefilter_test.go`：`TestPrefilterHeaderLineEquivalence`、`TestPrefilterBaselineParity` |
+| 诊断与统计 | 拒绝前必须整行 `json.Valid`；畸形/类型错误行继续由 `decodeWireHeader` 报同一 `path:line` 并计入 `BadLines`/`Skipped`；`Lines`/`Matched` 与 `Limit` 提前停止不变 | `ScanStats` 字段与计数不变 | `--stats`、`--skip-bad` 与严格错误退出码不变 | `TestPrefilterScanKeepsDiagnosticsAndStats`；`TestScanLazyKVDecodeStillReportsMalformedLines` |
+| 保守回退边界 | 转义/非 ASCII 已知字段、大小写折叠键、字段类型不符、`ts_ns=0` 且 `ts` 非空、含 `?`/`[`/`\` 的事件 glob 均回退完整解码；ID/级别/星号 glob 辅助实现与核心等价 | 原有行为不变 | 原有输出不变 | `TestPrefilterIsConservativeOnUnusualInput`、`TestPrefilterHelpersMatchCore`、`TestPrefilterTimeFallsBackToTS` |
+
+`rejectHeaderLine` 只返回“可证明不匹配”，从不返回“命中”；`hasHeaderFilter`
+为假时扫描热路径完全不变。
+
 ## 2. 可执行用例
 
 | Surface | 测试 |
@@ -128,6 +144,7 @@ CLI 输出/计数均不变：
 | CLI-only 输出：`tail --format`（T-50） | [`cmd/tracekit/cli_test.go`](../cmd/tracekit/cli_test.go)：`TestTailFormatsMatchQueryOutput`、`TestTailFormatValidationAndJSONCompatibility`、`TestTailFormatProjectAttributionAndAliases`、`TestTailExplicitRawPreservesLine`、`TestTailFollowFormatTableWritesHeaderOnce` | 默认 `raw` 原样回放；`jsonl`/`text`/`table`/`logfmt` 与 `query` 对应格式逐字节一致；`--json` 别名/项目归属、冲突与非法格式在写出前失败、`table` 表头只写一次 |
 | CLI-only 查询优化与跟随：`stats --index` / `tail` 轮转（T-52/T-54） | [`cmd/tracekit/index_test.go`](../cmd/tracekit/index_test.go)：`TestStatsUsesSegmentIndexCache`；[`cmd/tracekit/cli_test.go`](../cmd/tracekit/cli_test.go)：`TestTailFollowsRenameRecreateRotation`、`TestTailFollowsCopyTruncateRegrow` | `stats --index auto/PATH` 与无索引输出逐字节一致、缺失缓存/缺 `--dir` 在扫描前报错；`tail` 按文件身份识别 rename+recreate（更大或等大）与截断并从 0 重读；同 inode 原地重写回涨/等长按旧偏移前 64 字节指纹识别并从 0 重读、stderr 告警且不重复输出 |
 | 读侧过滤等价：`Scan` 延迟解码 `kv`（T-53） | [`decode_lazy_test.go`](../decode_lazy_test.go)：`TestScanLazyKVDecodeFillsMatchesAndKeepsKVFilters`、`TestScanLazyKVDecodeStillReportsMalformedLines`、`TestScanLazyKVDecodeKeepsNonObjectKVBehavior` | 头部/`kv`/组合过滤命中与完整 `kv`（含 `json.Number`）等价；畸形行严格/`SkipBad` 同诊断与计数；非对象/缺失 `kv` 保持 `nil`；Python/CLI 输出与计数不变 |
+| 读侧过滤等价：`Scan` 保守行级头部预筛选（T-56） | [`prefilter_test.go`](../prefilter_test.go)：`TestPrefilterHeaderLineEquivalence`、`TestPrefilterIsConservativeOnUnusualInput`、`TestPrefilterScanKeepsDiagnosticsAndStats`、`TestPrefilterHelpersMatchCore`、`TestPrefilterTimeFallsBackToTS`、`TestPrefilterBaselineParity` | 头部过滤命中序列与参考 `DecodeLine`+`match` 一致；畸形/字段类型错误仍报原 `path:line` 并计入 `BadLines`/`Skipped`；转义/非 ASCII/折叠键/复杂 glob 回退完整解码；输出与计数不变 |
 | SQLite 历史桥（T-49） | Go [`bridge/store_test.go`](../bridge/store_test.go)：`TestQueryWithStatsCountsCandidatesMatchesAndLimit`；Python [`sdk/python/tests/test_bridge.py`](../sdk/python/tests/test_bridge.py)：`test_query_stats_helpers`、`test_query_stats_counts_corrupt_raw_rows`；CLI [`cmd/tracekit/bridge_test.go`](../cmd/tracekit/bridge_test.go)：`TestBridgeQueryStatsMatchesQueryStdout`；双端互操作 [`python_bridge_test.go`](../python_bridge_test.go)：`TestPythonBridgeInterop` | 候选行/命中/limit/精确下推/空结果/回调错误/坏 raw 计数，CLI stdout 与默认及 `--raw` 逐字节一致、stderr 单行计数，Go/Python 共用 schema 与统计 |
 | SQLite 历史桥输出格式（T-51） | [`cmd/tracekit/bridge_test.go`](../cmd/tracekit/bridge_test.go)：`TestBridgeQueryFormatsMatchQueryOutput` | 六种格式 × 全量/过滤/空结果均与 `query --format` 逐字节一致；默认 `jsonl`、别名与大小写归一；`--raw` 原样回放；`--raw`+`--format` 与非法格式在输出前失败；`--format table --stats` 只追加 stderr 计数 |
 | 双端字段对齐 | [`wire_alignment_test.go`](../wire_alignment_test.go)：`TestPythonSDKNDJSONFieldAlignment` 让 Go/Python 各写一个分段，逐行比较顶层 key 顺序并用 `DecodeLine` 读回 |
