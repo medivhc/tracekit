@@ -91,6 +91,17 @@
 > 桥统计语义与 T-50 基准文档一致性，实测见
 > [benchmarks.md](benchmarks.md) §34；不改变运行时、schema v1 或 NDJSON `v:1`。
 
+> **T-52 stats 段索引与 tail 轮转跟随（2026-12-19）**：`tracekit stats` 新增
+> `--index PATH|auto`，复用 `tracekit index` 生成的段级缓存跳过不可能命中的分段，
+> `segments`/`bytes` 仍统计全部已发现分段，输出与不带索引时逐字节一致，索引缺失
+> 或损坏在扫描前报错。`tracekit tail` 跟随改为按文件身份（`os.SameFile`）识别
+> 同路径 rename+recreate：即使新分段比旧偏移更大或等大也从 0 重读，同文件变短
+> 仍按截断从 0 重读，并在 stderr 告警，修复仅比较 `size < offset` 时漏读轮转后
+> 开头/等长替换的问题。新增 `TestStatsUsesSegmentIndexCache` 与
+> `TestTailFollowsRenameRecreateRotation`，同步 CLI 参考、query CLI 指南、
+> stats/tail 示例、SDK 缓存文档、契约矩阵、README 与 CHANGELOG；不改变默认
+> 无索引查询、tail 输出格式或 NDJSON `v:1`。
+
 ## 2. T-27 迭代：SDK 缓存与批量导出
 
 **主题**：让读侧在**不改变 NDJSON 线格式**的前提下，对重复查询更快、对大批量

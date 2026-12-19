@@ -32,6 +32,7 @@ func runStats(args []string, stdout, stderr io.Writer) error {
 	var o filterOptions
 	addSourceFlags(fs, &o)
 	addFilterFlags(fs, &o)
+	fs.StringVar(&o.index, "index", "", `segment index path ("auto" = <dir>/.tracekit-index.json)`)
 	by := fs.String("by", "", "group by level|event|span|trace|none")
 	top := fs.Int("top", 10, "limit event/group rows (0 = all)")
 	asJSON := fs.Bool("json", false, "emit one JSON object")
@@ -44,6 +45,9 @@ func runStats(args []string, stdout, stderr io.Writer) error {
 
 	f, err := o.queryFilter()
 	if err != nil {
+		return err
+	}
+	if err := o.attachIndex(&f); err != nil {
 		return err
 	}
 	if err := validateQuerySources(f); err != nil {

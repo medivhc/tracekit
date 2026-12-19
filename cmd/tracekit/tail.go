@@ -109,7 +109,7 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 		}
 	}
 
-	offsets := make(map[string]int64)
+	states := make(map[string]tailFileState)
 	if *n > 0 {
 		ring := newLineRing(*n)
 		files, err := tailFiles(f, projectNames)
@@ -137,7 +137,7 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 			if err != nil {
 				return err
 			}
-			offsets[name] = end
+			states[name] = tailFileState{info: info, off: end}
 		}
 		for _, line := range ring.lines() {
 			if _, err := out.Write(line); err != nil {
@@ -157,7 +157,7 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 			if err != nil {
 				return err
 			}
-			offsets[name] = info.Size()
+			states[name] = tailFileState{info: info, off: info.Size()}
 		}
 	}
 	if err := out.Flush(); err != nil {
@@ -184,15 +184,25 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 				if err != nil {
 					continue
 				}
-				off, seen := offsets[name]
-				if !seen {
-					off = 0
+				st, seen := states[name]
+				off := int64(0)
+				if seen {
+					off = st.off
+					// A rename+recreate (or copytruncate followed by a new file)
+					// keeps the same path but changes the file identity. Restart at
+					// 0 even when the replacement is larger or the same size as
+					// the old offset, which a size-only check would miss.
+					if !os.SameFile(st.info, info) {
+						fmt.Fprintf(stderr, "tracekit tail: %s rotated, restarting at 0\n", name)
+						off = 0
+					} else if info.Size() < off {
+						fmt.Fprintf(stderr, "tracekit tail: %s truncated, restarting at 0\n", name)
+						off = 0
+					}
 				}
-				if info.Size() < off {
-					fmt.Fprintf(stderr, "tracekit tail: %s truncated, restarting at 0\n", name)
-					off = 0
-				}
+				st = tailFileState{info: info, off: off}
 				if info.Size() == off {
+					states[name] = st
 					continue
 				}
 				var writeErr error
@@ -216,8 +226,9 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 					return writeErr
 				}
 				if end > off {
-					offsets[name] = end
+					st.off = end
 				}
+				states[name] = st
 				if skipped > 0 {
 					fmt.Fprintf(stderr, "tracekit tail: %s: skipped %d oversized line(s)\n", name, skipped)
 				}
@@ -231,6 +242,14 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 			}
 		}
 	}
+}
+
+// tailFileState remembers the last offset and file identity observed for one
+// segment path. os.SameFile detects rename/recreate rotation even when the new
+// file is larger than or equal to the previous offset.
+type tailFileState struct {
+	info os.FileInfo
+	off  int64
 }
 
 // readChunk reads [offset, size) and calls fn for every complete line. A

@@ -69,6 +69,44 @@ func TestIndexCommandBuildsAndQueryUsesIt(t *testing.T) {
 	}
 }
 
+func TestStatsUsesSegmentIndexCache(t *testing.T) {
+	dir := t.TempDir()
+	writeSeg(t, dir, "tracekit-1.ndjson",
+		testLine(1000, "info", "http.request", `"path":"/a"`, 1, 10),
+		testLine(2000, "warn", "http.request", `"path":"/b"`, 1, 11),
+	)
+	writeSeg(t, dir, "tracekit-2.ndjson",
+		testLine(3000, "error", "queue.drop", `"len":7`, 2, 12),
+		testLine(4000, "info", "queue.drop", `"len":8`, 2, 13),
+	)
+	var out, errOut bytes.Buffer
+	if err := runIndex([]string{"--dir", dir}, &out, &errOut); err != nil {
+		t.Fatalf("runIndex: %v (%s)", err, errOut.String())
+	}
+	args := []string{"--dir", dir, "--event", "http.*", "--by", "event", "--json"}
+	var plain, plainErr bytes.Buffer
+	if err := runStats(args, &plain, &plainErr); err != nil {
+		t.Fatalf("plain stats: %v (%s)", err, plainErr.String())
+	}
+	var indexed, indexedErr bytes.Buffer
+	if err := runStats(append(append([]string{}, args...), "--index", "auto"), &indexed, &indexedErr); err != nil {
+		t.Fatalf("indexed stats: %v (%s)", err, indexedErr.String())
+	}
+	if plain.String() != indexed.String() {
+		t.Fatalf("indexed stats differs:\nplain:\n%s\nindexed:\n%s", plain.String(), indexed.String())
+	}
+	if !strings.Contains(indexed.String(), `"events":2`) {
+		t.Fatalf("unexpected indexed stats output: %s", indexed.String())
+	}
+
+	if err := runStats([]string{"--dir", dir, "--index", filepath.Join(dir, "missing.json")}, &out, &errOut); err == nil {
+		t.Fatal("stats --index with a missing cache did not fail")
+	}
+	if err := runStats([]string{"--file", filepath.Join(dir, "tracekit-1.ndjson"), "--index", "auto"}, &out, &errOut); err == nil {
+		t.Fatal("stats --index auto without --dir did not fail")
+	}
+}
+
 func TestIndexCommandErrors(t *testing.T) {
 	var out, errOut bytes.Buffer
 	if err := runIndex(nil, &out, &errOut); err == nil {

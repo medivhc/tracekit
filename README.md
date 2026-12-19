@@ -444,8 +444,9 @@ zcat old.ndjson.gz | tracekit query - --since 2026-12-01 --format text
 推荐的落盘布局是 `<trace-root>/<project>/*.ndjson`（例如
 `/var/log/tracekit/fwdstack/`），这样 `tail --project` 可以直接按项目排障。
 
-`stats` 汇总级别/事件名/时间范围，`tail` 跟随分段轮转；`--project` 按项目目录
-过滤，`--json` 输出带 `"project"` 归属的规范化 JSON。完整参数见
+`stats` 汇总级别/事件名/时间范围（可用 `--index PATH|auto` 跳过无关分段），
+`tail` 跟随分段轮转（按文件身份识别 rename+recreate 与截断）；`--project` 按项目
+目录过滤，`--json` 输出带 `"project"` 归属的规范化 JSON。完整参数见
 [docs/p1-query-extras.md](docs/p1-query-extras.md)、
 [docs/p2-query-hardening.md](docs/p2-query-hardening.md)、
 [docs/p3-query-ux.md](docs/p3-query-ux.md)、

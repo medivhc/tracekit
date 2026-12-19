@@ -48,8 +48,8 @@ tracekit version
 | `--skip-bad` | 布尔 | 跳过坏行；正常归档数据不建议开 |
 
 位置参数等同于 `--file`。`--kv` 的 `=`/`==` 是字符串比较；大小/时长比较用
-`>=`/`<=`/`>`/`<`。缺失字段满足 `!=`、`!~`、`!exists`。`--index` 只由
-`query` 接受，见 §2.3；`stats`/`tail` 不读取索引缓存。
+`>=`/`<=`/`>`/`<`。缺失字段满足 `!=`、`!~`、`!exists`。`--index` 由
+`query` 与 `stats` 接受，见 §2.3；`tail` 不读取索引缓存。
 
 ## 2. `query`
 
@@ -103,8 +103,8 @@ JSON：`files`、`index_skipped`、`lines`、`bad_lines`、`skipped`、`matched`
 
 ### 2.3 段级索引
 
-`tracekit index` 构建或检查可选的段级缓存；`query --index` 用它跳过不可能
-命中的分段：
+`tracekit index` 构建或检查可选的段级缓存；`query --index` 与 `stats --index`
+用它跳过不可能命中的分段：
 
 ```bash
 # 构建 <dir>/.tracekit-index.json
@@ -137,10 +137,14 @@ tracekit index --dir ./traces --check --json
 | 选择参数 | 同 §1 | 先过滤再统计 |
 | `--by` | `level`、`event`、`span`、`trace`、`none` | 分组维度；默认只输出总量 |
 | `--top N` | 整数，默认 `10` | 截断事件/分组行；`0` 表示全部 |
+| `--index PATH` | 文件或 `auto` | 使用段级缓存跳过不可能命中的分段；`auto` 读 `<dir>/.tracekit-index.json` |
 | `--json` | 布尔 | 输出一个 JSON 对象 |
 
 `stats` 输出分段数、事件数、字节数、时间范围、级别分布和 Top N 事件/分组，
 不逐条打印。适合作为排障第一步，避免用 `query | wc -l` 付出格式化成本。
+`--index` 只跳过不可能命中的分段，`segments`/`bytes` 仍统计全部已发现分段，
+输出与不带索引时逐字节一致；索引缺失或损坏时与 `query --index` 一样在扫描前
+报错，不静默回退。
 
 ## 4. `tail`
 
@@ -159,6 +163,11 @@ tracekit index --dir ./traces --check --json
 与 `--json` 一样重新编码为规范字段顺序。`--json` 不能与其它 `--format` 同时给出。
 实时流没有结束边界，因此 `tail` 不接受容器格式 `json-array`/`csv`（`--format`
 校验在写出任何内容前失败，退出码 `1`）。
+
+跟随模式按文件身份（而不只是路径和大小）识别轮转：同一路径被 rename+recreate
+替换后，即使新文件大到超过旧偏移或与原偏移等大，也从偏移 0 开始读取；同一文件
+变短视为截断，同样从 0 重读，两者都会在 stderr 输出告警。新发现的 `*.ndjson`
+分段从头读取，文件尾部的半行留到下一次轮询补齐。
 
 ## 5. `bridge`
 

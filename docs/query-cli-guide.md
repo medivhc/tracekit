@@ -174,7 +174,8 @@ tracekit query --dir ./traces --event 'queue.*' --skip-bad --stats > matches.jso
 `index_skipped` 恒为 `0`。严格模式遇到坏行或 I/O 错误仍以退出码 `1` 失败，但会
 先写出失败前已累计的计数；参数/格式/路径等扫描前校验失败不写计数。顶层
 `tracekit stats` 仍是分布汇总（事件/级别 Top N），`query --stats` 则是本次扫描
-计数，两者不冲突。
+计数，两者不冲突；`stats` 同样接受 `--index PATH|auto`，用段级缓存跳过不可能
+命中的分段（输出保持不变）。
 
 ### 1.5 聚合
 
@@ -468,6 +469,8 @@ tracekit query --dir ./traces --level error \
   尾行视为“写入中”，本次忽略，下一次查询再读。
 - 坏 JSON 默认报错（`stdin:行号` 或 `file:行号`）；`--skip-bad` 跳过。
   单行上限 8 MiB。
+- `tracekit tail` 跟随目录时按文件身份识别轮转：同路径文件被替换（即使新文件
+  更大或等大）或同一文件被截断，都会从偏移 0 重新读取并在 stderr 告警。
 - 不自动解压 gzip；先 `zcat`/`gunzip -c`。
 - `--limit`、时间窗、级别、event/kv 在 stdin 上同样生效。
 
@@ -531,7 +534,8 @@ tracekit stats --dir ./traces --by level --json
 
 `stats` 复用 query 的过滤参数（`--since`、`--level`、`--event`、`--kv` 等），
 但输出的是分段数、事件数、字节数、时间范围、级别分布和 Top N 事件/分组，不会
-逐条打印。`tail` 则用于持续跟随。
+逐条打印；需要重复统计大目录时加 `--index auto` 复用段级缓存跳过无关分段。
+`tail` 则用于持续跟随。
 
 ### 1.7 历史库：SQLite bridge
 
