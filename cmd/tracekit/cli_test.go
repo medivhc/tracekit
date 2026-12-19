@@ -247,6 +247,68 @@ func TestTailFollowsRenameRecreateRotation(t *testing.T) {
 	}
 }
 
+func TestTailFollowsCopyTruncateRegrow(t *testing.T) {
+	dir := t.TempDir()
+	path := writeSeg(t, dir, "tracekit-1.ndjson",
+		testLine(1000, "info", "before-1", ``, 1, 1),
+		testLine(1001, "info", "before-2", ``, 1, 2),
+		testLine(1002, "info", "before-3", ``, 1, 3),
+	)
+
+	var out, errOut syncBuffer
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- runTailContext(ctx, []string{"--dir", dir, "-n", "1", "--interval", "10ms"}, &out, &errOut)
+	}()
+	waitFor(t, 2*time.Second, func() bool { return strings.Contains(out.String(), `"event":"before-3"`) })
+
+	// Simulate logrotate copytruncate: same inode is truncated and rewritten
+	// with more lines than the old offset, so both file identity and the
+	// "size < offset" check would miss it.
+	lines := make([]string, 0, 12)
+	for i := 1; i <= 12; i++ {
+		lines = append(lines, testLine(2000+int64(i), "warn", fmt.Sprintf("rewritten-%02d", i), fmt.Sprintf(`"n":%d`, i), 1, 4))
+	}
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 2*time.Second, func() bool {
+		text := out.String()
+		return strings.Contains(text, `"event":"rewritten-01"`) &&
+			strings.Contains(text, `"event":"rewritten-12"`)
+	})
+	if !strings.Contains(errOut.String(), "rewritten in place, restarting at 0") {
+		t.Fatalf("stderr missing rewrite warning: %q", errOut.String())
+	}
+
+	appendFile(t, path, testLine(3000, "error", "rewritten-after", ``, 1, 5))
+	waitFor(t, 2*time.Second, func() bool { return strings.Contains(out.String(), `"event":"rewritten-after"`) })
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("runTailContext: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("tail did not stop after cancel")
+	}
+
+	seen := make(map[string]int)
+	for _, line := range nonEmptyLines(out.String()) {
+		for _, ev := range []string{"before-3", "rewritten-01", "rewritten-06", "rewritten-12", "rewritten-after"} {
+			if strings.Contains(line, `"event":"`+ev+`"`) {
+				seen[ev]++
+			}
+		}
+	}
+	for _, ev := range []string{"before-3", "rewritten-01", "rewritten-06", "rewritten-12", "rewritten-after"} {
+		if seen[ev] != 1 {
+			t.Fatalf("event %s seen %d times, want 1:\n%s", ev, seen[ev], out.String())
+		}
+	}
+}
+
 func appendFile(t *testing.T, path, line string) {
 	t.Helper()
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)

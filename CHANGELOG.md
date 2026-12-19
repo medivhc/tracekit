@@ -11,6 +11,15 @@ version and remains `1`.
 
 ### Added
 
+- `tail` 识别同 inode 原地重写/回涨（T-54）：跟随状态为每个分段额外保存偏移前
+  64 字节指纹；同一文件在 `copytruncate` 后被重写并增长到旧偏移以上（或重写后
+  等长）时，`os.SameFile` 与 `size < offset` 都无法察觉，现通过比较旧偏移前的
+  指纹发现内容变化，从偏移 0 重读并在 stderr 输出 `rewritten in place, restarting
+  at 0` 告警；正常追加（前缀不变）不会重复读取。新增
+  `TestTailFollowsCopyTruncateRegrow` 覆盖原地截断重写回涨、告警、后续追加与
+  无重复输出，同步 CLI API 参考、query CLI 指南、stats/tail 示例、
+  `docs/p2-query-hardening.md`、契约矩阵、README、ROADMAP 与 CHANGELOG；不改变
+  tail 输出格式、NDJSON `v:1` 或公开 API。
 - SDK/文档/基准收尾：`stats --index` 与 `tail` 轮转跟随基准复核（T-53）：
   `bench/cli` 新增 `-suite stats`（`-suite all` 同时跑 query/bridge/stats），在
   同一份确定性语料上先建立段级索引，再运行 `all`/`event-glob`/`by-event-json`/
