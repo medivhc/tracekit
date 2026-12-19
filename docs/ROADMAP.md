@@ -77,6 +77,13 @@
 > 固定负载基准与 `bench/cli -suite bridge`（10/100 MB，含 `--stats`/`--raw`/
 > 过滤/limit），实测见 [benchmarks.md](benchmarks.md) §33；不改变运行时行为、
 > 默认 `raw` 回放或 NDJSON `v:1`。
+>
+> **T-51 历史桥查询输出格式对等（2026-12-19）**：`tracekit bridge query` 新增
+> `--format jsonl|json-array|csv|text|table|logfmt`（默认 `jsonl`），与
+> `query --format` 共用规范化、格式化器与编码器，同一批事件逐字节一致；`--raw`
+> 保留原始 NDJSON 行且与显式 `--format` 互斥，`--stats` 只写 stderr。
+> `docs/query-cli-guide.md` 此前已给出 `bridge query --format table` 示例但实现
+> 缺失，本轮关闭该缺口并同步 CLI API 参考、`docs/p5-bridge.md`、示例与契约矩阵。
 
 ## 2. T-27 迭代：SDK 缓存与批量导出
 

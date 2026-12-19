@@ -123,6 +123,11 @@ tracekit query --dir ./traces --last 10m
 `project` 字段。`tail` 不提供 `json-array`/`csv`：持续流没有结束边界，无法写
 数组闭合符或一次性表头之后的完整 CSV 容器；`table` 只在启动时写一次表头。
 
+`bridge query` 是有界结果集，同样支持上述六种 `--format` 与别名，对同一批事件
+输出与 `query --format` 逐字节一致（含 `json-array`/`csv` 空结果）；`--raw` 保留
+入库原始行，不能与显式 `--format` 同用，`--stats` 在任意格式下仍只追加 stderr
+计数行。
+
 `csv` 的列固定为 `ts,ts_ns,level,event,trace,span,parent,kv`。任意 kv 字段
 无法安全地摊平成固定列，因此整张 kv 表作为紧凑 JSON 放在最后一列，保证导出
 不丢字段、列顺序稳定。空结果仍输出表头。
@@ -549,7 +554,9 @@ tracekit bridge info  --db ./trace.db --json
 ```
 
 `info` 会保留已删除分段的历史 source 行；WAL 并发、SIGKILL 续传与清理方式见
-[`p5-bridge.md`](p5-bridge.md)。
+[`p5-bridge.md`](p5-bridge.md)。桥查询也支持六种 `--format` 与别名，输出与
+`query --format` 逐字节一致；`--raw` 与显式 `--format` 互斥，`--stats` 只影响
+stderr。
 
 ## 3. 性能提示
 

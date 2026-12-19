@@ -91,6 +91,7 @@ tracekit bridge sync --db ./trace.db --dir ./out --from end --watch
 ```bash
 tracekit bridge query --db ./trace.db --last 2h --event 'fwd.*' --kv 'len>=64'
 tracekit bridge query --db ./trace.db --trace 0x9f2c01ac --limit 50
+tracekit bridge query --db ./trace.db --level warn --format table  # 与 query 同格式
 tracekit bridge query --db ./trace.db --level error --raw      # 原始 NDJSON 行
 tracekit bridge stats --db ./trace.db --by event --top 10
 tracekit bridge stats --db ./trace.db --json --by level
@@ -99,7 +100,11 @@ tracekit bridge info  --db ./trace.db                          # 每个源文件
 
 过滤参数与 `tracekit query` 完全一致：`--trace/--span/--parent/--event/--kv/
 --since/--until/--last/--level`，见 [p1](p1-query-extras.md) 与
-[p2](p2-query-hardening.md)。`--raw` 输出原始行，其它情况输出重新编码的 JSONL。
+[p2](p2-query-hardening.md)。输出默认是重新编码的 JSONL；`--format` 支持与
+`query --format` 相同的 `jsonl`/`json-array`/`csv`/`text`/`table`/`logfmt` 及别名
+（`json`/`ndjson`/`array`/`json-arr`），同一批事件与 `query` 逐字节一致，空结果也
+输出表头或 `[]`。`--raw` 输出入库时的原始 NDJSON 行，不能与显式 `--format`
+同时使用；格式校验在打开数据库前完成，失败时退出码 `1` 且 stdout 为空。
 
 ### 3.5 Python SDK 等价入口
 
@@ -259,6 +264,7 @@ Python `tracekit_embed.bridge.Store`（T-47）复用同一 schema、offset 与�
 | `TestStats` / `TestOpenCreatesParentDir` | 聚合与自动建目录 |
 | `TestBridgeSyncQueryStatsInfo` | CLI 全链路 |
 | `TestBridgeQueryStatsMatchesQueryStdout` | CLI `bridge query --stats` stdout 不变与各过滤模式计数 |
+| `TestBridgeQueryFormatsMatchQueryOutput` | CLI `bridge query --format` 六种格式/空结果与 `query` 逐字节一致、别名与默认值、`--raw` 保留原始行、冲突校验与格式化 `--stats` |
 | `TestBridgeWatchFollowsAppends` | `--watch` 跟随追加并可取消 |
 | `TestBridgeRequiresFlags` | 缺参数/未知子命令报错 |
 | `TestPythonBridgeInterop`（根目录 `python_bridge_test.go`） | Go/Python 双向建库、查询、续 sync 与 stats/sources 一致性 |

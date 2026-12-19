@@ -27,6 +27,23 @@ const (
 	tableIDWidth    = 18
 )
 
+// normalizeQueryFormat validates and canonicalizes the event output formats
+// shared by "tracekit query" and "tracekit bridge query". tail supports a
+// streaming subset with a raw default, so it keeps its own normalizer.
+func normalizeQueryFormat(raw string) (string, error) {
+	format := strings.ToLower(strings.TrimSpace(raw))
+	switch format {
+	case "jsonl", "ndjson", "json":
+		return "jsonl", nil
+	case "json-array", "array", "json-arr":
+		return "json-array", nil
+	case "csv", "text", "table", "logfmt":
+		return format, nil
+	default:
+		return "", fmt.Errorf(`--format: unknown %s (want "jsonl", "json-array", "csv", "text", "table", or "logfmt")`, quoteDiag(raw))
+	}
+}
+
 // writeEventText renders one event for humans: a fixed-width header followed
 // by an indented, sorted key=value block. Values are quoted only when the raw
 // form would be ambiguous.

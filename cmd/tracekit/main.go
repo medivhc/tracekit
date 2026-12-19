@@ -201,16 +201,11 @@ func runQuery(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		o.files = append(o.files, "-")
 	}
 	o.files = append(o.files, fs.Args()...)
-	switch *format {
-	case "jsonl", "ndjson", "json":
-		*format = "jsonl"
-	case "json-array", "array", "json-arr":
-		*format = "json-array"
-	case "csv":
-	case "text", "table", "logfmt":
-	default:
-		return fmt.Errorf(`--format: unknown %s (want "jsonl", "json-array", "csv", "text", "table", or "logfmt")`, quoteDiag(*format))
+	normalizedFormat, err := normalizeQueryFormat(*format)
+	if err != nil {
+		return err
 	}
+	*format = normalizedFormat
 
 	useStdin, err := o.claimStdin()
 	if err != nil {

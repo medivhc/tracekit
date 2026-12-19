@@ -316,3 +316,115 @@ func TestBridgeQueryStatsMatchesQueryStdout(t *testing.T) {
 		t.Fatalf("corrupt raw --stats = %v, want %v", broken, wantBroken)
 	}
 }
+
+func TestBridgeQueryFormatsMatchQueryOutput(t *testing.T) {
+	dir := t.TempDir()
+	writeSeg(t, dir, "tracekit-0001.ndjson", bridgeEventLines()...)
+	db := filepath.Join(t.TempDir(), "trace.db")
+	var out, errOut bytes.Buffer
+	if err := runBridge([]string{"sync", "--db", db, "--dir", dir}, &out, &errOut); err != nil {
+		t.Fatalf("bridge sync: %v (%s)", err, errOut.String())
+	}
+
+	formats := []string{"jsonl", "json-array", "csv", "text", "table", "logfmt"}
+	filters := []struct {
+		name string
+		args []string
+	}{
+		{name: "all"},
+		{name: "rated", args: []string{"--event", "http.*", "--level", "warn"}},
+		{name: "empty", args: []string{"--event", "nope.*"}},
+	}
+	allOutput := make(map[string]string, len(formats))
+	for _, filter := range filters {
+		for _, format := range formats {
+			qArgs := append([]string{"--dir", dir, "--format", format}, filter.args...)
+			var qOut, qErr bytes.Buffer
+			if err := runQuery(qArgs, strings.NewReader(""), &qOut, &qErr); err != nil {
+				t.Fatalf("query %s/%s: %v (%s)", filter.name, format, err, qErr.String())
+			}
+			bArgs := append([]string{"query", "--db", db, "--format", format}, filter.args...)
+			var bOut, bErr bytes.Buffer
+			if err := runBridge(bArgs, &bOut, &bErr); err != nil {
+				t.Fatalf("bridge query %s/%s: %v (%s)", filter.name, format, err, bErr.String())
+			}
+			if bErr.Len() != 0 {
+				t.Fatalf("bridge query %s/%s stderr = %q", filter.name, format, bErr.String())
+			}
+			if bOut.String() != qOut.String() {
+				t.Fatalf("bridge query %s/%s differs from query:\nbridge:\n%s\nquery:\n%s",
+					filter.name, format, bOut.String(), qOut.String())
+			}
+			if filter.name == "all" {
+				allOutput[format] = bOut.String()
+			}
+		}
+	}
+
+	// Default is jsonl; aliases and case-insensitive names normalize like query.
+	var defaultOut, defaultErr bytes.Buffer
+	if err := runBridge([]string{"query", "--db", db}, &defaultOut, &defaultErr); err != nil {
+		t.Fatalf("bridge query default: %v (%s)", err, defaultErr.String())
+	}
+	if defaultOut.String() != allOutput["jsonl"] {
+		t.Fatalf("default bridge query differs from --format jsonl:\n%s\n%s",
+			defaultOut.String(), allOutput["jsonl"])
+	}
+	for alias, canonical := range map[string]string{
+		"json":     "jsonl",
+		"ndjson":   "jsonl",
+		"array":    "json-array",
+		"json-arr": "json-array",
+		"CSV":      "csv",
+		"TABLE":    "table",
+	} {
+		var bOut, bErr bytes.Buffer
+		if err := runBridge([]string{"query", "--db", db, "--format", alias}, &bOut, &bErr); err != nil {
+			t.Fatalf("bridge query --format %s: %v (%s)", alias, err, bErr.String())
+		}
+		if bOut.String() != allOutput[canonical] {
+			t.Fatalf("bridge query --format %s differs from %s:\n%s\n%s",
+				alias, canonical, bOut.String(), allOutput[canonical])
+		}
+	}
+
+	// --raw still replays the stored NDJSON bytes exactly.
+	var rawOut, rawErr bytes.Buffer
+	if err := runBridge([]string{"query", "--db", db, "--raw"}, &rawOut, &rawErr); err != nil {
+		t.Fatalf("bridge query --raw: %v (%s)", err, rawErr.String())
+	}
+	if rawOut.String() != strings.Join(bridgeEventLines(), "\n")+"\n" {
+		t.Fatalf("bridge query --raw output = %q", rawOut.String())
+	}
+
+	// Validation happens before any output is written.
+	for _, args := range [][]string{
+		{"query", "--db", db, "--raw", "--format", "table"},
+		{"query", "--db", db, "--raw", "--format", "jsonl"},
+		{"query", "--db", db, "--format", "yaml"},
+	} {
+		var badOut, badErr bytes.Buffer
+		if err := runBridge(args, &badOut, &badErr); err == nil {
+			t.Fatalf("runBridge(%v) = nil, want error", args)
+		}
+		if badOut.Len() != 0 {
+			t.Fatalf("runBridge(%v) stdout = %q, want empty", args, badOut.String())
+		}
+	}
+
+	// --stats only adds one stderr JSON line; formatted stdout is unchanged.
+	var tableOut, tableErr bytes.Buffer
+	if err := runBridge([]string{"query", "--db", db, "--format", "table"}, &tableOut, &tableErr); err != nil {
+		t.Fatalf("bridge query table: %v (%s)", err, tableErr.String())
+	}
+	var statsOut, statsErr bytes.Buffer
+	if err := runBridge([]string{"query", "--db", db, "--format", "table", "--stats"}, &statsOut, &statsErr); err != nil {
+		t.Fatalf("bridge query table --stats: %v (%s)", err, statsErr.String())
+	}
+	if statsOut.String() != tableOut.String() {
+		t.Fatalf("--stats changed formatted stdout:\n%s\n%s", statsOut.String(), tableOut.String())
+	}
+	if got := decodeQueryStats(t, statsErr.String()); got["matched"] != int64(3) || got["lines"] != int64(3) {
+		t.Fatalf("bridge table --stats = %v", got)
+	}
+}
