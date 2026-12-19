@@ -98,11 +98,17 @@ go test ./example/adoption/tun-cake -count=1 -v
 
 | 项目 | `origin/main` | 依赖形态 | 备注 | 升级计划 |
 | --- | --- | --- | --- | --- |
-| platoon | `b396c6a` | vendored Python SDK v0.2.0 | 默认关闭，需显式开启；T-45 事件基线 7/7 命中，仍建议升 v0.5.0 | [v0.5.0 步骤](v050-upgrade-plan.md#platoon) |
-| tun-cake | `f0d824f` | vendored `third_party/tracekit` v0.3.0 | 合同测试通过；`VERSION`/`UPSTREAM` 仍为 0.3.0，`VERSION`/副本需同步升级 | [v0.5.0 步骤](v050-upgrade-plan.md#tun-cake) |
-| agent-runtime | `10b55ef` | `require v0.5.0` + `replace` 到 github | 已升 v0.5.0 并接上 `process.stop`；T-45 事件基线 6/6 命中，`wt-coverage` 的两条分类项已随主线重构消失 | [v0.5.0 步骤](v050-upgrade-plan.md#agent-runtime) |
-| fwdstack | `5b95b7a` | v0.1.0 | 包级埋点齐全；`cmd/fwdstack` daemon 模式已接 `trace.New`（`trace: true`），配置校验模式仍不初始化 tracer | [v0.5.0 步骤](v050-upgrade-plan.md#fwdstack) |
-| certwarden | `23596e0` | v0.1.0 | tracing/alerts/backup/`internal/api` 均通过；上一轮的 `internal/api` 合并事故已不可复现 | [v0.5.0 步骤](v050-upgrade-plan.md#certwarden) |
+| platoon | `b8d38b6` | vendored Python SDK v0.2.0 | 默认关闭，需显式开启；T-45 事件基线 7/7 命中，仍建议升 v0.5.0 | [v0.5.0 步骤](v050-upgrade-plan.md#platoon) |
+| tun-cake | `e144388` | vendored `third_party/tracekit` v0.3.0 | 合同测试通过；`VERSION`/`UPSTREAM` 仍为 0.3.0，`VERSION`/副本需同步升级 | [v0.5.0 步骤](v050-upgrade-plan.md#tun-cake) |
+| agent-runtime | `14d5dfd` | `require v0.5.0` + `replace` 到 github | 已升 v0.5.0 并接上 `process.stop`；T-45 事件基线 6/6 命中，`wt-coverage` 的两条分类项已随主线重构消失 | [v0.5.0 步骤](v050-upgrade-plan.md#agent-runtime) |
+| fwdstack | `a22e600` | v0.1.0 | 包级埋点齐全；`cmd/fwdstack` daemon 模式已接 `trace.New`（`trace: true`），配置校验模式仍不初始化 tracer | [v0.5.0 步骤](v050-upgrade-plan.md#fwdstack) |
+| certwarden | `5048c2d` | v0.1.0 | tracing/alerts/backup/`internal/api` 均通过；上一轮的 `internal/api` 合并事故已不可复现 | [v0.5.0 步骤](v050-upgrade-plan.md#certwarden) |
+
+T-46（2026-12-19）把覆盖矩阵刷新到表中五个 `origin/main` 提交，并让
+`verify-wt-coverage.py --strict-head` 与
+`verify-wt-regression.py --ref origin/main --strict-main --strict-drift`
+同为 5/5 PASS；事件类别与目录缺口变化见
+[`../wt-coverage-audit.md`](../wt-coverage-audit.md) §16。
 
 T-45 回访核对了五个 `origin/main`、依赖形态、进程生命周期接线与事件基线：
 agent-runtime 已升到 `v0.5.0` 并补上 `process.stop`，fwdstack 的 CLI 已补进程级

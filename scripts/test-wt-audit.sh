@@ -6,7 +6,7 @@
 # checkouts, so it is safe in any CI checkout. The live audits are:
 #
 #   python3 scripts/verify-wt-coverage.py --strict-head --json
-#   python3 scripts/verify-wt-regression.py --ref main --strict-drift
+#   python3 scripts/verify-wt-regression.py --ref origin/main --strict-main --strict-drift
 #
 # Usage:
 #   ./scripts/test-wt-audit.sh

@@ -914,3 +914,72 @@ tun-cake `0.3.0`、agent-runtime `v0.2.0`、fwdstack/certwarden `v0.1.0`）。
   `04b26a1`；agent-runtime `a1bf0f6` → `2fa59ce`；fwdstack `90c8f61` →
   `e51f607`；certwarden `712f9c1` → `ca564da`。
 - `head`、`origin_head`、`catalog.missing` 与 `reachable_from_main` 未改。
+
+## 16. T-46 下游 `origin/main` 矩阵刷新
+
+> 复核时间：2026-12-19（T-46，分支 `t46-wt-coverage-refresh`）
+> tracekit 基线：`origin/main@ae319c7`（T-45 采纳回访已合入）
+> 下游：五个项目当前 `origin/main` 快照（只读，不修改、不 checkout）
+> 机器可读矩阵：[`testdata/wt-coverage.json`](../testdata/wt-coverage.json)
+
+### 16.1 结论
+
+T-45 发现矩阵里的 `wt-tracekit` 分支快照已落后于各仓当前 `origin/main`：
+agent-runtime 的 `session.end`/`provider.first_delta` 已在主线重构消失，
+tun-cake 与 fwdstack 的目录缺口也已在主线补齐。T-46 把矩阵基线统一切换为
+当前 `origin/main`：每个项目的 `branch` 为 `origin/main`，`head`、
+`origin_head`、`main_head` 均为同一个主线提交，`reachable_from_main=true`。
+`TestWTCoverageMatrix` 现在固定校验这四个矩阵不变量，避免旧分支快照再次
+混入当前覆盖结论。
+
+| 项目 | `origin/main` | 类别（A–E） | 类别数 | 目录命中 | 本轮变化 |
+| --- | --- | --- | ---: | ---: | --- |
+| platoon | `b8d38b6` | A/B/E | 3 | 7/7 | 快照切换到主线；仍为 A/B/E，依赖仍 vendored `0.2.0` |
+| tun-cake | `e144388` | A/B/C/D/E | 5 | 7/7 | 新增 B `flow.new`/`flow.close`、D `runtime.export`；目录缺口关闭 |
+| agent-runtime | `14d5dfd` | A/B/C/D/E | 5 | 6/6 | `session.end`→`session.complete`、`provider.first_delta`→`provider.chat_stream`；`api.request` 已是真实 trace 事件；依赖已为 `v0.5.0` |
+| fwdstack | `a22e600` | A/B/C/D/E | 5 | 7/7 | 新增 A `dataplane.*`/`iface.*`、B `tcp.conn.recover`、C 限流/队列满事件、E `trace.degraded`；目录缺口关闭 |
+| certwarden | `5048c2d` | A/B/D/E | 4 | 6/7 | 新增 B `drill.result`、E `alert.certificate.expiring`；`renewal.failed` 仍为 alert 类型命名缺口（字面量 7/7） |
+
+全部五个项目仍满足 ≥3 类；当前主线目录命中为 5/5（其中 certwarden 的
+`renewal.failed` 按 `audit_only` 记 6/7：该字面量是
+`internal/alerts/alerts.go` 中的 alert payload 类型，真实 trace 事件名是
+`alert.renewal.failed`，目录命名决定仍待定）。
+
+### 16.2 矩阵字段变更
+
+- `generated_at`：`2026-12-14` → `2026-12-19`；`method` 改为说明只读
+  `origin/main` 快照。
+- 五个项目：`branch` → `origin/main`；`head`/`origin_head`/`main_head`：
+  platoon `b8d38b6`、tun-cake `e144388`、agent-runtime `14d5dfd`、
+  fwdstack `a22e600`、certwarden `5048c2d`；`reachable_from_main` 全部为
+  `true`。
+- `pin`：刷新为 T-45 回访结论（platoon `0.2.0`、tun-cake vendored `0.3.0`、
+  agent-runtime `v0.5.0` + replace github、fwdstack/certwarden `v0.1.0`）。
+- `categories`：保留仍存在的事件；agent-runtime 用 `session.complete`、
+  `session.recover`、`provider.chat_stream`、`api.request` 替换旧名；tun-cake
+ 补 `flow.new`/`flow.close`/`runtime.export`；fwdstack 补进程/接口生命周期、
+  限流和 `trace.degraded`/`tcp.conn.recover`；certwarden 补
+  `drill.result`/`alert.certificate.expiring`。
+- `catalog`：tun-cake、agent-runtime、fwdstack 的 `missing` 清空为 `[]`；
+  certwarden 保留 `missing: ["renewal.failed"]` 与 `audit_only:
+  ["renewal.failed"]`，`note` 说明真实 trace 名为 `alert.renewal.failed`。
+- `gaps`/`test`：移除旧 `wt-tracekit` 分支已过时的描述，改为记录当前主线
+  仍待下游推进的依赖升级、fwdstack 转发管线组装与 certwarden 命名决定。
+
+### 16.3 严格门禁复核命令
+
+```bash
+python3 scripts/verify-wt-coverage.py --root /home/appen/repos --strict-head
+python3 scripts/verify-wt-regression.py --root /home/appen/repos \
+  --ref origin/main --strict-main --strict-drift
+./scripts/test-wt-audit.sh
+```
+
+结果（2026-12-19）：
+
+- `verify-wt-coverage.py --strict-head`：`checked=5 skipped=0 failed=0`，
+  5/5 PASS；`head` 与 `origin/main` tip 一致。
+- `verify-wt-regression.py --ref origin/main --strict-main --strict-drift`：
+  `checked=5 skipped=0 failed=0`，5/5 PASS；无快照事件漂移，`main_head` 与
+  审计提交逐项一致。
+- `./scripts/test-wt-audit.sh`：离线库单测与矩阵 schema 校验通过。

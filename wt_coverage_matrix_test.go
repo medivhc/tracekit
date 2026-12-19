@@ -149,6 +149,18 @@ func TestWTCoverageMatrix(t *testing.T) {
 			if project.Branch == "" || project.Pin == "" || project.Test == "" {
 				t.Error("branch, pin and test must be set")
 			}
+			if project.Branch != "origin/main" {
+				t.Errorf("branch = %q, want origin/main snapshot (T-46)", project.Branch)
+			}
+			if project.Head != project.MainHead {
+				t.Errorf("head = %q, main_head = %q; origin/main snapshot must match", project.Head, project.MainHead)
+			}
+			if project.OriginHead != project.Head {
+				t.Errorf("origin_head = %q, head = %q; origin/main snapshot must match", project.OriginHead, project.Head)
+			}
+			if !project.ReachableFromMain {
+				t.Error("reachable_from_main = false for an origin/main snapshot")
+			}
 			if !wtCoverageCommitRE.MatchString(project.Head) {
 				t.Errorf("head = %q, want a 7-40 char lower-case commit", project.Head)
 			}

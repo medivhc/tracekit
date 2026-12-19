@@ -4,8 +4,8 @@
 The checked-in matrix (``testdata/wt-coverage.json``) is the reviewable
 snapshot.  This script turns it into a repeatable check:
 
-* for each project, read the recorded ``wt-tracekit`` commit (falling back to
-  the branch tip with a warning if that commit is gone);
+* for each project, read the recorded snapshot commit (T-46 records each
+  downstream ``origin/main``; older matrices used ``wt-tracekit``);
 * collect quoted event literals from non-test Go/Python production files;
 * require every event in the matrix to exist, and at least three of A-E;
 * recompute the event-catalog gaps and compare them with the snapshot.
