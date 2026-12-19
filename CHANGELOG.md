@@ -11,6 +11,17 @@ version and remains `1`.
 
 ### Added
 
+- CLI 扫描计数对等（T-48）：`tracekit query --stats` 在扫描结束后向 stderr 写一行
+  JSON 扫描计数（`files`、`index_skipped`、`lines`、`bad_lines`、`skipped`、
+  `matched`），复用核心 `ScanWithStats` 与同规则的 stdin 扫描，字段语义与 Go/Python
+  SDK 的 `ScanStats` 一致；不改变 stdout，也不改变 `--format`/`--agg`/`--limit`/
+  `--skip-bad`/`--index` 的既有结果与默认行为。stdin 的 `files`/`index_skipped`
+  为 `0`；严格模式坏行/IO 错误退出 `1` 且仍写出失败前累计计数，扫描前校验失败不写
+  计数。新增 `cmd/tracekit/scan_stats_test.go` 覆盖文件、stdin、`--limit`、
+  `--skip-bad`、严格错误、`--agg`、`--index`、空目录与帮助/示例，并断言加
+  `--stats` 前后 stdout 逐字节一致；同步 `query --help`/`--examples`、
+  CLI API 参考、query CLI 指南、查询示例与 `docs/contract-matrix.md` §1.2
+  （CLI 不再标 `N/A`）；不改变 NDJSON `v:1`。
 - SDK 扫描统计入口（T-47）：Go `tracekitx` 新增 `ScanStats`
   （`tracekit.ScanStats` 别名）与 `Runtime.QueryWithStats` /
   `Runtime.ScanWithStats`；Python `tracekit_embed` 新增模块级与 `Reader`/`Tracer`

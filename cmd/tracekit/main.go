@@ -105,6 +105,7 @@ Query flags:
                      text (aligned, human-readable), table (fixed-width
                      columns with a header), or logfmt (one line of key=value
                      pairs, grep/awk-friendly)
+  --stats            write one JSON line of scan counters to stderr
   --agg MODE         aggregate: count|sum|avg|p95 (default field dur)
   --agg-field KEY    numeric field for sum|avg|p95 (default dur)
   --group-by DIM     group aggregates by level|event|trace|span|parent|kv:KEY
@@ -164,6 +165,7 @@ func runQuery(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	fs.StringVar(&o.index, "index", "", `segment index path ("auto" = <dir>/.tracekit-index.json)`)
 	limit := fs.Int("limit", 0, "maximum matches")
 	format := fs.String("format", "jsonl", "output format: jsonl|json-array|csv|text|table|logfmt")
+	scanStats := fs.Bool("stats", false, "write scan counters as one JSON line to stderr")
 	agg := fs.String("agg", "", "aggregate: count|sum|avg|p95")
 	aggField := fs.String("agg-field", "dur", "numeric kv field for --agg (ignored by count)")
 	groupBy := fs.String("group-by", "", "group aggregates by level|event|trace|span|parent|kv:KEY")
@@ -255,7 +257,12 @@ func runQuery(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		if field == "" && *agg != "count" {
 			return errors.New("--agg-field: field name must not be empty")
 		}
-		results, err := aggregateQuery(f, stdin, useStdin, *agg, field, group, *top)
+		results, stats, err := aggregateQuery(f, stdin, useStdin, *agg, field, group, *top)
+		if *scanStats {
+			if writeErr := writeQueryScanStats(stderr, stats); writeErr != nil && err == nil {
+				err = writeErr
+			}
+		}
 		if err != nil {
 			return err
 		}
@@ -282,7 +289,7 @@ func runQuery(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 			return err
 		}
 	}
-	scanErr := eachEvent(f, stdin, useStdin, func(ev tracekit.Event) error {
+	stats, scanErr := eachEventWithStats(f, stdin, useStdin, func(ev tracekit.Event) error {
 		if enc != nil {
 			return enc.Encode(&ev)
 		}
@@ -297,6 +304,11 @@ func runQuery(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	})
 	if enc != nil {
 		if err := enc.Close(); scanErr == nil {
+			scanErr = err
+		}
+	}
+	if *scanStats {
+		if err := writeQueryScanStats(stderr, stats); err != nil && scanErr == nil {
 			scanErr = err
 		}
 	}

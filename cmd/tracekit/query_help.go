@@ -39,6 +39,10 @@ Filters (all selected conditions must match):
 
 Output:
   --limit N             stop after N matches
+  --stats               after the scan, write the counters as one JSON line
+                        to stderr: files, index_skipped, lines, bad_lines,
+                        skipped, matched. stdout is unchanged, so pipelines
+                        and every --format/--agg mode stay byte-identical.
   --format FORMAT       jsonl (default) | json-array | csv | text | table | logfmt
                           jsonl      one JSON event per line, pipe-friendly
                           json-array one JSON array, for batch export
@@ -91,7 +95,7 @@ Examples:
 
   # build the optional segment cache, then reuse it for repeated queries
   tracekit index --dir ./out
-  tracekit query --dir ./out --index auto --last 10m --level warn
+  tracekit query --dir ./out --index auto --last 10m --level warn --stats
 
 All conditions are AND; repeat --kv for more fields. Use --skip-bad for live
 or partially written segments. Run 'tracekit query --examples' for more.
@@ -141,6 +145,9 @@ const queryExamples = `tracekit query examples
   # sum bytes per event name, one CSV row per group
   tracekit query --dir ./out --agg sum --agg-field bytes \
     --group-by event --format csv > bytes.csv
+
+  # keep stdout as pure JSONL and get scan counters on stderr for CI logs
+  tracekit query --dir ./out --event 'queue.*' --stats > matches.jsonl
 
 Tips:
   - all conditions are AND; repeat --kv for more fields

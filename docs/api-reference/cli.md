@@ -56,6 +56,7 @@ tracekit version
 | 参数 | 取值 | 说明 |
 | --- | --- | --- |
 | `--limit N` | 整数 | 命中 N 条后停止扫描（按扫描顺序，不是最近 N 条） |
+| `--stats` | 布尔 | 扫描结束后向 stderr 写一行 JSON 扫描计数；stdout 不变 |
 | `--format` | `jsonl`（默认）、`json-array`、`csv`、`text`、`table`、`logfmt` | 只改变输出，不改变过滤/顺序；`json`/`ndjson` 是 `jsonl` 别名 |
 | `--agg` | `count`、`sum`、`avg`、`p95` | 只输出汇总行 |
 | `--agg-field` | 字段名，默认 `dur` | `count` 忽略；`sum`/`avg`/`p95` 要求数值字段 |
@@ -66,6 +67,16 @@ tracekit version
 
 `--agg-field`/`--group-by`/`--top` 需要 `--agg`；`--top` 还需要 `--group-by`，
 否则在扫描前报错。
+
+`--stats` 复用 `tracekit.ScanWithStats` 的同一组扫描计数，向 stderr 写一行
+JSON：`files`、`index_skipped`、`lines`、`bad_lines`、`skipped`、`matched`。
+它不改变 stdout，也不改变 `--format`、`--agg`、`--limit`、`--skip-bad` 或
+`--index` 的结果。字段语义见 [契约矩阵 §1.2](../contract-matrix.md#12-v05-读侧加法扫描计数)：
+`files` 是索引筛选后实际扫描的分段数，`lines` 是完整非空物理行数，
+`bad_lines` 是畸形/超长行数，`skipped` 是其中被 `--skip-bad` 忽略的子集，
+`matched` 是命中并交给输出的次数；从 stdin（`query -`）读取时 `files` 与
+`index_skipped` 为 `0`。严格模式在坏行或 I/O 错误处失败（退出码 `1`），但仍会
+写出失败前已累计的计数；参数、格式或路径校验在扫描开始前失败时不写计数行。
 
 ### 2.1 输出格式
 
@@ -183,6 +194,9 @@ tracekit query --dir ./traces --trace 0x9f0000000000000a --format text
 # HTTP p95，按事件分组导出 CSV
 tracekit query --dir ./traces --event 'http.*' --last 30m \
   --agg p95 --agg-field dur --group-by event --format csv > p95.csv
+
+# stdout 保持纯 JSONL，扫描计数另写一行到 stderr
+tracekit query --dir ./traces --event 'queue.*' --stats > matches.jsonl
 
 # 先看量和分布
 tracekit stats --dir ./traces --by event --top 10

@@ -146,6 +146,25 @@ JSONL 的字段与落盘 schema 一致：`v`、`ts`、`ts_ns`、`level`、`trace
 `parent`、`event`、`kv`，事件被截断时还有 `trunc`。输出经过重新编码，字段顺序
 稳定；需要原始字节时请直接读分段文件。
 
+**扫描计数 `--stats`**：在任意 `--format` 或 `--agg` 之外，扫描结束后向 **stderr**
+写一行 JSON 计数，stdout 保持逐字节不变，因此可以直接接管道或重定向：
+
+```bash
+# stdout 仍是纯 JSONL；stderr 追加一行计数
+tracekit query --dir ./traces --event 'queue.*' --skip-bad --stats > matches.jsonl
+# stderr:
+# {"files":4,"index_skipped":0,"lines":1280,"bad_lines":2,"skipped":2,"matched":37}
+```
+
+字段与 SDK 的 `ScanStats` 同名同义（snake_case）：`files` 是索引筛选后实际扫描
+的分段数，`index_skipped` 是被 `--index` 跳过的分段数；`lines` 是完整非空物理行
+数，`bad_lines` 是畸形/超长行数，`skipped` 是其中被 `--skip-bad` 忽略的子集；
+`matched` 是命中并交给输出/聚合的事件数。stdin（`query -`）的 `files` 与
+`index_skipped` 恒为 `0`。严格模式遇到坏行或 I/O 错误仍以退出码 `1` 失败，但会
+先写出失败前已累计的计数；参数/格式/路径等扫描前校验失败不写计数。顶层
+`tracekit stats` 仍是分布汇总（事件/级别 Top N），`query --stats` 则是本次扫描
+计数，两者不冲突。
+
 ### 1.5 聚合
 
 `--agg count|sum|avg|p95` 只输出汇总行，不输出逐条事件：
@@ -227,6 +246,9 @@ tracekit query --dir ./traces --event 'db.query' --kv 'dur>=5ms' --format table
 # 入站队列中长度 >= 1000 的事件（event glob + 两个 kv 条件，AND）
 tracekit query --dir ./traces --event 'queue.*' \
   --kv 'queue=inbound' --kv 'len>=1000' --format logfmt
+
+# 只看扫描了多少行、跳过多少坏行，stdout 保持纯 JSONL
+tracekit query --dir ./traces --event 'queue.*' --stats > matches.jsonl
 
 # 失败且错误信息含 deadlock 的 DB 事件
 tracekit query --dir ./traces --event 'db.query' \

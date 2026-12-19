@@ -69,18 +69,24 @@ v0.5 的索引/导出只做加法，NDJSON 仍为 `v:1`。下表核对两套 SDK
 ### 1.2 v0.5 读侧加法：扫描计数
 
 `ScanStats` 让调用方知道一次查询实际扫描了多少分段/行以及跳过了哪些坏行；
-Go SDK 与 Python SDK 均直接复用同一扫描语义，CLI 不暴露对应入口：
+Go SDK 与 Python SDK 均直接复用同一扫描语义，CLI 通过 `query --stats` 把同一组
+计数作为一行 JSON 写到 stderr，stdout 与默认行为保持不变：
 
-| 契约 | Go SDK | Python SDK | CLI | 共享用例 / 备注 |
+| 契约 | Go SDK | Python SDK | CLI (`query --stats`) | 共享用例 / 备注 |
 | --- | --- | --- | --- | --- |
-| 类型 | `ScanStats`（`tracekit.ScanStats` 别名） | `ScanStats`（dataclass） | `N/A` | 字段同名同义；Python snake_case 字段与 `to_dict()` |
-| 一次性读取 | `Runtime.QueryWithStats(filter)` → `([]Event, ScanStats, error)` | `query_with_stats(...)` / `Reader.query_with_stats` / `Tracer.query_with_stats` → `(List[Event], ScanStats)` | `N/A` | 与 `Query` 同一趟扫描，事件一致 |
-| 流式读取 | `Runtime.ScanWithStats(filter, fn)` → `(ScanStats, error)` | `scan_with_stats(...)` / `Reader.scan_with_stats` / `Tracer.scan_with_stats` → `(Iterator[Event], ScanStats)` | `N/A` | Go 回调提前返回错误、Python 提前停止时计数只含已消费前缀 |
-| 文件计数 | `Files` 为索引筛选后的分段数；`IndexSkipped` 为索引跳过数 | `files` / `index_skipped` 同 | `N/A` | `Files + IndexSkipped` = 发现的分段数；无索引 `IndexSkipped=0` |
-| 行与坏行 | `Lines` / `BadLines` / `Skipped` | `lines` / `bad_lines` / `skipped` 同 | `N/A` | `Lines` 含畸形行、不含空行/尾部半行；`Skipped` 是 `SkipBad` 忽略的 `BadLines` 子集 |
-| 命中数 | `Matched` | `matched` | `N/A` | 成功交给调用方的事件数；`Limit` 命中后停止 |
-| 默认目录与关闭后 | 空 `Dir`/`Files` 默认 runtime 目录；关闭后仍可读；nil/禁用返回零值 | `Reader(dir)` / `Tracer` 绑定目录；`Reader("", require_dir=True)` 按原语义报错 | `N/A` | 与 `Query`/`scan` 一致 |
-| 错误语义 | `tracekitx: query:` / `tracekitx: scan:` + `%w`；错误时返回已累计计数 | `QueryError`；`query_with_stats` 抛错，`scan_with_stats` 消费时抛错且计数对象保留已累计值 | `N/A` | 严格模式坏行/IO 错误 |
+| 类型 | `ScanStats`（`tracekit.ScanStats` 别名） | `ScanStats`（dataclass） | stderr 一行 JSON（键为 snake_case） | 字段同名同义；Python snake_case 字段与 `to_dict()` |
+| 一次性读取 | `Runtime.QueryWithStats(filter)` → `([]Event, ScanStats, error)` | `query_with_stats(...)` / `Reader.query_with_stats` / `Tracer.query_with_stats` → `(List[Event], ScanStats)` | `query --stats`（逐条输出、`--agg` 均计数） | 与 `Query` 同一趟扫描，事件一致 |
+| 流式读取 | `Runtime.ScanWithStats(filter, fn)` → `(ScanStats, error)` | `scan_with_stats(...)` / `Reader.scan_with_stats` / `Tracer.scan_with_stats` → `(Iterator[Event], ScanStats)` | `query --stats`（`--limit`/stdin 提前停止只含已扫描前缀） | Go 回调提前返回错误、Python 提前停止时计数只含已消费前缀 |
+| 文件计数 | `Files` 为索引筛选后的分段数；`IndexSkipped` 为索引跳过数 | `files` / `index_skipped` 同 | `files` / `index_skipped` 同；stdin 时均为 `0` | `Files + IndexSkipped` = 发现的分段数；无索引 `IndexSkipped=0` |
+| 行与坏行 | `Lines` / `BadLines` / `Skipped` | `lines` / `bad_lines` / `skipped` 同 | `lines` / `bad_lines` / `skipped` 同 | `Lines` 含畸形行、不含空行/尾部半行；`Skipped` 是 `SkipBad` 忽略的 `BadLines` 子集 |
+| 命中数 | `Matched` | `matched` | `matched` 同 | 成功交给调用方的事件数；`Limit` 命中后停止 |
+| 默认目录与关闭后 | 空 `Dir`/`Files` 默认 runtime 目录；关闭后仍可读；nil/禁用返回零值 | `Reader(dir)` / `Tracer` 绑定目录；`Reader("", require_dir=True)` 按原语义报错 | 每次调用独立进程，无关闭态；输入仍由 `--dir`/`--file`/`-` 选择 | 与 `Query`/`scan` 一致 |
+| 错误语义 | `tracekitx: query:` / `tracekitx: scan:` + `%w`；错误时返回已累计计数 | `QueryError`；`query_with_stats` 抛错，`scan_with_stats` 消费时抛错且计数对象保留已累计值 | 严格模式坏行/IO 错误退出码 `1`，仍写出已累计计数；扫描前校验失败不写计数 | 严格模式坏行/IO 错误 |
+
+CLI 的行与文件计数直接来自核心 `ScanWithStats` / stdin 的同规则扫描实现，
+`--stats` 在 `cmd/tracekit/scan_stats_test.go` 中覆盖文件、stdin、`--limit`、
+`--skip-bad`、严格坏行、`--agg` 与 `--index`，并断言加 `--stats` 前后 stdout
+逐字节一致。
 
 ## 2. 可执行用例
 
@@ -88,7 +94,7 @@ Go SDK 与 Python SDK 均直接复用同一扫描语义，CLI 不暴露对应入
 | --- | --- |
 | Go 核心 | [`contract_matrix_test.go`](../contract_matrix_test.go)：`TestContractMatrixFieldOperators`、`TestContractMatrixEventPatterns`、`TestContractMatrixCoreLevels` |
 | Go SDK | [`sdk/go/tracekitx/contract_matrix_test.go`](../sdk/go/tracekitx/contract_matrix_test.go)：`TestSDKContractFieldOperators`、`TestSDKContractTimeWindowIsInclusive`、`TestSDKContractDefaultsToRuntimeDir`、`TestSDKContractQueryErrorSemantics`、`TestSDKContractCloseSemantics`、`TestSDKContractPythonFieldOperators`；索引/导出见 `cache_export_test.go`：`TestRuntimeExportMatchesCore`、`TestRuntimeExportFileAndIndexErrors`；扫描计数见 `scan_stats_test.go`：`TestRuntimeQueryWithStatsCountsDefaultDirAndClosed`、`TestRuntimeScanWithStatsIndexBadLinesAndErrors`、`TestRuntimeScanWithStatsNilDisabledAndNoop` |
-| CLI | [`cmd/tracekit/contract_matrix_test.go`](../cmd/tracekit/contract_matrix_test.go)：`TestCLIContractFieldOperators`、`TestCLIContractEventPatterns`、`TestCLIContractLevelAliases`、`TestCLIContractRelativeTime`、`TestCLIContractErrorSemantics`、`TestCLIContractStreamingBoundaries` |
+| CLI | [`cmd/tracekit/contract_matrix_test.go`](../cmd/tracekit/contract_matrix_test.go)：`TestCLIContractFieldOperators`、`TestCLIContractEventPatterns`、`TestCLIContractLevelAliases`、`TestCLIContractRelativeTime`、`TestCLIContractErrorSemantics`、`TestCLIContractStreamingBoundaries`；扫描计数见 [`scan_stats_test.go`](../cmd/tracekit/scan_stats_test.go)：`TestQueryStatsFileScanKeepsStdoutUnchanged`、`TestQueryStatsBadLinesSkipBadAndStrictError`、`TestQueryStatsStdinCountsAndLimit`、`TestQueryStatsCoversAggregateAndIndexedScans`、`TestQueryStatsEmptyDirAndPreScanErrors`、`TestQueryStatsHelpAndExamples` |
 | Python SDK | [`sdk/python/tests/test_contract_matrix.py`](../sdk/python/tests/test_contract_matrix.py)：`FieldOperatorMatrixTest`、`LevelMatrixTest`、`EncodingMatrixTest`、`StreamingBoundaryTest`、`ErrorSemanticsTest`、`TimeAndIdentityMatrixTest`；[`test_wire_alignment.py`](../sdk/python/tests/test_wire_alignment.py)：顶层字段顺序/类型、Go 行解码、未知字段忽略；[`test_export.py`](../sdk/python/tests/test_export.py) 与 [`test_index_export.py`](../sdk/python/tests/test_index_export.py)：导出格式/gzip/原子写/取消与索引回退；扫描计数见 [`test_scan_stats.py`](../sdk/python/tests/test_scan_stats.py) |
 | 双端字段对齐 | [`wire_alignment_test.go`](../wire_alignment_test.go)：`TestPythonSDKNDJSONFieldAlignment` 让 Go/Python 各写一个分段，逐行比较顶层 key 顺序并用 `DecodeLine` 读回 |
 | 双端索引/导出互操作 | [`python_index_export_test.go`](../python_index_export_test.go)：`TestPythonIndexAndExportInterop` 验证 Python 建索引 Go 读取、Go 建索引 Python 读取，以及 Python/Go 导出的 JSONL 逐字节一致 |

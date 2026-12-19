@@ -122,7 +122,15 @@ go run ./example/demo/seed -dir ./traces -events 2000 -seed 7
 # 事件 CSV / JSON 数组导出
 ./bin/tracekit query --dir ./traces --level error --format csv > errors.csv
 ./bin/tracekit query --dir ./traces --level error --format json-array > errors.json
+
+# 给 CI 留一行扫描计数（stderr）；stdout 仍是纯 JSONL 或任意导出格式
+./bin/tracekit query --dir ./traces --event 'queue.*' --stats > matches.jsonl
 ```
+
+`--stats` 的 stderr 行包含 `files`、`index_skipped`、`lines`、`bad_lines`、
+`skipped`、`matched`，与 SDK 的 `ScanStats` 同名同义；stdin 时前两项为 `0`。
+严格模式坏行失败时仍输出失败前计数，扫描前校验失败则不输出。详见
+[query CLI 实战指南](query-cli-guide.md#14-输出格式)。
 
 `--limit` 取的是扫描顺序的前 N 条，不是最近 N 条；要最近 N 条请先缩小时间窗，
 或使用 `tracekit tail -f=false -n N` 的快照模式。
