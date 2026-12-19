@@ -112,9 +112,11 @@ source_offset=... line_no=4
 
 ## 4. 查询与排序
 
-`Store.rows/scan/query` 先做 SQL 预过滤（时间窗、`min_level`、`trace`/`span`/
-`parent` 精确匹配），再对 `raw` 解码并调用与 NDJSON `Reader` 完全相同的
-`QueryFilter.match`（事件名 glob、精确 `levels`、全部 `kv` 操作符）。因此：
+`Store.rows/scan/query` 先做 SQL 预过滤（时间窗、`min_level`、精确 `levels`
+集合、`trace`/`span`/`parent` 精确匹配，以及不含 `*`/`?`/`[` 的精确事件名），
+再对 `raw` 解码并调用与 NDJSON `Reader` 完全相同的 `QueryFilter.match`
+（事件名 glob、精确 `levels`、全部 `kv` 操作符）。精确事件名与 `levels` 走
+现有 `event`/`level` 索引，glob 仍由解码后的 matcher 处理。因此：
 
 - 时间边界含端点；`limit` 在命中数达到后停止；
 - `!=`/`!~` 对缺失字段的语义、时长数值比较等与 NDJSON 查询一致；
@@ -169,15 +171,34 @@ sync → 第一端复核”，确保 schema 与 ingest 状态没有分叉。
 sync/query/stats/sources 都抛 `BridgeError`。打开时会拒绝 `user_version > 1`
 的库且不修改它，避免旧版 SDK 写坏新 schema。
 
-## 7. 验证
+## 7. 基准
+
+可复现脚本同时测冷 ingest 与预热后的查询：
+
+```bash
+PYTHONPATH=sdk/python python3 sdk/python/bench/bench_bridge.py --runs 5
+PYTHONPATH=sdk/python python3 sdk/python/bench/bench_bridge.py --quick --json
+```
+
+默认 20k 事件 / 5 轮，`--quick` 为 2k 事件 / 1 轮；场景包括 `ingest-sync`、
+`query-all`、`query-filtered`（glob + `min_level`）、`query-exact`（精确事件
+下推）、`query-levels`（精确级别集合下推）、`query-limit100` 与 `stats`。
+`--json` 输出单一 JSON 文档（进度写 stderr），精确 schema 由
+`test_bench_json_contract.py` 锁定；实测数字与 Go 对照见
+[`docs/benchmarks.md`](../benchmarks.md) §32。绝对耗时只作趋势数据，不进入
+10% 门禁或 `baseline.json`。
+
+## 8. 验证
 
 ```bash
 PYTHONPATH=sdk/python python3 -m unittest sdk/python/tests/test_bridge.py -v
+PYTHONPATH=sdk/python python3 -m unittest \
+  sdk/python/tests/test_bench_json_contract.py -v
 go test . -run TestPythonBridgeInterop -count=1
 ./scripts/verify-python-sdk.sh
 ```
 
 Python 单测覆盖幂等/增量/重开、半行等待、坏行/空行/超长行、截断重放、
-`sync_dir` 排序与 `seek_end`、重复行计数、过滤器与 NDJSON 一致性、
-`(ts_ns,id)` 排序、`raw/source/line_no`、stats/sources、共享 schema/WAL、
-新版本拒绝、关闭错误和可运行示例。
+`sync_dir` 排序与 `seek_end`、重复行计数、过滤器（含精确事件/级别下推）与
+NDJSON 一致性、`(ts_ns,id)` 排序、`raw/source/line_no`、stats/sources、
+共享 schema/WAL、新版本拒绝、关闭错误、可运行示例与桥基准 JSON 契约。

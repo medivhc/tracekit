@@ -34,7 +34,7 @@ Go 门禁对每个指标最多做 3 次尝试、每次 3 轮，取所有轮次�
 
 ## Python 基准脚本的 `--json` 契约
 
-`sdk/python/bench/` 下的五个脚本（下表）都支持 `--json`（stdout 恰好一个
+`sdk/python/bench/` 下的六个脚本（下表）都支持 `--json`（stdout 恰好一个
 JSON 文档，人类可读进度写 stderr）与 `--quick`（CI 冒烟的小负载）。固定的
 键名与计数不变量由
 [`sdk/python/tests/test_bench_json_contract.py`](../sdk/python/tests/test_bench_json_contract.py)
@@ -47,26 +47,31 @@ JSON 文档，人类可读进度写 stderr）与 `--quick`（CI 冒烟的小负�
 | `bench_index.py` | `events`、`runs`、`segment_events`、`corpus`、`cases`、`index`、`ratios` | 窗口/全量 scan/export 开关、`build`/`load`、四个 off/on 比值 |
 | `bench_emit.py` | `cases`（`memory`/`persist`） | emitted/written/dropped/write_errors 与单轮耗时 |
 | `bench_sampling.py` | `count`、`runs`、`cases`、`ratios` | disabled/filtered/enabled 与三个比值 |
+| `bench_bridge.py` | `events`、`runs`、`corpus`、`cases` | SQLite 桥冷 `ingest-sync`、`query-all`/`query-filtered`/`query-exact`/`query-levels`/`query-limit100`、`stats` |
 
 `bench_read.py` 的 case 字段与 `bench_smoke.py` 的 `query.cases` 对齐为
 `hits`/`median_ms`/`min_ms`/`max_ms`/`throughput`/`unit`；`bench_index.py` 的
 case 额外给出 `matched/s` 语义的 `throughput`，索引构建/加载在 `index` 下以
 `segments` + 中位/范围毫秒记录；`bench_emit.py` 的 case 字段与
-`bench_smoke.py` 的 `emit.memory|persist` 完全一致。JSON 用
+`bench_smoke.py` 的 `emit.memory|persist` 完全一致；`bench_bridge.py` 复用
+`hits`/`median_ms`/`min_ms`/`max_ms`/`throughput`/`unit`，覆盖 Go/Python
+SQLite 历史桥的精确事件/级别索引下推对照。JSON 用
 `allow_nan=False` 输出，任何脚本都不会在 stdout 写出 `NaN`/`Infinity`。
 
 ```bash
 PYTHONPATH=sdk/python python3 sdk/python/bench/bench_read.py --quick --json
 PYTHONPATH=sdk/python python3 sdk/python/bench/bench_index.py --quick --json
 PYTHONPATH=sdk/python python3 sdk/python/bench/bench_emit.py --quick --json
+PYTHONPATH=sdk/python python3 sdk/python/bench/bench_bridge.py --quick --json
 PYTHONPATH=sdk/python python3 -m unittest \
   sdk/python/tests/test_bench_json_contract.py -v
 ```
 
 `bench_index.py --quick` 使用 4,000 事件 / 500 事件一段 / 1 次运行，窗口固定为
 最后 2,000 事件（默认 20,000 事件时仍是 `since` 偏移 18s）；因此快速模式也
-能覆盖“窗口只跳过部分分段”的索引路径。绝对耗时仍只是趋势数据，不写入
-`baseline.json`。
+能覆盖“窗口只跳过部分分段”的索引路径。`bench_bridge.py --quick` 使用 2,000
+事件 / 1 轮（默认 20,000 事件 / 5 轮），覆盖冷 ingest 与预热查询。绝对耗时
+仍只是趋势数据，不写入 `baseline.json`。
 
 ## 刷新基线
 

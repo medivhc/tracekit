@@ -293,9 +293,30 @@ func TestQueryFiltersMatchNDJSONSemantics(t *testing.T) {
 	if got := names(tracekit.QueryFilter{Event: "http.*"}); len(got) != 2 {
 		t.Fatalf("http.* = %v", got)
 	}
+	if got := names(tracekit.QueryFilter{Event: "http.request"}); len(got) != 2 {
+		t.Fatalf("exact http.request = %v", got)
+	}
+	if got := names(tracekit.QueryFilter{Event: "["}); len(got) != 0 {
+		t.Fatalf("malformed pattern = %v", got)
+	}
 	warn := tracekit.LevelWarn
 	if got := names(tracekit.QueryFilter{MinLevel: &warn}); len(got) != 2 {
 		t.Fatalf("warn+ = %v", got)
+	}
+	if got := names(tracekit.QueryFilter{Levels: []tracekit.Level{tracekit.LevelError}}); len(got) != 1 || got[0] != "queue.drop" {
+		t.Fatalf("levels=error = %v", got)
+	}
+	if got := names(tracekit.QueryFilter{
+		MinLevel: &warn,
+		Levels:   []tracekit.Level{tracekit.LevelInfo, tracekit.LevelWarn},
+	}); len(got) != 1 || got[0] != "http.request" {
+		t.Fatalf("warn+ and levels=info,warn = %v", got)
+	}
+	if got := names(tracekit.QueryFilter{
+		Event:  "http.request",
+		Levels: []tracekit.Level{tracekit.LevelError},
+	}); len(got) != 0 {
+		t.Fatalf("exact event + levels=error = %v", got)
 	}
 	if got := names(tracekit.QueryFilter{KV: []tracekit.KVFilter{{Key: "len", Value: "8", Op: ">="}}}); len(got) != 1 {
 		t.Fatalf("len>=8 = %v", got)

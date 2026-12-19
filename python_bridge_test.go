@@ -139,6 +139,19 @@ finally:
 	if len(goNames) != 1 || goNames[0] != "queue.drop" {
 		t.Fatalf("Go query on Python db = %v", goNames)
 	}
+	var exactNames []string
+	if _, err := store.Query(tracekit.QueryFilter{
+		Event:  "queue.drop",
+		Levels: []tracekit.Level{tracekit.LevelWarn},
+	}, func(row bridge.Row) error {
+		exactNames = append(exactNames, row.Event.Name)
+		return nil
+	}); err != nil {
+		t.Fatalf("Go exact query on Python db: %v", err)
+	}
+	if len(exactNames) != 1 || exactNames[0] != "queue.drop" {
+		t.Fatalf("Go exact event/levels query = %v", exactNames)
+	}
 	st, err := store.Stats()
 	if err != nil {
 		t.Fatalf("Go bridge stats on Python db: %v", err)
@@ -172,6 +185,10 @@ store = Store(sys.argv[1])
 try:
     print(json.dumps({
         "names": [r.event.name for r in store.rows(event="queue.*")],
+        "exact": [r.event.name for r in store.rows(
+            event="queue.drop", levels=["error"])],
+        "levels": [r.event.name for r in store.rows(
+            levels=["warn", "error"])],
         "events": store.stats().events,
         "sources": len(store.sources()),
     }, separators=(",", ":")))
@@ -180,6 +197,8 @@ finally:
 `, dbPath)
 	var pyRead struct {
 		Names   []string `json:"names"`
+		Exact   []string `json:"exact"`
+		Levels  []string `json:"levels"`
 		Events  int      `json:"events"`
 		Sources int      `json:"sources"`
 	}
@@ -188,6 +207,12 @@ finally:
 	}
 	if pyRead.Events != 3 || pyRead.Sources != 2 || len(pyRead.Names) != 2 {
 		t.Fatalf("Python reread after Go sync = %+v", pyRead)
+	}
+	if len(pyRead.Exact) != 1 || pyRead.Exact[0] != "queue.drop" {
+		t.Fatalf("Python exact event/levels query = %+v", pyRead.Exact)
+	}
+	if len(pyRead.Levels) != 2 {
+		t.Fatalf("Python levels query = %+v", pyRead.Levels)
 	}
 
 	// Direction 2: Go creates the database, Python queries and extends it.

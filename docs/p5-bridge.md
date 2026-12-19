@@ -189,10 +189,14 @@ WAL、`busy_timeout=5000`、`synchronous=NORMAL`、`foreign_keys=ON` 在 `Open`
 
 `Store.Query` 分两步：
 
-1. SQL 预过滤：`ts_ns` 范围、`level >= ?`、`trace/span/parent` 精确匹配，
-   `ORDER BY ts_ns, id`；
-2. 解码 `raw` 后调用 `tracekit.MatchEvent`，应用 event glob 与全部 `--kv`
-   操作符（`!=`、`~`、数值/时长比较、存在性）。
+1. SQL 预过滤：`ts_ns` 范围、`level >= ?`、精确 `Levels` 集合
+   （`level IN (...)`）、`trace/span/parent` 精确匹配与不含 glob 元字符
+   （`*`/`?`/`[`）的精确事件名（`event = ?`），`ORDER BY ts_ns, id`；
+2. 解码 `raw` 后调用 `tracekit.MatchEvent`，应用 event glob、精确集合/级别与
+   全部 `--kv` 操作符（`!=`、`~`、数值/时长比较、存在性）。
+
+`event`/`level` 的现有索引因此可直接服务精确过滤；glob 模式仍留在解码后的
+`MatchEvent` 路径，保证与 NDJSON 查询结果一致。
 
 因此与 NDJSON 查询的行为一致：时间边界含端点、`Limit` 在命中后停止、缺失字段
 的 `!=`/`!~` 语义相同。差异只有两点：
@@ -230,8 +234,10 @@ Python `tracekit_embed.bridge.Store`（T-47）复用同一 schema、offset 与�
 ## 8. 性能
 
 20k 条（5.9 MiB）冷 ingest 约 0.56–0.57 s（≈35k events/s）；读回全部约 4.3 µs/条；
-带 `level>=warn` 索引预过滤时 2k 命中约 12 ms。完整表格、batch 调优与磁盘占用见
-[`docs/benchmarks.md`](benchmarks.md) §6。
+带 `level>=warn` 索引预过滤时 2k 命中约 12 ms。T-48 将精确事件名与精确
+`Levels` 也下推到同一 SQL 路径（Go/Python 一致），Python 桥基准见
+`bench_bridge.py`；完整表格、batch 调优与磁盘占用见
+[`docs/benchmarks.md`](benchmarks.md) §6 与 §32。
 
 ## 9. 测试
 

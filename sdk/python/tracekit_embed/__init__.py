@@ -162,6 +162,7 @@ __all__ = [
     "ErrInvalidConfig",
     "Event",
     "EventCatalog",
+    "ExportError",
     "ExportStats",
     "Field",
     "FieldBudget",
