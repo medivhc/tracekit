@@ -103,6 +103,20 @@ SQLite 历史桥复用同一 `ScanStats` 结构，但桥没有分段文件，坏
 | 错误计数 | 坏 raw 计入 `bad_lines` 并返回错误；回调错误保留已累计计数 | 坏 raw 抛 `QueryError`，`stats` 保留 `lines`/`bad_lines` | 严格错误退出码 `1`，stderr 仍写已累计计数；扫描前校验不写 | 描述见 `bridge/store_test.go` 与 `test_bridge.py` |
 | 输出格式（T-51） | N/A（返回 `Event`/`Row`，格式化由调用方或 `Export` 完成） | N/A（返回 `Event`/`Row`，格式化由调用方或 `export` 完成） | `--format jsonl\|json-array\|csv\|text\|table\|logfmt`（默认 `jsonl`）及别名；`--raw` 原样回放入库 NDJSON 行且与显式 `--format` 互斥 | 同一批事件与 `query --format` 逐字节一致；空结果输出表头/`[]`；冲突与非法格式在打开库前失败且 stdout 为空；`--stats` 任意格式只写 stderr |
 
+### 1.3 读侧解析优化：`Scan` 头部过滤延迟解码 `kv`（T-53）
+
+T-53 只改变 Go 核心扫描器的内部解码顺序，NDJSON `v:1`、公开 API、Python 读侧与
+CLI 输出/计数均不变：
+
+| 契约 | Go 核心 / Go SDK | Python SDK | CLI | 共享用例 / 备注 |
+| --- | --- | --- | --- | --- |
+| 头部过滤先于 `kv` 解码 | `Scan`/`Query`/`Export` 用 `decodeWireHeader` 完成整行 JSON 校验与顶层字段解析，先执行 `matchHeader`（时间窗、级别、trace/span/parent、事件名）；未命中不构造 `kv` map，命中后 `attachKV` | 读侧仍整行 `json.loads`（无单独延迟路径），过滤结果与事件字段不变 | `query`/`stats` 文件路径经核心 `Scan`；stdin 与 `tail` 走 `DecodeLine`，stdout 与 `ScanStats` 不变 | [`decode_lazy_test.go`](../decode_lazy_test.go)：`TestScanLazyKVDecodeFillsMatchesAndKeepsKVFilters` |
+| `kv` 过滤与组合过滤 | 头部过滤通过后才 `attachKV` 并执行 `matchKV`（全部条件 AND）；交付回调的事件始终带完整 `kv`（保留 `json.Number`） | 原有 `kv` 过滤语义不变 | `--kv` 与 `--level`/`--event` 组合行为不变 | 畸形行仍按整行 JSON 语法在同一 `path:line` 失败并计入 `BadLines`；`SkipBad` 计数与 `DecodeLine` 语义不变（`TestScanLazyKVDecodeStillReportsMalformedLines`） |
+| 非对象/缺失 `kv` | `kv` 为非对象或缺失时 `Event.KV` 仍为 `nil`，不报错 | 同既有行为 | 同既有输出 | `TestScanLazyKVDecodeKeepsNonObjectKVBehavior` |
+
+`DecodeLine` / `DecodeLineAt` 仍立即填充 `kv`；延迟路径只影响 `scanFile` 中头部
+未命中或需要 `kv` 过滤的扫描顺序，不影响错误诊断、过滤等价性或 wire 字节。
+
 ## 2. 可执行用例
 
 | Surface | 测试 |
@@ -112,7 +126,8 @@ SQLite 历史桥复用同一 `ScanStats` 结构，但桥没有分段文件，坏
 | CLI | [`cmd/tracekit/contract_matrix_test.go`](../cmd/tracekit/contract_matrix_test.go)：`TestCLIContractFieldOperators`、`TestCLIContractEventPatterns`、`TestCLIContractLevelAliases`、`TestCLIContractRelativeTime`、`TestCLIContractErrorSemantics`、`TestCLIContractStreamingBoundaries`；扫描计数见 [`scan_stats_test.go`](../cmd/tracekit/scan_stats_test.go)：`TestQueryStatsFileScanKeepsStdoutUnchanged`、`TestQueryStatsBadLinesSkipBadAndStrictError`、`TestQueryStatsStdinCountsAndLimit`、`TestQueryStatsCoversAggregateAndIndexedScans`、`TestQueryStatsEmptyDirAndPreScanErrors`、`TestQueryStatsHelpAndExamples` |
 | Python SDK | [`sdk/python/tests/test_contract_matrix.py`](../sdk/python/tests/test_contract_matrix.py)：`FieldOperatorMatrixTest`、`LevelMatrixTest`、`EncodingMatrixTest`、`StreamingBoundaryTest`、`ErrorSemanticsTest`、`TimeAndIdentityMatrixTest`；[`test_wire_alignment.py`](../sdk/python/tests/test_wire_alignment.py)：顶层字段顺序/类型、Go 行解码、未知字段忽略；[`test_export.py`](../sdk/python/tests/test_export.py) 与 [`test_index_export.py`](../sdk/python/tests/test_index_export.py)：导出格式/gzip/原子写/取消与索引回退；扫描计数见 [`test_scan_stats.py`](../sdk/python/tests/test_scan_stats.py) |
 | CLI-only 输出：`tail --format`（T-50） | [`cmd/tracekit/cli_test.go`](../cmd/tracekit/cli_test.go)：`TestTailFormatsMatchQueryOutput`、`TestTailFormatValidationAndJSONCompatibility`、`TestTailFormatProjectAttributionAndAliases`、`TestTailExplicitRawPreservesLine`、`TestTailFollowFormatTableWritesHeaderOnce` | 默认 `raw` 原样回放；`jsonl`/`text`/`table`/`logfmt` 与 `query` 对应格式逐字节一致；`--json` 别名/项目归属、冲突与非法格式在写出前失败、`table` 表头只写一次 |
-| CLI-only 查询优化与跟随：`stats --index` / `tail` 轮转（T-52/T-54） | [`cmd/tracekit/index_test.go`](../cmd/tracekit/index_test.go)：`TestStatsUsesSegmentIndexCache`；[`cmd/tracekit/cli_test.go`](../cmd/tracekit/cli_test.go)：`TestTailFollowsRenameRecreateRotation`、`TestTailFollowsCopyTruncateRegrow` | `stats --index auto/PATH` 与无索引输出逐字节一致、缺失缓存/缺 `--dir` 在扫描前报错；`tail` 按文件身份识别 rename+recreate（更大或等大）与截断并从 0 重读；同 inode 原地重写回涨/等长按旧偏移前 64 字节指纹识别并从 0 重读、stderr 告警且不重复输出 |
+| CLI-only 查询优化与跟随：`stats --index` / `tail` 轮转（T-52） | [`cmd/tracekit/index_test.go`](../cmd/tracekit/index_test.go)：`TestStatsUsesSegmentIndexCache`；[`cmd/tracekit/cli_test.go`](../cmd/tracekit/cli_test.go)：`TestTailFollowsRenameRecreateRotation` | `stats --index auto/PATH` 与无索引输出逐字节一致、缺失缓存/缺 `--dir` 在扫描前报错；`tail` 按文件身份识别 rename+recreate（更大或等大）与截断并从 0 重读 |
+| 读侧过滤等价：`Scan` 延迟解码 `kv`（T-53） | [`decode_lazy_test.go`](../decode_lazy_test.go)：`TestScanLazyKVDecodeFillsMatchesAndKeepsKVFilters`、`TestScanLazyKVDecodeStillReportsMalformedLines`、`TestScanLazyKVDecodeKeepsNonObjectKVBehavior` | 头部/`kv`/组合过滤命中与完整 `kv`（含 `json.Number`）等价；畸形行严格/`SkipBad` 同诊断与计数；非对象/缺失 `kv` 保持 `nil`；Python/CLI 输出与计数不变 |
 | SQLite 历史桥（T-49） | Go [`bridge/store_test.go`](../bridge/store_test.go)：`TestQueryWithStatsCountsCandidatesMatchesAndLimit`；Python [`sdk/python/tests/test_bridge.py`](../sdk/python/tests/test_bridge.py)：`test_query_stats_helpers`、`test_query_stats_counts_corrupt_raw_rows`；CLI [`cmd/tracekit/bridge_test.go`](../cmd/tracekit/bridge_test.go)：`TestBridgeQueryStatsMatchesQueryStdout`；双端互操作 [`python_bridge_test.go`](../python_bridge_test.go)：`TestPythonBridgeInterop` | 候选行/命中/limit/精确下推/空结果/回调错误/坏 raw 计数，CLI stdout 与默认及 `--raw` 逐字节一致、stderr 单行计数，Go/Python 共用 schema 与统计 |
 | SQLite 历史桥输出格式（T-51） | [`cmd/tracekit/bridge_test.go`](../cmd/tracekit/bridge_test.go)：`TestBridgeQueryFormatsMatchQueryOutput` | 六种格式 × 全量/过滤/空结果均与 `query --format` 逐字节一致；默认 `jsonl`、别名与大小写归一；`--raw` 原样回放；`--raw`+`--format` 与非法格式在输出前失败；`--format table --stats` 只追加 stderr 计数 |
 | 双端字段对齐 | [`wire_alignment_test.go`](../wire_alignment_test.go)：`TestPythonSDKNDJSONFieldAlignment` 让 Go/Python 各写一个分段，逐行比较顶层 key 顺序并用 `DecodeLine` 读回 |
