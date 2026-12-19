@@ -11,6 +11,26 @@ version and remains `1`.
 
 ### Added
 
+- 读侧延迟解码 `kv` 文档/契约矩阵复核与基准（T-54）：承接 T-53，补
+  `docs/contract-matrix.md` §1.3 与 §2 的 `Scan` 头部过滤延迟解码语义及
+  `decode_lazy_test.go` 用例引用，修正 `docs/query-cli-guide.md` “选择性过滤
+  不能省解码”的旧表述并补 `docs/api-reference/core.md` 读侧行为说明；修复
+  T-53 并行 squash 合并 `f7bfbf7` 覆盖掉的 T-53-next `CHANGELOG` 条目与
+  `docs/benchmarks.md` 延迟解码基准段（`stats --index` 保留 §36，延迟解码整理
+  为 §37），并恢复 `docs/ROADMAP.md` 指向；`bench_query_test.go` 新增
+  `BenchmarkScanHeaderReject`（0% 头部命中、不构造 `kv` map）与
+  `BenchmarkScanFilteredKV`（10% 头部命中后再 `kv` 过滤），实测记入
+  `docs/benchmarks.md` §37 并同步 `bench/README.md`；不改变运行时、SQLite
+  schema v1、NDJSON `v:1` 或 `baseline.json`。
+- 查询读侧延迟解码 `kv`（T-53）：`Scan`/`Query`/`Export` 先解析顶层字段并执行
+  `matchHeader`（时间窗、级别、trace/span/parent、事件名），未命中事件不再构造
+  `kv` map，命中或需要 `kv` 过滤时再 `attachKV`；整行 `json.Unmarshal` 仍先
+  完成完整语法校验，因此畸形行错误、`SkipBad` 计数、`DecodeLine` 与非对象 `kv`
+  行为均不变。新增 `decode_lazy_test.go` 覆盖头部/`kv`/组合过滤、畸形行与
+  非对象 `kv`；`BenchmarkScanFiltered` 分配由 40.9 MB/640k allocs 降至
+  16.3 MB/298k allocs，中位耗时约降 15%（全量 `Scan` 同档），实测与复现命令
+  记入 `docs/benchmarks.md` §37，并同步 `docs/ROADMAP.md`；不改变 NDJSON `v:1`、
+  公开 API、SQLite schema 或 `bench/baseline.json`。
 - SDK/文档/基准收尾：`stats --index` 与 `tail` 轮转跟随基准复核（T-53）：
   `bench/cli` 新增 `-suite stats`（`-suite all` 同时跑 query/bridge/stats），在
   同一份确定性语料上先建立段级索引，再运行 `all`/`event-glob`/`by-event-json`/

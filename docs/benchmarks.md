@@ -1,6 +1,6 @@
 # tracekit 性能基准
 
-> 测量日期：2026-12-12（历史基线）/ 2026-12-13 至 2026-12-14（P24、P44、P44-B、P44-C、P32、T-30、T-31、T-32、T-33、T-34、T-36、T-37、T-43、P47）　代码：`main`；T-46/T-51/T-52/T-53 契约补充：2026-12-19
+> 测量日期：2026-12-12（历史基线）/ 2026-12-13 至 2026-12-14（P24、P44、P44-B、P44-C、P32、T-30、T-31、T-32、T-33、T-34、T-36、T-37、T-43、P47）　代码：`main`；T-46/T-51/T-52/T-53/T-54 契约补充：2026-12-19
 > （含 T-08/T-09）+ T-14
 > 版本：v0.5.0（数值基线见各节日期）　目的：给出可复现的 ring 写入、并发、查询 QPS、SDK 与
 > CLI 端到端基线；绝对耗时是趋势数据，不是 CI 门槛。
@@ -125,7 +125,7 @@ go test -run '^$' -bench 'Benchmark(Scan|ScanFiltered|Query|QueryLimit100)$' \
   “只看最近/前 N 条”的排障路径。它仍按顺序解码到第 100 个匹配，片段越大、
   `--level` 过滤越稀，QPS 越低。
 - 过滤在解码后应用，因此 `ScanFiltered` 与 `Scan` 成本接近；T-53 已将非命中
-  事件的 `kv` map 解码延迟到头部过滤命中之后（见 §36），行级预筛选仍未实现。
+  事件的 `kv` map 解码延迟到头部过滤命中之后（见 §37），行级预筛选仍未实现。
 - 查询是离线/诊断路径，不是热路径；QPS 数字对页缓存、CPU 频率和 GC 很敏感。
 
 ## 3. Python embed SDK
@@ -3411,3 +3411,101 @@ go run ./bench/cli -dir /tmp/tracekit-stats-bench -suite stats -count 3
 - `bench/cli -suite stats` 为 `stats --index` 提供了多段可跳段的对照基准：
   100 MB 5/6 跳段路径约 6.2× 加速，单段与不可跳段路径耗时/RSS 同档；
   全部为趋势数据，不改变 `baseline.json`、运行时或 NDJSON `v:1`。
+
+## 37. T-53/T-54 Scan 延迟解码 `kv` 文档/契约矩阵复核与基准
+
+> 日期：2026-12-19；T-53 实现基于 `origin/main@4209563`（分支 `t53-next`），
+> T-54 复核基于 `origin/main@f7bfbf7`（分支 `t54-par-sdk`）。环境 Go 1.23.1 /
+> Linux 5.15（i7-12700，20 逻辑核）。范围：复核 `Scan` 头部过滤延迟解码 `kv`
+> 的文档与契约矩阵覆盖，补 0% 头部命中与组合 `kv` 过滤基准；不改变 NDJSON
+> `v:1`、公开 API、错误语义或 `baseline.json`。
+
+### 37.1 T-53 实现与等价性（恢复记录）
+
+> 说明：T-53-next 的原始 CHANGELOG 条目与本段在并行 squash 合并 `f7bfbf7`
+> 中被 T-53-par-sdk 的 `stats --index` 记录覆盖；T-54 将 `stats --index` 保留为
+> §36，并在本节恢复/复核延迟解码记录。
+
+`scanFile` 先用 `decodeWireHeader` 对整行执行 `json.Unmarshal`（完整 JSON 语法
+校验保持不变，畸形行仍在同一 `文件:行号` 失败并计入 `BadLines`），只构造顶层
+`Event`，不立即把 `kv` 解成 `map[string]any`。随后先执行
+`QueryFilter.matchHeader`（时间窗、级别、trace/span/parent、事件名）；未命中直接
+跳过，命中且无 `--kv` 过滤时才 `attachKV`；存在 `kv` 过滤时也先过头部过滤，
+再解码 `kv` 并 `matchKV`，交付回调的事件始终带完整 `kv`。`DecodeLine` /
+`DecodeLineAt` 继续立即填充 `kv`，非对象 `kv` 仍忽略且不报错。
+
+`decode_lazy_test.go` 的覆盖：
+
+- `TestScanLazyKVDecodeFillsMatchesAndKeepsKVFilters`：头部过滤、`kv` 过滤、
+  组合过滤的命中集合与 `kv`（含 `json.Number`）完整保留。
+- `TestScanLazyKVDecodeStillReportsMalformedLines`：畸形行即使不满足事件过滤也在
+  严格模式同一行号报错；`--skip-bad` 正确累计 `Lines`/`BadLines`/`Skipped`/
+  `Matched`，后续命中仍带 `kv`。
+- `TestScanLazyKVDecodeKeepsNonObjectKVBehavior`：`kv` 为非对象或缺失时保持
+  `KV == nil` 的历史行为。
+
+T-53 原始对照（同一 20,000 事件语料，10% `warn`；`-benchtime=500ms -count=3`）：
+
+| 基准 | 版本 | 中位耗时（范围） | 处理吞吐（中位） | B/op | allocs/op |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `BenchmarkScan` | 修改前 | 66.59 ms（65.22–66.99） | 300k events/s | 40.9 MB | 640,013 |
+| `BenchmarkScan` | 修改后 | 65.36 ms（63.35–66.00） | 306k events/s | 40.9 MB | 640,013 |
+| `BenchmarkScanFiltered` | 修改前 | 67.99 ms（66.55–68.58） | 294k events/s | 40.9 MB | 640,013 |
+| `BenchmarkScanFiltered` | 修改后 | 57.52 ms（42.73–60.90） | 348k events/s | 16.3 MB | 298,021 |
+
+### 37.2 T-54 文档与契约矩阵复核
+
+- `docs/contract-matrix.md` 此前没有 T-53 延迟解码行或 `decode_lazy_test.go`
+  引用。新增 §1.3 表列明 Go 核心/Go SDK 的头部过滤、`kv`/组合过滤与非对象
+  `kv` 行为，并注明 Python 仍整行 `json.loads`、CLI 文件路径经核心 `Scan`
+  （stdin/`tail` 走 `DecodeLine`）且 stdout/`ScanStats` 不变；§2 补上三个
+  `TestScanLazyKVDecode*` 可执行用例引用。
+- 修正 `docs/query-cli-guide.md` §3 第 3 条仍写“`--level`/`--kv` 仍会解析每一行”
+  的旧表述：每行仍做完整 JSON 语法校验，但 `kv` map 只在头部过滤命中后才构造，
+  `--kv` 也只在头部命中后解码。
+- `docs/api-reference/core.md` 查询 API 段补一句读侧顺序与 `DecodeLine` 立即
+  解码的说明；`docs/benchmarks.md` §2 的延迟解码引用由失效的 §36 改指 §37，
+  `bench/README.md`、`docs/ROADMAP.md` 与 `CHANGELOG.md` 恢复/同步 T-53/T-54
+  记录。`docs/sdk-wire-contract.md`、`docs/sdk-api-v0.5.md` 与 Python SDK 文档
+  不涉及 wire/API 变化，无需改语义。
+
+### 37.3 T-54 新增基准：0% 头部命中与头部+`kv` 过滤
+
+[`bench_query_test.go`](../bench_query_test.go) 在既有 `BenchmarkScan`（100%
+命中）与 `BenchmarkScanFiltered`（10% 头部命中）之外新增：
+
+- `BenchmarkScanHeaderReject`：`--event 'no.such.*'` 使所有行头部过滤失败，
+  验证不构造任何 `Event.KV` map（分配稳定 13.5 MB/260k allocs）。
+- `BenchmarkScanFilteredKV`：`--level warn --event 'bench.*' --kv queue=inbound`，
+  验证 10% 头部命中后才 `attachKV` 并执行 `matchKV`（分配 16.3 MB/298k
+  allocs，与仅头部过滤的 `BenchmarkScanFiltered` 同档）。
+
+```bash
+go test -run '^$' -bench 'Benchmark(Scan|ScanFiltered|ScanHeaderReject|ScanFilteredKV)$' \
+  -benchmem -benchtime=500ms -count=5 .
+```
+
+同一 20,000 事件语料、T-54 本机 5 轮结果：
+
+| 基准 | 场景 | 中位耗时（范围） | 处理吞吐（中位） | B/op | allocs/op |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `BenchmarkScan` | 全量命中，每行解码 `kv` | 72.99 ms（69.32–75.68） | 274k events/s | 40.9 MB | 640,013 |
+| `BenchmarkScanFiltered` | 10% 头部命中，仅命中者解码 `kv` | 48.77 ms（46.01–66.16） | 410k events/s | 16.3 MB | 298,021 |
+| `BenchmarkScanHeaderReject` | 0% 头部命中，不解码 `kv` | 47.00 ms（45.16–78.52） | 425k events/s | 13.5 MB | 260,022 |
+| `BenchmarkScanFilteredKV` | 10% 头部命中后再 `kv` 过滤 | 45.67 ms（44.78–51.25） | 438k events/s | 16.3 MB | 298,021 |
+
+- 全量 `Scan` 每行都构造 `Event.KV`，分配与 T-53 前同档（40.9 MB/640k）；
+  过滤路径只对头部命中的 10% 事件解码 `kv`，分配降至 16.3 MB/298k（约 -60%
+  bytes / -53% allocs），0% 头部命中进一步降至 13.5 MB/260k。
+- `BenchmarkScanFilteredKV` 与 `BenchmarkScanFiltered` 分配相同，说明 `kv`
+  过滤复用头部命中后才构造的 map，不会为被头部过滤掉的行额外解码；共享机器上
+  单轮耗时存在抖动（范围列已保留），只看分配与数量级趋势。
+- 绝对耗时只作趋势记录，不进入 10% 门禁，也不更新 `baseline.json`。
+
+### 37.4 结论
+
+- T-53 延迟解码的语义/错误/非对象 `kv` 行为已在契约矩阵 §1.3/§2 显式固化，
+  文档中旧的“过滤不能省解码”说法已修正；`f7bfbf7` 覆盖掉的 T-53 记录已恢复。
+- 新增基准覆盖 0% 头部命中与头部+`kv` 过滤，连同既有 10% 过滤基准共同锁定
+  延迟解码的分配收益；不改变运行时、SQLite schema v1、NDJSON `v:1` 或
+  `baseline.json`。

@@ -123,8 +123,19 @@
 > 过滤同样先过头部过滤再解码）。畸形行诊断、`SkipBad` 计数、`DecodeLine`
 > 语义与输出逐字段不变；新增 `decode_lazy_test.go` 覆盖等价性与错误路径，
 > `BenchmarkScanFiltered` 分配从 40.9 MB/640k 降至 16.3 MB/298k、中位耗时
-> 约降 15%，全量 `Scan` 同档；实测见 [benchmarks.md](benchmarks.md) §36。
+> 约降 15%，全量 `Scan` 同档；实测见 [benchmarks.md](benchmarks.md) §37。
 > 同步 benchmarks 结论、ROADMAP 与 CHANGELOG。
+>
+> **T-54 读侧延迟解码 kv 文档/契约矩阵复核与基准（2026-12-19）**：承接 T-53，
+> 契约矩阵新增 §1.3/§2 的 `Scan` 头部过滤延迟解码语义与 `decode_lazy_test.go`
+> 用例引用，修正 `docs/query-cli-guide.md` 旧的选择性过滤/解码说明并补
+> `docs/api-reference/core.md` 读侧行为说明；修复 T-53 并行 squash 合并
+> `f7bfbf7` 覆盖掉的 T-53-next CHANGELOG 条目与 `docs/benchmarks.md` 延迟解码
+> 基准段（`stats --index` 保留 §36，延迟解码整理为 §37）；`bench_query_test.go`
+> 新增 `BenchmarkScanHeaderReject` 与 `BenchmarkScanFilteredKV` 覆盖 0% 头部
+> 命中与头部+`kv` 过滤路径，实测与趋势说明见
+> [benchmarks.md](benchmarks.md) §37，并同步 `bench/README.md`；不改变运行时、
+> SQLite schema v1、NDJSON `v:1` 或 `baseline.json`。
 
 ## 2. T-27 迭代：SDK 缓存与批量导出
 

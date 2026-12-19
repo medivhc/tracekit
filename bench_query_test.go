@@ -70,6 +70,54 @@ func BenchmarkScanFiltered(b *testing.B) {
 	reportScanMetrics(b, benchEventCount)
 }
 
+// BenchmarkScanHeaderReject measures the zero-hit header filter path: every
+// line still gets full JSON validation and top-level parsing, but no event
+// passes the header filter so kv is never attached (T-53).
+func BenchmarkScanHeaderReject(b *testing.B) {
+	dir, size := benchSegment(b)
+	f := QueryFilter{Dir: dir, Event: "no.such.*"}
+	b.ReportAllocs()
+	b.SetBytes(size)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		n := 0
+		if err := Scan(f, func(Event) error { n++; return nil }); err != nil {
+			b.Fatal(err)
+		}
+		if n != 0 {
+			b.Fatalf("matched = %d, want 0", n)
+		}
+	}
+	reportScanMetrics(b, benchEventCount)
+}
+
+// BenchmarkScanFilteredKV measures the combined header+KV filter path: kv is
+// attached only for the 10% warn events that pass the header filters, then
+// checked by matchKV (T-53).
+func BenchmarkScanFilteredKV(b *testing.B) {
+	dir, size := benchSegment(b)
+	warn := LevelWarn
+	f := QueryFilter{
+		Dir:      dir,
+		MinLevel: &warn,
+		Event:    "bench.*",
+		KV:       []KVFilter{{Key: "queue", Value: "inbound"}},
+	}
+	b.ReportAllocs()
+	b.SetBytes(size)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		n := 0
+		if err := Scan(f, func(Event) error { n++; return nil }); err != nil {
+			b.Fatal(err)
+		}
+		if n != benchEventCount/10 {
+			b.Fatalf("matched = %d, want %d", n, benchEventCount/10)
+		}
+	}
+	reportScanMetrics(b, benchEventCount)
+}
+
 func BenchmarkQuery(b *testing.B) {
 	dir, size := benchSegment(b)
 	f := QueryFilter{Dir: dir}

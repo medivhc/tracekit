@@ -126,6 +126,10 @@
 `Lines`、`BadLines`、`Skipped`、`Matched`。SDK 侧对应入口为 Go
 `Runtime.QueryWithStats`/`Runtime.ScanWithStats`（`tracekitx.ScanStats` 别名）与
 Python `query_with_stats`/`scan_with_stats`（`ScanStats`），计数语义相同。
+读取路径先对整行做完整 JSON 语法校验并应用时间窗/级别/ID/事件名等头部过滤，
+仅对命中或需要 `kv` 过滤的事件构造 `Event.KV` map；`DecodeLine`/`DecodeLineAt`
+仍立即解码 `kv`，输出、错误诊断与 `SkipBad` 计数不变。Python 读侧仍按整行
+`json.loads` 解码。
 
 ### 4.1 段级索引
 
