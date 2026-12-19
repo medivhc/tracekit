@@ -11,15 +11,25 @@ version and remains `1`.
 
 ### Added
 
-- 聚合百分位扩展 `p50`/`p90`/`p99`（T-55）：CLI `query --agg`、Go SDK
-  `Runtime.Aggregate`/`AggregateGroups`（新增 `AggP50`/`AggP90`/`AggP99` 常量）与
-  Python SDK `aggregate`/`aggregate_groups`（`AggMode` 扩展）在原有 `p95` 基础上
-  新增 50/90/99 百分位，统一复用 nearest-rank 语义（`ceil(p*n)`，空样本为 0，
-  不计插值），分组排序、`samples`/`skipped`、CSV/JSON 线格式与现有 `p95` 一致。
-  新增 CLI/Go/Python 单元与最近秩边界测试，并在 `testdata/sdk-parity.json` 增加
-  `p50`/`p90`/`p99` 跨语言对照用例；同步 CLI/Go/Python API 参考、查询指南、
-  聚合示例、SDK 契约与 wires、`DESIGN.md`、README、契约矩阵、ROADMAP 与
-  CHANGELOG；不改变 NDJSON `v:1`、SQLite schema 或 `baseline.json`。
+- `tail` `copytruncate` 回涨指纹文档/契约矩阵复核与基准（T-55）：复核 T-54
+  的 64 字节偏移前指纹检测，修复并行 squash 合并 `fc88e28` 覆盖掉的
+  T-54-next `tail` CHANGELOG 条目与 `docs/contract-matrix.md` T-52/T-54 跟随行
+  （恢复 `TestTailFollowsCopyTruncateRegrow` 与原地重写回涨/等长/告警/
+  不重复输出语义），并修正 `docs/p1-query-extras.md` 仍只写 `size < offset`
+  截断的旧描述；`cmd/tracekit/tail_bench_test.go` 新增
+  `BenchmarkReadTailFingerprint`（4 KiB/16 MiB 分段末尾 64 字节读取，实测
+  与复现命令记入 `docs/benchmarks.md` §38），同步 `bench/README.md`、
+  `docs/ROADMAP.md` 与 benchmarks 页；不改变运行时、tail 输出格式、
+  NDJSON `v:1` 或 `baseline.json`。
+- `tail` 识别同 inode 原地重写/回涨（T-54）：跟随状态为每个分段额外保存偏移前
+  64 字节指纹；同一文件在 `copytruncate` 后被重写并增长到旧偏移以上（或重写后
+  等长）时，`os.SameFile` 与 `size < offset` 都无法察觉，现通过比较旧偏移前的
+  指纹发现内容变化，从偏移 0 重读并在 stderr 输出 `rewritten in place, restarting
+  at 0` 告警；正常追加（前缀不变）不会重复读取。新增
+  `TestTailFollowsCopyTruncateRegrow` 覆盖原地截断重写回涨、告警、后续追加与
+  无重复输出，同步 CLI API 参考、query CLI 指南、stats/tail 示例、
+  `docs/p2-query-hardening.md`、契约矩阵、README、ROADMAP 与 CHANGELOG；不改变
+  tail 输出格式、NDJSON `v:1` 或公开 API。
 - 读侧延迟解码 `kv` 文档/契约矩阵复核与基准（T-54）：承接 T-53，补
   `docs/contract-matrix.md` §1.3 与 §2 的 `Scan` 头部过滤延迟解码语义及
   `decode_lazy_test.go` 用例引用，修正 `docs/query-cli-guide.md` “选择性过滤

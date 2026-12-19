@@ -90,7 +90,8 @@ go run ./bench/cli -dir /tmp/tracekit-stats-bench -suite stats -count 3
 [`docs/benchmarks.md`](../docs/benchmarks.md) §33，Go/Python 固定负载与
 `*_with_stats` 对照见 §34，T-52 的 `bridge query --format` 端到端对照见 §35，
 T-53 的 `stats --index` 端到端对照见 §36，T-54 的 `Scan` 延迟解码 `kv` 基准
-（及 T-53-next 记录恢复）见 §37。
+（及 T-53-next 记录恢复）见 §37，T-55 的 `tail` 原地重写回涨指纹复核与读取
+基准见 §38。
 
 ## 刷新基线
 

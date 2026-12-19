@@ -145,6 +145,15 @@
 > 告警、后续追加与无重复输出；同步 CLI 参考、query CLI 指南、
 > stats/tail 示例、`docs/p2-query-hardening.md`、契约矩阵、README 与 CHANGELOG；
 > 不改变 tail 输出格式或 NDJSON `v:1`。
+>
+> **T-55 tail 原地重写回涨指纹文档/契约矩阵复核与基准（2026-12-20）**：承接
+> T-54，恢复并行 squash 合并 `fc88e28` 覆盖掉的 T-54-next `CHANGELOG` 条目与
+> `docs/contract-matrix.md` §2 T-52/T-54 跟随行（`TestTailFollowsCopyTruncateRegrow`
+> 与回涨/等长/告警/不重复输出语义），修正 `docs/p1-query-extras.md` 仅写
+> `size < offset` 的旧轮转描述；新增 `cmd/tracekit/tail_bench_test.go` 的
+> `BenchmarkReadTailFingerprint` 对照 4 KiB/16 MiB 分段末尾 64 字节读取，实测
+> 约 2.1 µs、248 B/4 allocs 且与分段大小无关（见 [benchmarks.md](benchmarks.md) §38），
+> 同步 `bench/README.md`；不改变运行时、tail 输出、NDJSON `v:1` 或 `baseline.json`。
 
 > **T-55 聚合百分位 p50/p90/p99（2026-12-20）**：CLI `query --agg`、Go SDK
 > `Runtime.Aggregate`/`AggregateGroups`（`AggP50`/`AggP90`/`AggP99` 常量）与
