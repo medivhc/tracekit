@@ -11,6 +11,18 @@ version and remains `1`.
 
 ### Added
 
+- SDK/文档/基准收尾：`stats --index` 与 `tail` 轮转跟随基准复核（T-53）：
+  `bench/cli` 新增 `-suite stats`（`-suite all` 同时跑 query/bridge/stats），在
+  同一份确定性语料上先建立段级索引，再运行 `all`/`event-glob`/`by-event-json`/
+  `recent-window` 的 plain 与 `--index auto` 对照（`recent-window` 从时间线 95%
+  起，使多段语料可跳过除末段外的全部分段），并新增
+  `TestStatsScenariosCoverIndexAndPlaceholders` 锁定配对、占位符与格式参数；
+  复核 T-52 文档与契约矩阵覆盖（`stats --index` 复用同一 `SegmentIndex` 跳过规则，
+  `tail` 按文件身份 `os.SameFile` 识别 rename+recreate 与截断），修正
+  `docs/p2-query-hardening.md` 过时的 `size < offset` 轮转描述并补充 Python 缓存
+  文档的 CLI 回落引用；实测记入 `docs/benchmarks.md` §36，同步
+  `bench/README.md`、README 与 `docs/ROADMAP.md`；不改变运行时、SQLite schema v1、
+  NDJSON `v:1` 或 `baseline.json`。
 - 文档契约与 `bridge query --format` 基准收尾（T-52）：契约矩阵 §1.2 的 SQLite
   桥子表新增 T-51 输出格式行，§2 可执行用例表新增
   `TestBridgeQueryFormatsMatchQueryOutput` 引用（六种格式与空结果逐字节对等、

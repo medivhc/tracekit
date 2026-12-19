@@ -8,6 +8,7 @@
 //
 //	go run ./bench/cli -dir /tmp/tracekit-bench -count 3
 //	go run ./bench/cli -dir /tmp/tracekit-bridge-bench -suite bridge -count 3
+//	go run ./bench/cli -dir /tmp/tracekit-stats-bench -suite stats -count 3
 package main
 
 import (
@@ -184,6 +185,23 @@ func scenarios(since string) []scenario {
 	}
 }
 
+// statsScenarios pairs plain `tracekit stats` shapes with `--index auto`
+// variants over the same dataset. recentSince starts at 95% of the timeline so
+// multi-segment corpora can skip all but the last segment via the segment
+// index, while single-segment corpora still exercise the indexed decoding path.
+func statsScenarios(recentSince string) []scenario {
+	return []scenario{
+		{name: "all", flags: []string{"--dir", "%DIR%"}},
+		{name: "all --index auto", flags: []string{"--dir", "%DIR%", "--index", "auto"}},
+		{name: "event-glob", flags: []string{"--dir", "%DIR%", "--event", "http.*"}},
+		{name: "event-glob --index auto", flags: []string{"--dir", "%DIR%", "--event", "http.*", "--index", "auto"}},
+		{name: "by-event-json", flags: []string{"--dir", "%DIR%", "--by", "event", "--json"}},
+		{name: "by-event-json --index auto", flags: []string{"--dir", "%DIR%", "--by", "event", "--json", "--index", "auto"}},
+		{name: "recent-window", flags: []string{"--dir", "%DIR%", "--since", recentSince}},
+		{name: "recent-window --index auto", flags: []string{"--dir", "%DIR%", "--since", recentSince, "--index", "auto"}},
+	}
+}
+
 // bridgeScenarios mirrors the query scenarios against an existing SQLite
 // bridge database. --stats variants cover the T-49 counter output without
 // changing stdout; the raw cases exercise the alternate output path; the
@@ -290,6 +308,16 @@ func medianInt64(values []int64) int64 {
 	return sorted[len(sorted)/2]
 }
 
+func seedSegmentIndex(bin, dir string) error {
+	cmd := exec.Command(bin, "index", "--dir", dir)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("index %s: %v (%s)", dir, err, strings.TrimSpace(stderr.String()))
+	}
+	return nil
+}
+
 func seedBridgeDB(bin, db, dir string) error {
 	for _, suffix := range []string{"", "-wal", "-shm"} {
 		if err := os.Remove(db + suffix); err != nil && !os.IsNotExist(err) {
@@ -361,7 +389,7 @@ func main() {
 	dir := flag.String("dir", "", "working directory for data/binary (default: temp dir)")
 	count := flag.Int("count", 3, "measured runs per scenario (after one warmup)")
 	root := flag.String("root", ".", "tracekit repository root")
-	suite := flag.String("suite", "query", "benchmark suite: query|bridge|all")
+	suite := flag.String("suite", "query", "benchmark suite: query|bridge|stats|all")
 	keep := flag.Bool("keep", false, "keep generated data and binary")
 	flag.Parse()
 
@@ -369,8 +397,8 @@ func main() {
 		fmt.Fprintln(os.Stderr, "bench/cli: -count must be >= 1")
 		os.Exit(2)
 	}
-	if *suite != "query" && *suite != "bridge" && *suite != "all" {
-		fmt.Fprintf(os.Stderr, "bench/cli: -suite must be query, bridge or all, got %q\n", *suite)
+	if *suite != "query" && *suite != "bridge" && *suite != "stats" && *suite != "all" {
+		fmt.Fprintf(os.Stderr, "bench/cli: -suite must be query, bridge, stats or all, got %q\n", *suite)
 		os.Exit(2)
 	}
 	if _, err := os.Stat(filepath.Join(*root, "go.mod")); err != nil {
@@ -410,7 +438,7 @@ func main() {
 		target int64
 	}
 	sizes := []sized{{"10 MB", 10_000_000}, {"100 MB", 100_000_000}}
-	var queryRows, bridgeRows []row
+	var queryRows, bridgeRows, statsRows []row
 
 	for _, size := range sizes {
 		dir := filepath.Join(work, strings.ReplaceAll(size.label, " ", ""))
@@ -422,6 +450,8 @@ func main() {
 		// Events are 1ms apart, so starting 1/20 of the span in keeps the last
 		// ~95% for both dataset sizes (a fixed offset would differ per size).
 		since := baseTime.Add(time.Duration(ds.events) * time.Millisecond / 20).
+			UTC().Format(time.RFC3339Nano)
+		recentSince := baseTime.Add(time.Duration(ds.events) * time.Millisecond * 95 / 100).
 			UTC().Format(time.RFC3339Nano)
 		files, err := filepath.Glob(filepath.Join(ds.dir, "*.ndjson"))
 		if err != nil {
@@ -456,15 +486,31 @@ func main() {
 			}
 			bridgeRows = append(bridgeRows, rows...)
 		}
+		if *suite == "stats" || *suite == "all" {
+			if err := seedSegmentIndex(bin, ds.dir); err != nil {
+				fmt.Fprintln(os.Stderr, "bench/cli: seed stats index:", err)
+				os.Exit(1)
+			}
+			fmt.Fprintf(os.Stderr, "bench/cli: stats %s index built in %s\n", size.label, ds.dir)
+			rows, err := measureScenarios(bin, size.label, ds, nil,
+				[]string{"stats"}, statsScenarios(recentSince), "", *count)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "bench/cli:", err)
+				os.Exit(1)
+			}
+			statsRows = append(statsRows, rows...)
+		}
 	}
 
-	if len(queryRows) > 0 {
-		printRows(queryRows)
-	}
-	if len(queryRows) > 0 && len(bridgeRows) > 0 {
-		fmt.Println()
-	}
-	if len(bridgeRows) > 0 {
-		printRows(bridgeRows)
+	printed := false
+	for _, group := range [][]row{queryRows, bridgeRows, statsRows} {
+		if len(group) == 0 {
+			continue
+		}
+		if printed {
+			fmt.Println()
+		}
+		printRows(group)
+		printed = true
 	}
 }

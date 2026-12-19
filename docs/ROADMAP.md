@@ -108,6 +108,14 @@
 > `TestTailFollowsRenameRecreateRotation`，同步 CLI 参考、query CLI 指南、
 > stats/tail 示例、SDK 缓存文档、契约矩阵、README 与 CHANGELOG；不改变默认
 > 无索引查询、tail 输出格式或 NDJSON `v:1`。
+>
+> **T-53 stats 索引与 tail 轮转基准/文档复核（2026-12-19）**：复核 T-52 的
+> `stats --index` 与 `tail` 文件身份轮转文档，修正 `docs/p2-query-hardening.md`
+> 仅按 `size < offset` 描述轮转的旧说法，并在 Python 缓存页补充 CLI `stats`
+> 共用同一索引缓存；`bench/cli` 新增 `-suite stats` 对照
+> `all`/`event-glob`/`by-event-json`/`recent-window` 的无索引与 `--index auto`
+> 耗时/RSS，实测见 [benchmarks.md](benchmarks.md) §36；不改变运行时、schema v1、
+> NDJSON `v:1` 或 `baseline.json`。
 
 ## 2. T-27 迭代：SDK 缓存与批量导出
 

@@ -1,6 +1,6 @@
 # tracekit 性能基准
 
-> 测量日期：2026-12-12（历史基线）/ 2026-12-13 至 2026-12-14（P24、P44、P44-B、P44-C、P32、T-30、T-31、T-32、T-33、T-34、T-36、T-37、T-43、P47）　代码：`main`；T-46/T-51/T-52 契约补充：2026-12-19
+> 测量日期：2026-12-12（历史基线）/ 2026-12-13 至 2026-12-14（P24、P44、P44-B、P44-C、P32、T-30、T-31、T-32、T-33、T-34、T-36、T-37、T-43、P47）　代码：`main`；T-46/T-51/T-52/T-53 契约补充：2026-12-19
 > （含 T-08/T-09）+ T-14
 > 版本：v0.5.0（数值基线见各节日期）　目的：给出可复现的 ring 写入、并发、查询 QPS、SDK 与
 > CLI 端到端基线；绝对耗时是趋势数据，不是 CI 门槛。
@@ -3325,3 +3325,89 @@ go run ./bench/cli -dir /tmp/tracekit-bridge-bench-t52 -suite bridge -count 3 -k
 - `bench/cli -suite bridge` 覆盖六种输出格式与格式化 `--stats` 对照，实测无
   额外分配/稳定回归类异常；所有新增场景均为趋势数据，`baseline.json` 不变。
 - 本轮不改变运行时行为、SQLite schema v1 或 NDJSON `v:1`。
+
+## 36. T-53 `stats --index` 基准与 T-52 文档/契约矩阵复核
+
+> 日期：2026-12-19，分支 `t53-par-sdk`，基于 `origin/main@4209563`；
+> 环境 Go 1.23.1 / Linux 5.15（i7-12700，20 逻辑核）。范围：复核 T-52 的
+> `stats --index` 与 `tail` 文件身份轮转文档，为 `stats` 补无索引/带索引
+> CLI 端到端对照基准并刷新文档；不改变运行时、SQLite schema v1、NDJSON
+> `v:1` 或 `baseline.json`。
+
+### 36.1 文档与契约矩阵复核
+
+逐页核对 T-52 主线变更的文档覆盖：
+
+- `docs/contract-matrix.md` §1.1 已在“索引附加方式”行列出 `query --index` 与
+  `stats --index`（`scan`/`query`/`aggregate`/`export`/`stats` 共用缓存且
+  `stats` 输出不变）；§2 已有“CLI-only 查询优化与跟随”行指向
+  `TestStatsUsesSegmentIndexCache` 与 `TestTailFollowsRenameRecreateRotation`，
+  覆盖 `stats --index` 逐字节一致/缺失缓存与缺 `--dir` 扫描前报错、`tail` 按
+  文件身份识别 rename+recreate（更大或等大）及截断。契约矩阵无需改语义。
+- `docs/api-reference/cli.md` §1/§2.3/§3/§4、`docs/query-cli-guide.md` §1.3/
+  §1.6、`docs/query-stats-tail-agg.md`、`docs/sdk-cache-export.md`、README 与
+  `docs/ROADMAP.md` 均与 T-52 实现一致：`stats` 的 `segments`/`bytes` 仍统计
+  全部发现分段，`--index auto` 读 `<dir>/.tracekit-index.json`，索引缺失/损坏
+  与缺 `--dir` 在扫描前报错；`tail` 无论新文件更大或等大都从 0 重读并告警。
+- 修正两处过时/缺失引用：`docs/p2-query-hardening.md` 仍只写
+  `tail` 检测 `size < offset` 轮转，更新为按文件身份识别 rename+recreate
+  或截断后从 0 重读；`docs/python-sdk/cache-export.md` 补充 CLI `stats --index`
+  复用同一缓存与跳过规则的交叉说明。
+
+### 36.2 `bench/cli -suite stats`：plain 与 `--index auto` 对照
+
+[`bench/cli/main.go`](../bench/cli/main.go) 新增 `-suite stats`（`-suite all`
+同时运行 query/bridge/stats），在生成确定性语料后先执行 `tracekit index --dir`
+建立段级缓存，再运行 `all`、`event-glob`（`--event http.*`）、
+`by-event-json`（`--by event --json`）与 `recent-window`（`--since` 取时间线
+95% 处）四个形状各自的 plain 与 `--index auto` 变体，共 8 个场景；设置 `-dir`
+时复用该目录的 10 MB/100 MB 数据。`TestStatsScenariosCoverIndexAndPlaceholders`
+锁定无索引/带索引成对覆盖、`--dir` 占位符首位展开与 `recent-window` 场景。
+
+```bash
+go run ./bench/cli -dir /tmp/tracekit-stats-bench -suite stats -count 3
+```
+
+10 MB 语料为 1 段、100 MB 为 6 段（每段 16 MiB），每场景一次预热后取 3 轮
+中位数：
+
+| 数据集 | 场景 | 中位耗时 | 峰值 RSS | 输入吞吐 |
+| --- | --- | ---: | ---: | ---: |
+| 10 MB | all | 170 ms | 12 MB | 59 MB/s |
+| 10 MB | all --index auto | 173 ms | 12 MB | 58 MB/s |
+| 10 MB | event-glob | 178 ms | 12 MB | 56 MB/s |
+| 10 MB | event-glob --index auto | 173 ms | 12 MB | 58 MB/s |
+| 10 MB | by-event-json | 168 ms | 12 MB | 60 MB/s |
+| 10 MB | by-event-json --index auto | 170 ms | 12 MB | 59 MB/s |
+| 10 MB | recent-window | 171 ms | 12 MB | 59 MB/s |
+| 10 MB | recent-window --index auto | 169 ms | 12 MB | 59 MB/s |
+| 100 MB | all | 1713 ms | 13 MB | 58 MB/s |
+| 100 MB | all --index auto | 1692 ms | 13 MB | 59 MB/s |
+| 100 MB | event-glob | 1770 ms | 12 MB | 56 MB/s |
+| 100 MB | event-glob --index auto | 1705 ms | 12 MB | 59 MB/s |
+| 100 MB | by-event-json | 1702 ms | 13 MB | 59 MB/s |
+| 100 MB | by-event-json --index auto | 1673 ms | 12 MB | 60 MB/s |
+| 100 MB | recent-window | 1667 ms | 13 MB | 60 MB/s |
+| 100 MB | recent-window --index auto | **267 ms** | 12 MB | **374 MB/s** |
+
+- 10 MB 只有 1 个分段，索引无法排除任何整段，8 个场景均在 168–178 ms、
+  12 MB RSS 同档，`--index auto` 只增加一次索引加载，无可见开销。
+- 100 MB 的 `all`/`event-glob`/`by-event-json` 中每个分段都含可命中事件，
+  索引同样不能跳段；plain 与 `--index auto` 均在 1.67–1.77 s 噪声内，RSS
+  12–13 MB 持平。
+- `recent-window` 的 `--since` 落在时间线 95% 处，只与末段重叠；带索引时
+  跳过其余 5 段，中位耗时从 1667 ms 降到 267 ms（约 6.2×），输入吞吐从
+  60 MB/s 升到 374 MB/s。`TestStatsUsesSegmentIndexCache` 固定此时
+  `segments`/`bytes` 仍报告全部 6 段、输出与无索引逐字节一致。
+- `tail` 跟随轮转依赖轮询间隔与外部文件操作，没有稳定的微基准口径；其
+  rename+recreate（更大/等大偏移）与截断行为由
+  `TestTailFollowsRenameRecreateRotation` 与 `TestTailFollowsRotation` 锁定。
+- 本轮数字只作趋势记录，不进入 10% 门禁，也不更新 `baseline.json`。
+
+### 36.3 结论
+
+- T-52 `stats --index` 与 `tail` 轮转的契约矩阵/CLI 参考/指南覆盖完整；
+  修正 `docs/p2-query-hardening.md` 旧轮转描述并补齐 Python 缓存页交叉引用。
+- `bench/cli -suite stats` 为 `stats --index` 提供了多段可跳段的对照基准：
+  100 MB 5/6 跳段路径约 6.2× 加速，单段与不可跳段路径耗时/RSS 同档；
+  全部为趋势数据，不改变 `baseline.json`、运行时或 NDJSON `v:1`。

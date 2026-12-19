@@ -195,3 +195,37 @@ func TestGenerateDatasetDeterministic(t *testing.T) {
 		t.Fatalf("segment names differ: %s vs %s", fa[0], fb[0])
 	}
 }
+
+func TestStatsScenariosCoverIndexAndPlaceholders(t *testing.T) {
+	scenarios := statsScenarios("2026-12-12T00:01:00Z")
+	if len(scenarios) < 8 {
+		t.Fatalf("stats scenarios = %d, want indexed/plain pairs", len(scenarios))
+	}
+	names := map[string]bool{}
+	for _, sc := range scenarios {
+		if names[sc.name] {
+			t.Fatalf("duplicate stats scenario %q", sc.name)
+		}
+		names[sc.name] = true
+		args := expandFlags(sc.flags, "/data", "/unused.db")
+		if len(args) < 2 || args[0] != "--dir" || args[1] != "/data" {
+			t.Fatalf("%s args = %v, want --dir placeholder expanded first", sc.name, args)
+		}
+		joined := strings.Join(args, " ")
+		if strings.Contains(joined, "%DIR%") || strings.Contains(joined, "%DB%") {
+			t.Fatalf("%s left placeholder unexpanded: %v", sc.name, args)
+		}
+		indexed := strings.Contains(joined, "--index auto")
+		if indexed != strings.HasSuffix(sc.name, " --index auto") {
+			t.Fatalf("%s index flag mismatch: %v", sc.name, args)
+		}
+		if indexed && !names[strings.TrimSuffix(sc.name, " --index auto")] {
+			t.Fatalf("%s has no plain counterpart in %v", sc.name, names)
+		}
+	}
+	for _, want := range []string{"all", "all --index auto", "event-glob", "by-event-json", "recent-window", "recent-window --index auto"} {
+		if !names[want] {
+			t.Fatalf("missing stats scenario %q in %v", want, names)
+		}
+	}
+}
