@@ -145,6 +145,40 @@ if st.Rejected < 1 || !st.Closed {
 }
 ```
 
+## 扫描统计
+
+`QueryWithStats` / `ScanWithStats` 复用 `Query`/`Scan` 的扫描路径并返回
+`ScanStats`（`type ScanStats = tracekit.ScanStats`）。`Files` 是索引筛选后实际
+扫描的分段数，`IndexSkipped` 是索引跳过的分段数；`Lines`、`BadLines`、
+`Skipped`、`Matched` 分别统计完整非空行、坏行、`SkipBad` 忽略行与命中事件。
+空 `Dir`/`Files` 默认 runtime 目录，关闭后仍可读：
+
+```go
+rt, err := tracekitx.New("myapp", "./out")
+if err != nil { log.Fatal(err) }
+defer rt.Close()
+
+rt.Info("queue.enqueue", tracekitx.Int("len", 32))
+if err := rt.Flush(); err != nil { log.Fatal(err) }
+
+events, scan, err := rt.QueryWithStats(tracekit.QueryFilter{Event: "queue.*"})
+if err != nil { log.Fatal(err) }
+fmt.Printf("events=%d files=%d lines=%d matched=%d\n",
+    len(events), scan.Files, scan.Lines, scan.Matched)
+
+streamed, err := rt.ScanWithStats(tracekit.QueryFilter{Event: "queue.*"}, func(ev tracekitx.Event) error {
+    fmt.Println(ev.Name)
+    return nil
+})
+if err != nil { log.Fatal(err) }
+fmt.Printf("streamed=%d matched=%d\n", streamed.Lines, streamed.Matched)
+```
+
+`ScanWithStats(filter, nil)` 是 no-op；错误分别带 `tracekitx: query:` /
+`tracekitx: scan:` 前缀并保留 `errors.Is/As`，返回值保留出错前已累计的计数。
+字段与 Python `ScanStats`（snake_case）同名同义，`TestSDKCrossLanguageParity`
+逐组比较两端计数。
+
 ## 跨语言一致性（与 Python SDK 对照）
 
 仓库把“同一输入必须得到同一输出”的读侧契约定成两份共享 fixture：
@@ -152,8 +186,8 @@ if st.Rejected < 1 || !st.Closed {
 [`testdata/sdk-parity.json`](../../../testdata/sdk-parity.json) 提供查询、聚合、
 导出与 emit 用例。`parity_test.go` 会让 Go SDK 和 Python SDK
 （[`parity_probe.py`](../../python/tests/parity_probe.py)）各跑一遍，并逐项
-比较四类结果：query 命中的 span 序列、`Aggregate`/`AggregateGroups` 行、
-导出字节、emit 后的 `kv`。修改过滤/聚合/编码语义时，两端必须同时通过。
+比较四类结果：query 命中的 span 序列与同趟 `ScanStats` 计数、
+`Aggregate`/`AggregateGroups` 行、导出字节、emit 后的 `kv`。修改过滤/聚合/编码语义时，两端必须同时通过。
 
 下面这段 Go 代码与 Python README 的同名示例会打印同一批 span 与同一组聚合
 计数：
@@ -212,7 +246,8 @@ kv 字节数。规则与 Python SDK 对齐，详见
 - `Start(nil, ...)`、`EmitContext(nil, ...)`、`EndContext(nil)`、`TraceID(nil)`
   有定义且不 panic；`Start` 始终返回非 nil context。
 - `Close` 幂等；关闭后 emit 只计入 `Rejected`，`Flush` 返回 `ErrClosed`，
-  `Stats/Snapshot/Query/LastError` 仍可读。
+  `Stats/Snapshot/Query/LastError` 仍可读；`QueryWithStats`/`ScanWithStats`
+  与 `Query` 一样在关闭后仍可读。
 - `EmitError` 对 nil error 仍写事件但不追加 `error` 字段。
 - 配置错误统一满足 `errors.Is(err, ErrInvalidConfig)`；`Query` 错误带
   `tracekitx: query:` 前缀并保留底层错误链。

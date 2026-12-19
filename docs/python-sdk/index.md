@@ -76,7 +76,16 @@ by_event = reader.aggregate_groups(mode="count", group_by="event", top=10)
 print(p95.value, p95.samples, p95.skipped)
 for row in by_event:
     print(row.group, row.value)
+
+# 同一次扫描的计数：files/index_skipped/lines/bad_lines/skipped/matched
+events, stats = reader.query_with_stats(event="queue.*")
+print(len(events), stats.to_dict())
 ```
+
+需要流式处理并把计数留给进度/健康检查时用 `scan_with_stats`：返回
+`(Iterator[Event], ScanStats)`，统计随迭代推进更新，提前停止时只含已消费前缀。
+模块级 `query_with_stats`/`scan_with_stats` 与 `Tracer` 同名快捷方式参数同
+`query`/`scan`，字段与 Go `tracekitx.ScanStats` 保持同名同义（snake_case）。
 
 过滤语法与 Go `tracekit.QueryFilter` 一致：时间窗 `since`/`until`（RFC3339、
 Unix 时间或 `10m` 这类相对时间）、`min_level`/`levels`、`event` 通配、`kv`

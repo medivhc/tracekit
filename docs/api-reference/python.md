@@ -12,12 +12,12 @@
 from tracekit_embed import (
     AGG_CSV_HEADER, EVENT_CSV_HEADER, MAX_LINE_BYTES, VERSION,
     Config, Tracer, Reader, QueryFilter, KVFilter,
-    Event, ExportStats, AggResult, AggMode, Stats, Span, Level, Field,
+    Event, ExportStats, ScanStats, AggResult, AggMode, Stats, Span, Level, Field,
     Str, Int, Uint, Bool, Float, Dur,
     FieldBudget, EventCatalog, BudgetIssue,
     default_budget, load_event_catalog, parse_event_catalog, encoded_kv_bytes,
-    export, decode_line, bridge,
-    ErrClosed, ErrInvalidConfig, ExportError, BridgeError, QueryError, TracekitError,
+    export, decode_line, query_with_stats, scan_with_stats,
+    ErrClosed, ErrInvalidConfig, QueryError, TracekitError,
 )
 ```
 
@@ -77,6 +77,8 @@ Config(
 | `snapshot` | `() -> List[Dict]` | 内存 ring 内容 |
 | `reader` | `() -> Reader` | 绑定同一目录的读端 |
 | `query` / `scan` / `count` | `(**kw)` | 读侧快捷方式 |
+| `query_with_stats` | `(**kw) -> Tuple[List[Event], ScanStats]` | 与 `query` 同一趟扫描，额外返回计数 |
+| `scan_with_stats` | `(**kw) -> Tuple[Iterator[Event], ScanStats]` | 流式读端 + 随迭代更新的计数 |
 | `aggregate` | `(mode="avg", field="dur", **kw) -> AggResult` | 单组聚合 |
 | `aggregate_groups` | `(mode="count", field="dur", group_by="event", top=0, **kw)` | 分组聚合 |
 | `export` | `(dest, **kw) -> ExportStats` | 流式批量导出；等价于 `reader.export(...)` |
@@ -129,14 +131,17 @@ assert not [i for i in issues if not i.warning], issues
 | `files()` / `segments()` | `() -> List[str]` | 选中的分段 |
 | `filter` | `(**kw) -> QueryFilter` | 构造过滤器，参数同 `QueryFilter` |
 | `scan` | `(**kw) -> Iterator[Event]` | 流式读取 |
+| `scan_with_stats` | `(**kw) -> Tuple[Iterator[Event], ScanStats]` | 流式读取并返回同一次扫描的计数对象；计数随迭代推进更新 |
 | `query` / `events` | `(**kw) -> List[Event]` | 一次性读取 |
+| `query_with_stats` | `(**kw) -> Tuple[List[Event], ScanStats]` | 一次性读取并返回同一趟扫描的计数 |
 | `count` | `(**kw) -> int` | 命中数 |
 | `aggregate` | `(mode="avg", field="dur", **kw) -> AggResult` | 单组聚合 |
 | `aggregate_groups` | `(mode="count", field="dur", group_by="event", top=0, **kw)` | 分组聚合 |
 | `export` | `(dest, format="jsonl", gzip=False, columns=None, limit=0, overwrite=False, progress=None, **kw) -> ExportStats` | 流式导出到路径或可写流 |
 
-`Reader` 也可直接迭代（等价 `scan()`）。模块级 `query`、`scan`、`aggregate`、
-`aggregate_groups`、`export` 接受 `QueryFilter`、目录路径、文件序列或 `None`。
+`Reader` 也可直接迭代（等价 `scan()`）。模块级 `query`、`scan`、
+`query_with_stats`、`scan_with_stats`、`aggregate`、`aggregate_groups`、`export`
+接受 `QueryFilter`、目录路径、文件序列或 `None`。
 
 `Tracer.aggregate`/`Reader.aggregate` 与对应的 `*_groups` 的 `mode` 参数类型为
 `AggMode`（`Literal["count","sum","avg","p95"]`），返回类型固定为
@@ -191,7 +196,7 @@ KVFilter.parse("status>=500")
 | `default_segment_index_path(dir)` | 返回 `<dir>/.tracekit-index.json` |
 | `Reader.build_index` / `Reader.load_index` | 绑定读端的构建/加载快捷方式 |
 | `Reader.check_index` | 诊断缓存新鲜度，返回 `IndexCheck` |
-| `ScanStats` | 单次扫描计数：`files`、`index_skipped`、`lines`、`bad_lines`、`skipped`、`matched` |
+| `ScanStats` | 单次扫描计数：`files`、`index_skipped`、`lines`、`bad_lines`、`skipped`、`matched`；`to_dict()` 输出 snake_case 字典 |
 | `EventEncoder(stream, format="jsonl", columns=None)` | 流式编码器；`encode(event)`、`close()` |
 | `ExportStats` | `matched`、`written`、`skipped`、`bytes`、`errors`、`elapsed`；`to_dict()` |
 | `export(stream, f=None, **opts)` / `export(source, dest, **opts)` | 流式导出到任意文本/二进制流或路径；两种调用顺序都兼容 |
@@ -217,38 +222,13 @@ print(stats.written, stats.bytes, stats.skipped)
 索引与导出语义、失效规则和跨语言互操作见
 [Python SDK：段级索引缓存与流式批量导出](../python-sdk/cache-export.md)。
 
-### 3.5 SQLite 历史桥
-
-子模块 `tracekit_embed.bridge` 复用 Go `medivhc/tracekit/bridge` 的 SQLite
-schema v1（`PRAGMA user_version=1`）与 `ingest_state` 偏移语义；仅依赖标准库
-`sqlite3`。`Store` 打开时自动创建父目录和 schema，支持 `:memory:` 与 `file:`
-URI，也是上下文管理器（`close()` 幂等）。
-
-| 符号 | 说明 |
-| --- | --- |
-| `Store(path)` / `Store.open(path)` | 打开/创建数据库并确保 schema v1；更高 `user_version` 抛 `BridgeError` |
-| `Store.path` / `Store.close()` | 数据库路径（原样）/ 幂等关闭 |
-| `Store.sync(source, *, batch_size=512, seek_end=False)` | 单分段增量导入，返回 `SyncResult`；只消费完整换行行，坏行/空行/超长行推进 offset |
-| `Store.sync_dir(directory, *, batch_size=512, seek_end=False)` | 按文件名顺序导入目录下 `*.ndjson`，返回 `List[SyncResult]` |
-| `Store.rows(f=None, **kw)` | 流式产出 `Row(event, raw, source, line_no)`；过滤参数同 `QueryFilter`，忽略 `files/dir/index`，按 `(ts_ns, id)` 排序 |
-| `Store.scan(f=None, **kw)` / `Store.query(f=None, **kw)` | 只产出 `Event` 的流 / 列表快捷方式 |
-| `Store.sources()` | 每个已知源的 `SourceInfo(source, offset, size, line_no, updated_ns)` |
-| `Store.stats()` | `BridgeStats(path, sources, events, bytes, from_ns, to_ns, levels, events_by_name)`，带 `to_dict()` |
-| `SCHEMA_VERSION` / `DEFAULT_BATCH_SIZE` | `1` / `512` |
-| `SyncResult` | `source`、`offset`、`bytes`、`lines`、`inserted`、`duplicates`、`skipped`、`oversized`、`truncated`；`to_dict()` |
-
-```python
-from tracekit_embed.bridge import Store
-
-with Store("./trace.db") as store:
-    result = store.sync_dir("./out")
-    rows = list(store.rows(event="queue.*", kv="len>=64", limit=20))
-    print(result, rows[0].source, rows[0].line_no, store.stats().to_dict())
-```
-
-ingest 规则、与 CLI 的互操作及限制见
-[Python SDK：SQLite 历史桥](../python-sdk/bridge.md)；Go 侧 schema 与 CLI 见
-[SQLite 历史桥设计与 Go API](../p5-bridge.md)。
+`ScanStats` 由 `query_with_stats` / `scan_with_stats`（模块级、`Reader` 与
+`Tracer` 均有）返回，字段与 Go `tracekitx.ScanStats` 同名同义：`files` 为
+索引筛选后实际扫描的分段数，`index_skipped` 为索引跳过的分段数，`lines` 为
+完整非空物理行数，`bad_lines` 为畸形/超长行数，`skipped` 为 `skip_bad=True`
+静默忽略的子集，`matched` 为命中事件数。`scan_with_stats` 返回的迭代器是惰性的，
+`stats` 在消费过程中更新，提前停止时只反映已消费部分；严格模式下坏行/IO 错误
+在消费时抛 `QueryError`。`query_with_stats` 一次读取完成后返回完整计数。
 
 ## 4. 编解码与解析函数
 
@@ -264,6 +244,8 @@ ingest 规则、与 CLI 的互操作及限制见
 | `parse_level` / `try_parse_level` | `(value, default=Level.TRACE)` | 级别解析；后者非法时返回 `None` |
 | `match_event_name` / `match_event` / `match_kv` | 见签名 | 单事件/字段过滤 |
 | `select_files` | `(QueryFilter) -> List[str]` | 选择、去重并排序分段 |
+| `query_with_stats` | `(f=None, **kw) -> Tuple[List[Event], ScanStats]` | 一次性读取并返回同一趟扫描的计数 |
+| `scan_with_stats` | `(f=None, **kw) -> Tuple[Iterator[Event], ScanStats]` | 流式读取 + 随消费更新的计数 |
 | `export` | `(source, dest, **kw) -> ExportStats` | 顶层流式导出入口，参数同 `Reader.export` |
 | `new` | `(service="service", directory="./out") -> Tracer` | 最小写入入口 |
 | `rfc3339_ns` / `wire_id` | `(int) -> str` | 时间戳 / `0x` id 编码 |

@@ -866,6 +866,10 @@ class ScanStats:
     counts complete non-empty physical lines; ``bad_lines`` counts
     malformed/oversized lines and ``skipped`` counts the subset silently
     ignored because ``skip_bad`` was set.
+
+    Returned by :func:`query_with_stats` / :func:`scan_with_stats` and the
+    corresponding ``Reader``/``Tracer`` helpers. ``to_dict()`` uses snake_case
+    keys matching the field names.
     """
 
     files: int = 0
@@ -874,6 +878,16 @@ class ScanStats:
     bad_lines: int = 0
     skipped: int = 0
     matched: int = 0
+
+    def to_dict(self) -> Dict[str, int]:
+        return {
+            "files": self.files,
+            "index_skipped": self.index_skipped,
+            "lines": self.lines,
+            "bad_lines": self.bad_lines,
+            "skipped": self.skipped,
+            "matched": self.matched,
+        }
 
 
 def _glob_files(pattern: str) -> List[str]:
@@ -955,7 +969,7 @@ def scan(f: "Union[QueryFilter, str, os.PathLike[str], Sequence[Any], None]" = N
     return _scan(_coerce_filter(f, kwargs))
 
 
-def _scan(f: QueryFilter, stats: "Optional[ExportStats]" = None) -> Iterator[Event]:
+def _scan(f: QueryFilter, stats: "Optional[ScanStats]" = None) -> Iterator[Event]:
     matched = 0
     files = select_files(f)
     discovered = len(files)
@@ -963,8 +977,7 @@ def _scan(f: QueryFilter, stats: "Optional[ExportStats]" = None) -> Iterator[Eve
         files = f.index.filter_files(f, files)
     if stats is not None:
         stats.files = len(files)
-        if hasattr(stats, "index_skipped"):
-            stats.index_skipped = discovered - len(files)
+        stats.index_skipped = discovered - len(files)
     for path in files:
         for line_no, raw, too_long in _read_lines(path):
             if too_long:
@@ -999,6 +1012,38 @@ def _scan(f: QueryFilter, stats: "Optional[ExportStats]" = None) -> Iterator[Eve
                 stats.matched += 1
             if f.limit > 0 and matched >= f.limit:
                 return
+
+
+def scan_with_stats(
+    f: "Union[QueryFilter, str, os.PathLike[str], Sequence[Any], None]" = None,
+    **kwargs: Any,
+) -> Tuple[Iterator[Event], ScanStats]:
+    """Stream matching events together with the counters for that scan pass.
+
+    Returns ``(events, stats)``. ``events`` is lazy: ``stats`` is updated as
+    the iterator advances, so iterate it to completion before reading final
+    counts. Stopping early leaves the counters reflecting only the consumed
+    prefix, matching Go ``ScanWithStats`` when the callback stops early.
+
+    ``f`` and keyword filters accept the same forms as :func:`scan`.
+    """
+    stats = ScanStats()
+    return _scan(_coerce_filter(f, kwargs), stats), stats
+
+
+def query_with_stats(
+    f: "Union[QueryFilter, str, os.PathLike[str], Sequence[Any], None]" = None,
+    **kwargs: Any,
+) -> Tuple[List[Event], ScanStats]:
+    """Return matching events and the counters from the same scan pass.
+
+    Like Go ``Runtime.QueryWithStats``, this reads the events once and reports
+    ``files``/``index_skipped``/``lines``/``bad_lines``/``skipped``/``matched``
+    for that exact pass. Scan errors still raise :class:`QueryError`.
+    """
+    stats = ScanStats()
+    events = list(_scan(_coerce_filter(f, kwargs), stats))
+    return events, stats
 
 
 def query(f: "Union[QueryFilter, str, os.PathLike[str], Sequence[Any], None]" = None, **kwargs: Any) -> List[Event]:
@@ -1478,8 +1523,16 @@ class Reader:
     def scan(self, **kwargs: Any) -> Iterator[Event]:
         return scan(self.filter(**kwargs))
 
+    def scan_with_stats(self, **kwargs: Any) -> Tuple[Iterator[Event], ScanStats]:
+        """Stream matching events plus counters updated as the iterator runs."""
+        return scan_with_stats(self.filter(**kwargs))
+
     def query(self, **kwargs: Any) -> List[Event]:
         return query(self.filter(**kwargs))
+
+    def query_with_stats(self, **kwargs: Any) -> Tuple[List[Event], ScanStats]:
+        """Return matching events and counters from that scan pass."""
+        return query_with_stats(self.filter(**kwargs))
 
     def events(self, **kwargs: Any) -> List[Event]:
         """Alias for :meth:`query`; reads more naturally in scripts."""

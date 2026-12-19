@@ -11,19 +11,20 @@ version and remains `1`.
 
 ### Added
 
-- Python SQLite 历史桥（T-47，关闭 ROADMAP §2.1 第 4 条桥接能力缺口）：新增
-  `tracekit_embed.bridge`（`Store`、`SyncResult`、`SourceInfo`、`Row`、
-  `BridgeStats`、`SCHEMA_VERSION`、`DEFAULT_BATCH_SIZE`）与根导出
-  `BridgeError`。实现与 Go `bridge.Store` 共用的 schema v1、`ingest_state`
-  续传 offset 与 `UNIQUE(source, line_offset)` 幂等，支持 `sync`/`sync_dir`、
-  `seek_end`、坏行/空行/超长行跳过、截断重放、`rows`/`scan`/`query`（复用
-  `QueryFilter` 语义、`(ts_ns, id)` 排序与 `raw/source/line_no`）、
-  `sources()` 与 `stats()`。仅使用标准库 `sqlite3`，不改变 NDJSON `v:1`。
-  新增 `sdk/python/tests/test_bridge.py`、根目录 `python_bridge_test.go`
-  （`TestPythonBridgeInterop` 双向互操作）、可运行示例
-  `sdk/python/examples/bridge_demo.py` 与文档
-  [`docs/python-sdk/bridge.md`](docs/python-sdk/bridge.md)，同步 Python SDK
-  README、API 参考、`docs/p5-bridge.md` 与 ROADMAP 状态。
+- SDK 扫描统计入口（T-47）：Go `tracekitx` 新增 `ScanStats`
+  （`tracekit.ScanStats` 别名）与 `Runtime.QueryWithStats` /
+  `Runtime.ScanWithStats`；Python `tracekit_embed` 新增模块级与 `Reader`/`Tracer`
+  的 `query_with_stats` / `scan_with_stats`，并为 `ScanStats` 增加 `to_dict()`。
+  双端复用核心扫描路径并暴露同一组计数：`Files`/`files`（索引筛选后实际扫描
+  的分段）、`IndexSkipped`/`index_skipped`、`Lines`/`lines`、`BadLines`/
+  `bad_lines`、`Skipped`/`skipped`、`Matched`/`matched`；保持默认 runtime 目录、
+  关闭后可读、`limit`/`skip_bad` 语义，Go 错误前缀分别为 `tracekitx: query:` /
+  `tracekitx: scan:` 且保留底层错误链与出错前计数，Python 严格模式抛
+  `QueryError`、流式计数随迭代更新。新增
+  `sdk/go/tracekitx/scan_stats_test.go`、`sdk/python/tests/test_scan_stats.py`，
+  扩展 `TestSDKCrossLanguageParity` 对 17 组 query 逐组比较 `ScanStats`；同步
+  Go/Python API 参考、`docs/sdk-api-v0.5.md`、`docs/contract-matrix.md`、
+  两端 README 与缓存/导出文档；不改变 NDJSON `v:1` 或默认读写语义。
 - Python 基准脚本 JSON 契约统一（T-46）：`bench_read.py`、`bench_index.py`、
   `bench_emit.py` 新增 `--json`（stdout 单一 JSON、`allow_nan=False`、进度
   写 stderr）与 `--quick` 小负载模式，并内置命中数/段数/落盘计数不变量；

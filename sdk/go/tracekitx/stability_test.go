@@ -43,6 +43,8 @@ var (
 	_ func(*Runtime) error                                                                   = (*Runtime).Flush
 	_ func(*Runtime) []Event                                                                 = (*Runtime).Snapshot
 	_ func(*Runtime, tracekit.QueryFilter) ([]Event, error)                                  = (*Runtime).Query
+	_ func(*Runtime, tracekit.QueryFilter) ([]Event, tracekit.ScanStats, error)              = (*Runtime).QueryWithStats
+	_ func(*Runtime, tracekit.QueryFilter, func(Event) error) (tracekit.ScanStats, error)    = (*Runtime).ScanWithStats
 	_ func(*Runtime, tracekit.QueryFilter, string, string) (AggResult, error)                = (*Runtime).Aggregate
 	_ func(*Runtime, tracekit.QueryFilter, string, string, string, int) ([]AggResult, error) = (*Runtime).AggregateGroups
 	_ func(*Runtime) Stats                                                                   = (*Runtime).Stats
@@ -50,6 +52,9 @@ var (
 	_ func(*Runtime) uint64                                                                  = (*Runtime).Dropped
 	_ func(*Runtime) uint64                                                                  = (*Runtime).Rejected
 	_ func(*Runtime) error                                                                   = (*Runtime).Close
+
+	// ScanStats is the alias returned by QueryWithStats/ScanWithStats.
+	_ = func(s tracekit.ScanStats) ScanStats { return s }
 )
 
 func TestVersionMatchesModule(t *testing.T) {

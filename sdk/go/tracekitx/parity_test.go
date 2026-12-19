@@ -78,11 +78,21 @@ type parityEmitSpec struct {
 	KV    map[string]any `json:"kv"`
 }
 
+type parityScanStats struct {
+	Files        int   `json:"files"`
+	IndexSkipped int   `json:"index_skipped"`
+	Lines        int64 `json:"lines"`
+	BadLines     int64 `json:"bad_lines"`
+	Skipped      int64 `json:"skipped"`
+	Matched      int64 `json:"matched"`
+}
+
 type parityProbe struct {
-	Query     map[string][]string       `json:"query"`
-	Aggregate map[string][]parityAggRow `json:"aggregate"`
-	Export    map[string]string         `json:"export"`
-	Emit      parityEmit                `json:"emit"`
+	Query      map[string][]string        `json:"query"`
+	QueryStats map[string]parityScanStats `json:"query_stats"`
+	Aggregate  map[string][]parityAggRow  `json:"aggregate"`
+	Export     map[string]string          `json:"export"`
+	Emit       parityEmit                 `json:"emit"`
 }
 
 type parityEmit struct {
@@ -286,6 +296,28 @@ func TestSDKCrossLanguageParity(t *testing.T) {
 				}
 				if py := probe.Query[tc.ID]; !sdkSameStrings(got, py) {
 					t.Fatalf("Go query = %v, Python query = %v", got, py)
+				}
+
+				statsEvents, stats, err := rt.QueryWithStats(f)
+				if err != nil {
+					t.Fatalf("Go QueryWithStats: %v", err)
+				}
+				if statsGot := parityImportIDs(statsEvents, bySpan); !sdkSameStrings(got, statsGot) {
+					t.Fatalf("Go QueryWithStats events = %v, Query = %v", statsGot, got)
+				}
+				goStats := parityScanStats{
+					Files:        stats.Files,
+					IndexSkipped: stats.IndexSkipped,
+					Lines:        stats.Lines,
+					BadLines:     stats.BadLines,
+					Skipped:      stats.Skipped,
+					Matched:      stats.Matched,
+				}
+				if py, ok := probe.QueryStats[tc.ID]; !ok || goStats != py {
+					t.Fatalf("Go scan stats = %+v, Python scan stats = %+v", goStats, py)
+				}
+				if goStats.Matched != int64(len(got)) {
+					t.Fatalf("scan stats matched = %d, query events = %d", goStats.Matched, len(got))
 				}
 			})
 		}

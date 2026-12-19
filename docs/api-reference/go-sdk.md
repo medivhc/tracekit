@@ -75,8 +75,20 @@ nil 或禁用 runtime 上都是 no-op。
 | `Dropped` / `Rejected` | `() uint64` | ring 丢弃数 / 关闭后拒绝数 |
 | `Snapshot` | `() []Event` | ring 当前内容 |
 | `Query` | `(tracekit.QueryFilter) ([]Event, error)` | 读取分段；`Dir` 为空时默认 runtime 目录；`RequireDir` 可把缺失目录变成错误 |
+| `QueryWithStats` | `(tracekit.QueryFilter) ([]Event, ScanStats, error)` | 与 `Query` 同一趟扫描，额外返回本次 `ScanStats`；空过滤器默认 runtime 目录；关闭后仍可读 |
+| `ScanWithStats` | `(tracekit.QueryFilter, func(Event) error) (ScanStats, error)` | 流式回调扫描并返回计数；`fn == nil` 为 no-op；关闭后仍可读 |
 | `Aggregate` | `(tracekit.QueryFilter, mode, field string) (AggResult, error)` | 单组 `count`/`sum`/`avg`/`p95`；空过滤器默认 runtime 目录；流式扫描 |
 | `AggregateGroups` | `(tracekit.QueryFilter, mode, field, groupBy string, top int) ([]AggResult, error)` | 按 `level`/`event`/`trace`/`span`/`parent`/`kv:KEY` 分组；`top>0` 截断 |
+
+`ScanStats`（`type ScanStats = tracekit.ScanStats`）拆分一次扫描的计数：
+`Files` 是索引筛选后实际扫描的分段数，`IndexSkipped` 是索引跳过的分段数
+（`Files + IndexSkipped` 等于发现的分段数）；`Lines` 为完整非空物理行数，
+`BadLines` 为畸形/超长行数，`Skipped` 为 `SkipBad` 静默忽略的坏行数，
+`Matched` 为命中并交给调用方的事件数。坏行、回调错误或 I/O 错误时返回值中
+保留错误前已累计的计数；`QueryWithStats` 错误带 `tracekitx: query:`，并用
+`%w` 保留底层 `errors.Is/As` 链，`ScanWithStats` 使用 `tracekitx: scan:`。
+非索引扫描的 `IndexSkipped` 为 0。统计字段与 Python `ScanStats` 同名同义
+（Python 使用 snake_case）。
 
 `Aggregate` 与 `AggregateGroups` 是 v0.4 引入、v0.5 保持的加法 API，输出字段与 CLI
 `tracekit query --agg --format json-array`、Python `AggResult` 一致；`count`
@@ -140,6 +152,7 @@ panic 记录 `http.request.panic` 后重新抛出。完整字段见
 | --- | --- |
 | `Level`、`Span`、`Field`、`Stats`、`Event` | `tracekit` |
 | `QueryFilter`、`KVFilter` | `tracekit` 读侧过滤类型 |
+| `ScanStats` | `tracekit.ScanStats` 别名；`QueryWithStats`/`ScanWithStats` 返回，字段 `Files`/`IndexSkipped`/`Lines`/`BadLines`/`Skipped`/`Matched` |
 | `AggResult` | 聚合结果行：`Agg`、`Field`、`GroupBy`、`Group`、`Events`、`Samples`、`Skipped`、`Value`；JSON 与 CLI/Python 对齐 |
 | `AggCount` / `AggSum` / `AggAvg` / `AggP95` | 聚合模式常量，值分别为 `count`/`sum`/`avg`/`p95` |
 | `Backend`、`BackendConfig`、`Sink`、`NDJSONBackend`、`SinkStats`、`SinkStatser` | `tracekit` 存储后端 |

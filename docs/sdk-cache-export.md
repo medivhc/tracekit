@@ -171,8 +171,9 @@ print(check.ok, check.fresh, check.stale, check.missing, check.untracked)
 ```
 
 `check` 只检查所选目录内的分段，不会把覆盖其他目录的缓存误报为 `missing`；
-`ScanWithStats` 的 `IndexSkipped`（Python 为 `index_skipped`）同时给出本次
-查询实际被索引跳过的分段数，`Files + IndexSkipped` 等于发现的全部分段。
+`ScanWithStats` / `QueryWithStats` 的 `IndexSkipped`（Python 为 `index_skipped`，
+入口为 `query_with_stats`/`scan_with_stats`）同时给出本次查询实际被索引跳过的
+分段数，`Files + IndexSkipped` 等于发现的全部分段。
 
 ## 2. 流式批量导出
 
