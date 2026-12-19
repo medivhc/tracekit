@@ -114,7 +114,7 @@ func (a *aggAccumulator) finish(mode string) {
 // counts events. With groupBy set it returns one row per group, sorted by
 // value descending and then group key ascending; top > 0 truncates the rows.
 func aggregateQuery(f tracekit.QueryFilter, stdin io.Reader, useStdin bool,
-	mode, field, groupBy string, top int) ([]aggResult, error) {
+	mode, field, groupBy string, top int) ([]aggResult, tracekit.ScanStats, error) {
 	if mode == "count" {
 		// Count is field-independent; omit the field label so output does not
 		// imply that a numeric value was reduced.
@@ -122,16 +122,16 @@ func aggregateQuery(f tracekit.QueryFilter, stdin io.Reader, useStdin bool,
 	}
 	if groupBy == "" {
 		acc := &aggAccumulator{res: aggResult{Agg: mode, Field: field}}
-		err := eachEvent(f, stdin, useStdin, func(ev tracekit.Event) error {
+		stats, err := eachEventWithStats(f, stdin, useStdin, func(ev tracekit.Event) error {
 			acc.add(mode, field, ev)
 			return nil
 		})
 		acc.finish(mode)
-		return []aggResult{acc.res}, err
+		return []aggResult{acc.res}, stats, err
 	}
 
 	groups := make(map[string]*aggAccumulator)
-	err := eachEvent(f, stdin, useStdin, func(ev tracekit.Event) error {
+	stats, err := eachEventWithStats(f, stdin, useStdin, func(ev tracekit.Event) error {
 		key := groupKey(ev, groupBy)
 		acc := groups[key]
 		if acc == nil {
@@ -160,7 +160,7 @@ func aggregateQuery(f tracekit.QueryFilter, stdin io.Reader, useStdin bool,
 	if top > 0 && len(results) > top {
 		results = results[:top]
 	}
-	return results, err
+	return results, stats, err
 }
 
 // numericValue accepts the JSON number types produced by DecodeLine plus a

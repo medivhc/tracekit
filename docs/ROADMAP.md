@@ -53,6 +53,13 @@
 > 历史查询与统计，关闭 §2.1 第 4 条“桥接能力不对等”。实现只用标准库
 > `sqlite3`，Go/Python 可双向读写同一数据库；见
 > [Python SDK：SQLite 历史桥](python-sdk/bridge.md) 与 `TestPythonBridgeInterop`。
+>
+> **T-48 CLI 扫描计数对等（2026-12-19）**：`tracekit query --stats` 将
+> `ScanStats` 同义的 `files`/`index_skipped`/`lines`/`bad_lines`/`skipped`/
+> `matched` 作为一行 JSON 写到 stderr，stdout 与既有格式/聚合/limit/索引行为
+> 保持不变；关闭 [契约矩阵 §1.2](contract-matrix.md#12-v05-读侧加法扫描计数)
+> 中 CLI 的 `N/A` 缺口。见 [CLI API 参考](api-reference/cli.md) 与
+> [query CLI 实战指南](query-cli-guide.md)。
 
 ## 2. T-27 迭代：SDK 缓存与批量导出
 

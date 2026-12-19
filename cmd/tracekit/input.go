@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -39,16 +40,33 @@ func (o *filterOptions) claimStdin() (bool, error) {
 
 // eachEvent streams matching events from either segment files or stdin.
 func eachEvent(f tracekit.QueryFilter, stdin io.Reader, useStdin bool, fn func(tracekit.Event) error) error {
+	_, err := eachEventWithStats(f, stdin, useStdin, fn)
+	return err
+}
+
+// eachEventWithStats is eachEvent plus the ScanStats counters for the pass.
+// File scans delegate to tracekit.ScanWithStats so the CLI reports the same
+// numbers as the Go/Python SDKs. Stdin has no segment file, so its Files and
+// IndexSkipped stay zero while line/match counters track what was consumed.
+func eachEventWithStats(f tracekit.QueryFilter, stdin io.Reader, useStdin bool,
+	fn func(tracekit.Event) error) (tracekit.ScanStats, error) {
 	if !useStdin {
-		return tracekit.Scan(f, fn)
+		return tracekit.ScanWithStats(f, fn)
 	}
-	return scanStdin(stdin, f, fn)
+	return scanStdinWithStats(stdin, f, fn)
 }
 
 // scanStdin decodes NDJSON from r and applies the same MatchEvent rules as the
 // file path. Unlike a segment being written, EOF on a pipe is final, so a last
 // line without a newline is still decoded.
 func scanStdin(r io.Reader, f tracekit.QueryFilter, fn func(tracekit.Event) error) error {
+	_, err := scanStdinWithStats(r, f, fn)
+	return err
+}
+
+func scanStdinWithStats(r io.Reader, f tracekit.QueryFilter,
+	fn func(tracekit.Event) error) (tracekit.ScanStats, error) {
+	var stats tracekit.ScanStats
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 64<<10), maxStdinLineBytes)
 	line := 0
@@ -59,31 +77,58 @@ func scanStdin(r io.Reader, f tracekit.QueryFilter, fn func(tracekit.Event) erro
 		if len(raw) == 0 {
 			continue
 		}
+		stats.Lines++
 		ev, err := tracekit.DecodeLine(raw)
 		if err != nil {
+			stats.BadLines++
 			if f.SkipBad {
+				stats.Skipped++
 				continue
 			}
-			return fmt.Errorf("stdin:%d: %w", line, err)
+			return stats, fmt.Errorf("stdin:%d: %w", line, err)
 		}
 		if !tracekit.MatchEvent(f, ev) {
 			continue
 		}
 		if err := fn(ev); err != nil {
-			return err
+			return stats, err
 		}
 		matched++
+		stats.Matched++
 		if f.Limit > 0 && matched >= f.Limit {
-			return nil
+			return stats, nil
 		}
 	}
 	if err := sc.Err(); err != nil {
 		if errors.Is(err, bufio.ErrTooLong) {
-			return fmt.Errorf("stdin:%d: line exceeds %d bytes", line+1, maxStdinLineBytes)
+			stats.BadLines++
+			return stats, fmt.Errorf("stdin:%d: line exceeds %d bytes", line+1, maxStdinLineBytes)
 		}
-		return err
+		return stats, err
 	}
-	return nil
+	return stats, nil
+}
+
+// queryScanStats is the JSON shape printed by "tracekit query --stats". Its
+// snake_case keys match Python ScanStats.to_dict() and the other CLI JSON.
+type queryScanStats struct {
+	Files        int   `json:"files"`
+	IndexSkipped int   `json:"index_skipped"`
+	Lines        int64 `json:"lines"`
+	BadLines     int64 `json:"bad_lines"`
+	Skipped      int64 `json:"skipped"`
+	Matched      int64 `json:"matched"`
+}
+
+func writeQueryScanStats(w io.Writer, stats tracekit.ScanStats) error {
+	return json.NewEncoder(w).Encode(queryScanStats{
+		Files:        stats.Files,
+		IndexSkipped: stats.IndexSkipped,
+		Lines:        stats.Lines,
+		BadLines:     stats.BadLines,
+		Skipped:      stats.Skipped,
+		Matched:      stats.Matched,
+	})
 }
 
 // valueFlags lists query flags that consume the following argument. A "-" that
