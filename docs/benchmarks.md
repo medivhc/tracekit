@@ -1,6 +1,6 @@
 # tracekit 性能基准
 
-> 测量日期：2026-12-12（历史基线）/ 2026-12-13 至 2026-12-14（P24、P44、P44-B、P44-C、P32、T-30、T-31、T-32、T-33、T-34、T-36、T-37、T-43、P47）　代码：`main`；T-46/T-51/T-52/T-53/T-54 契约补充：2026-12-19
+> 测量日期：2026-12-12（历史基线）/ 2026-12-13 至 2026-12-14（P24、P44、P44-B、P44-C、P32、T-30、T-31、T-32、T-33、T-34、T-36、T-37、T-43、P47）　代码：`main`；T-46/T-51/T-52/T-53/T-54/T-55 契约补充：2026-12-19/2026-12-20
 > （含 T-08/T-09）+ T-14
 > 版本：v0.5.0（数值基线见各节日期）　目的：给出可复现的 ring 写入、并发、查询 QPS、SDK 与
 > CLI 端到端基线；绝对耗时是趋势数据，不是 CI 门槛。
@@ -3399,9 +3399,11 @@ go run ./bench/cli -dir /tmp/tracekit-stats-bench -suite stats -count 3
   跳过其余 5 段，中位耗时从 1667 ms 降到 267 ms（约 6.2×），输入吞吐从
   60 MB/s 升到 374 MB/s。`TestStatsUsesSegmentIndexCache` 固定此时
   `segments`/`bytes` 仍报告全部 6 段、输出与无索引逐字节一致。
-- `tail` 跟随轮转依赖轮询间隔与外部文件操作，没有稳定的微基准口径；其
+- `tail` 完整跟随轮转依赖轮询间隔与外部文件操作，没有稳定的端到端微基准口径；
   rename+recreate（更大/等大偏移）与截断行为由
   `TestTailFollowsRenameRecreateRotation` 与 `TestTailFollowsRotation` 锁定。
+  T-55 为同 inode 原地重写回涨检测补充了隔离的 64 字节指纹读取微基准（见 §38），
+  完整跟随与告警路径仍由集成测试锁定。
 - 本轮数字只作趋势记录，不进入 10% 门禁，也不更新 `baseline.json`。
 
 ### 36.3 结论
@@ -3509,3 +3511,81 @@ go test -run '^$' -bench 'Benchmark(Scan|ScanFiltered|ScanHeaderReject|ScanFilte
 - 新增基准覆盖 0% 头部命中与头部+`kv` 过滤，连同既有 10% 过滤基准共同锁定
   延迟解码的分配收益；不改变运行时、SQLite schema v1、NDJSON `v:1` 或
   `baseline.json`。
+
+## 38. T-54/T-55 `tail` 原地重写回涨指纹文档/契约矩阵复核与基准
+
+> 日期：2026-12-20；T-54 实现基于 `origin/main@f7bfbf7`（分支 `t54-next`），
+> T-55 复核基于 `origin/main@fc88e28`（分支 `t55-par-sdk`）。环境 Go 1.23.1 /
+> Linux 5.15（i7-12700，20 逻辑核）。范围：复核 `tail` 按旧偏移前 64 字节指纹
+> 识别 `copytruncate` 原地重写回涨的文档与契约矩阵覆盖，恢复被并行 squash 合并
+> 覆盖的 T-54 记录，并补指纹读取微基准；不改变运行时、tail 输出格式、
+> NDJSON `v:1`、SQLite schema v1 或 `baseline.json`。
+
+### 38.1 T-54 实现与等价性（恢复记录）
+
+> 说明：T-54-next 的 `CHANGELOG` 条目与 `docs/contract-matrix.md` T-52/T-54
+> 跟随行在并行 squash 合并 `fc88e28` 中被 T-54-par-sdk 的延迟解码记录覆盖；
+> T-55 恢复这两处记录并复核其余 T-54 文档。
+
+`cmd/tracekit/tail.go` 为每个分段状态 `tailFileState` 增加 `tail []byte`，保存
+最后读取偏移前最多 `tailFingerprintBytes = 64` 字节；初次快照/`-n 0` 与每轮
+`readChunk` 推进偏移后调用 `readTailFingerprint`（只打开文件、`ReadAt` 最后
+64 字节）。轮询时先判 `os.SameFile`（rename+recreate，含新文件更大/等大）与
+`info.Size() < off`（截断），再在偏移大于 0、已有指纹且文件增长或 mtime 变化时
+比较旧偏移前指纹；内容变化即从偏移 0 重读并输出
+`tracekit tail: <path> rewritten in place, restarting at 0`，正常追加前缀不变
+不触发；文件被替换/变短/截断时清空旧指纹，重读后刷新指纹。`tail` 输出格式、
+过滤、stderr 其他告警与 NDJSON `v:1` 均不变。
+
+`TestTailFollowsCopyTruncateRegrow` 覆盖同 inode 原地截断并重写为更多行（回涨到
+旧偏移以上）后从 0 重读、stderr 告警、后续追加仍跟随、每个事件仅输出一次；
+`TestTailFollowsRenameRecreateRotation` 继续覆盖 rename+recreate 更大/等大与
+截断，`TestTailFollowsRotation` 覆盖常规追加/新建分段。
+
+### 38.2 T-55 文档与契约矩阵复核
+
+- 发现并恢复 `fc88e28` 覆盖的两处 T-54-next 记录：`CHANGELOG.md` 的
+  `tail` 原地重写/回涨条目，以及 `docs/contract-matrix.md` §2
+  “CLI-only 查询优化与跟随：`stats --index` / `tail` 轮转（T-52/T-54）”行
+  （含 `TestTailFollowsCopyTruncateRegrow` 与回涨/等长/告警/不重复输出语义）。
+- `docs/api-reference/cli.md` §4、`docs/query-cli-guide.md` 跟随说明、
+  `docs/query-stats-tail-agg.md` §2、`docs/p2-query-hardening.md` §3/§4、
+  `README.md` 与 `docs/ROADMAP.md` 已写明 `copytruncate` 回涨按 64 字节指纹识别
+  并从 0 重读；修正 `docs/p1-query-extras.md` §4.2 仍只写 `size < offset` 截断的
+  旧描述，补上 rename+recreate 与同 inode 回涨/等长触发条件。
+- `tail` 是 CLI-only 能力，Go/Python SDK 不新增 API；`docs/contract-matrix.md`
+  §3 第 8 条与 `docs/sdk-py-contract.md` 的“tail 只在 CLI”边界不变，无需修改
+  wire 或 SDK 文档语义。
+
+### 38.3 T-55 新增基准：64 字节指纹读取
+
+[`cmd/tracekit/tail_bench_test.go`](../cmd/tracekit/tail_bench_test.go) 新增
+`BenchmarkReadTailFingerprint`，在 4 KiB 与 16 MiB（SDK 默认分段大小）稀疏文件
+末尾 64 字节写入非零标记后反复调用 `readTailFingerprint`，验证指纹读取成本不随
+分段大小增长且不扫描整个文件：
+
+```bash
+go test ./cmd/tracekit -run '^$' -bench '^BenchmarkReadTailFingerprint$' \
+  -benchmem -benchtime=300ms -count=5
+```
+
+本机 5 轮结果：
+
+| 子基准 | 文件大小 | 中位耗时（范围） | B/op | allocs/op |
+| --- | ---: | ---: | ---: | ---: |
+| `BenchmarkReadTailFingerprint/4KiB` | 4 KiB | 2094 ns（2058–2172） | 248 | 4 |
+| `BenchmarkReadTailFingerprint/16MiB` | 16 MiB | 2110 ns（2101–2192） | 248 | 4 |
+
+- 两种分段大小的耗时/分配相同（约 2.1 µs、248 B/4 allocs 固定 `os.Open` +
+  `ReadAt` 开销），确认检测路径只读末尾 64 字节，不因分段变大而退化。
+- 该基准只测指纹读取本身，不替代 `TestTailFollowsCopyTruncateRegrow` 的轮询、
+  告警与不重复输出集成验证；绝对耗时仅作趋势记录，不进入 10% 门禁，也不更新
+  `baseline.json`。
+
+### 38.4 结论
+
+- T-54 `tail` 原地重写回涨的实现、文档与契约矩阵覆盖已复核；`fc88e28`
+  覆盖的 T-54-next `CHANGELOG` 与契约矩阵跟随行已恢复，`docs/p1-query-extras.md`
+  的旧截断描述已同步。
+- 新增 `BenchmarkReadTailFingerprint` 证明 64 字节指纹读取为 O(1) 固定开销；
+  不改变运行时、tail 输出、NDJSON `v:1` 或 `baseline.json`。

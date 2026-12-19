@@ -99,9 +99,9 @@ tracekit tail --dir ./traces --level warn --event '*drop*'
 ### 4.2 行为
 
 - 启动时读取目录内现有分段；`-n N`（默认 10）表示先输出“全部现有分段拼接后的最后 N 条匹配事件”；`-n 0` 不回溯。
-- 跟随阶段每 100ms 轮询一次（`--interval` 可调），按 `(size, offset)` 增量读取，不重复输出。
-- 自动发现轮转/新建的 `*.ndjson`：新文件从头读取（视为新事件）。
-- 文件被截断（size < offset）时从 0 重读，并输出一条 stderr 诊断，不中断。
+- 跟随阶段每 100ms 轮询一次（`--interval` 可调），按文件身份、`(size, offset)` 与偏移前 64 字节指纹增量读取，不重复输出。
+- 自动发现轮转/新建的 `*.ndjson`：新文件从头读取（视为新事件）；同路径被 rename+recreate 替换（即使新文件更大或等大）时从偏移 0 重读并在 stderr 告警。
+- 文件被截断（`size < offset`）或同一 inode 经 `copytruncate` 原地重写并回涨到旧偏移以上/等长（旧偏移前指纹变化）时从 0 重读并输出 stderr 诊断，不中断；正常追加不触发。
 - 输出为原始 NDJSON 行经解析/过滤后再编码，保证过滤后仍是合法 JSONL；不改变字段。
 - `SIGINT`/`SIGTERM` 优雅退出，exit 0。
 - 过滤条件与 `stats`/`query` 一致；`--since` 在 tail 中表示“只输出该时间之后的事件”，`--until` 到点后自然过滤掉后续事件。
