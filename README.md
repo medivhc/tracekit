@@ -507,7 +507,7 @@ emit/查询/Python SDK/SQLite 桥的实测数据见 [docs/benchmarks.md](docs/be
 P17 固定负载集可一条命令复跑 ingest/query：`go run ./bench/iter -count 5`。
 query CLI 的 10 MB/100 MB 端到端耗时与 RSS 可用
 `go run ./bench/cli -count 7` 复现；SQLite 桥 `bridge query` 的同类端到端基准
-（含 `--stats`、`--raw`、过滤与 limit）用
+（含 `--stats`、`--raw`、过滤、limit 与六种输出格式）用
 `go run ./bench/cli -suite bridge -count 3` 复现。
 
 ## 健壮性与关闭语义

@@ -123,11 +123,11 @@ func TestGenerateDatasetKeepsForeignSegments(t *testing.T) {
 
 func TestBridgeScenariosCoverStatsRawAndPlaceholders(t *testing.T) {
 	scenarios := bridgeScenarios("2026-12-12T00:00:00Z")
-	if len(scenarios) < 8 {
+	if len(scenarios) < 17 {
 		t.Fatalf("bridge scenarios = %d, want comprehensive coverage", len(scenarios))
 	}
 	names := map[string]bool{}
-	stats, raw := 0, 0
+	stats, raw, formats := 0, 0, map[string]int{}
 	for _, sc := range scenarios {
 		if names[sc.name] {
 			t.Fatalf("duplicate bridge scenario %q", sc.name)
@@ -151,6 +151,10 @@ func TestBridgeScenariosCoverStatsRawAndPlaceholders(t *testing.T) {
 		if strings.Contains(joined, "--raw") {
 			raw++
 		}
+		if i := strings.Index(joined, "--format "); i >= 0 {
+			format := strings.Fields(joined[i:])[1]
+			formats[format]++
+		}
 	}
 	if stats == 0 || raw == 0 {
 		t.Fatalf("bridge scenarios stats=%d raw=%d, want both covered", stats, raw)
@@ -158,6 +162,14 @@ func TestBridgeScenariosCoverStatsRawAndPlaceholders(t *testing.T) {
 	if !names["all"] || !names["all --stats"] || !names["limit-100"] ||
 		!names["limit-100 --stats"] || !names["raw-1000 --stats"] {
 		t.Fatalf("missing expected bridge scenarios: %v", names)
+	}
+	for _, format := range []string{"json-array", "csv", "text", "table", "logfmt"} {
+		if formats[format] == 0 {
+			t.Fatalf("bridge scenarios missing --format %s: %v", format, formats)
+		}
+	}
+	if !names["format-table-1000 --stats"] {
+		t.Fatalf("missing formatted --stats bridge scenario: %v", names)
 	}
 }
 

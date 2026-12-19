@@ -11,17 +11,17 @@ version and remains `1`.
 
 ### Added
 
-- CLI 查询优化与 tail 轮转跟随（T-52）：`tracekit stats` 新增
-  `--index PATH|auto`，复用 `tracekit index` 的段级缓存跳过不可能命中的分段，
-  `segments`/`bytes` 仍统计全部已发现分段，输出与无索引逐字节一致；索引缺失、
-  版本不匹配或 `--index auto` 缺 `--dir` 时在扫描前报错，与 `query --index`
-  一致。`tracekit tail` 改为按文件身份（`os.SameFile`）跟踪每个分段：同路径
-  rename+recreate 后无论新文件比旧偏移更大还是等大（大小检查会漏掉的两种情况）
-  都从偏移 0 重读并输出 stderr 告警，同一文件变短仍按截断重读，新分段从头读取。
-  新增 `TestStatsUsesSegmentIndexCache` 与 `TestTailFollowsRenameRecreateRotation`，
-  同步顶层 usage、CLI API 参考、query CLI 指南、`docs/query-stats-tail-agg.md`、
-  `docs/sdk-cache-export.md`、`docs/contract-matrix.md`、README 与
-  `docs/ROADMAP.md`；不改变无索引默认行为、tail 输出格式或 NDJSON `v:1`。
+- 文档契约与 `bridge query --format` 基准收尾（T-52）：契约矩阵 §1.2 的 SQLite
+  桥子表新增 T-51 输出格式行，§2 可执行用例表新增
+  `TestBridgeQueryFormatsMatchQueryOutput` 引用（六种格式与空结果逐字节对等、
+  别名/默认值、`--raw` 原样回放、冲突与非法格式在输出前失败、格式化
+  `--stats` 只写 stderr）。`bench/cli -suite bridge` 新增 `format-json-array-1000`、
+  `format-csv-1000`、`format-text-1000`、`format-table-1000`、
+  `format-logfmt-1000` 与 `format-table-1000 --stats` 六个场景，并扩展
+  `TestBridgeScenariosCoverStatsRawAndPlaceholders` 锁定格式/统计覆盖；实测与
+  复核记入 `docs/benchmarks.md` §35，同步 `bench/README.md`、`docs/p5-bridge.md`、
+  README 与 `docs/ROADMAP.md`；不改变运行时、SQLite schema v1、NDJSON `v:1`
+  或 `baseline.json`。
 - SQLite 历史桥 `QueryWithStats` 双端基准与文档复核（T-51）：
   `bridge/fixed_bench_test.go` 为过滤、精确事件、精确 `Levels` 集合与
   `limit=100` 路径补齐 plain/`QueryWithStats` 对照基准并断言候选行/命中计数；

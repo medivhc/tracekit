@@ -95,12 +95,13 @@ SQLite 历史桥复用同一 `ScanStats` 结构，但桥没有分段文件，坏
 逐字节一致；`--raw` 与显式 `--format` 互斥，`--stats` 在任意格式下只追加 stderr
 计数行。
 
-| 契约 | Go `bridge.Store` | Python `bridge.Store` | CLI `bridge query --stats` | 共享用例 / 备注 |
+| 契约 | Go `bridge.Store` | Python `bridge.Store` | CLI `bridge query` | 共享用例 / 备注 |
 | --- | --- | --- | --- | --- |
 | 一次性读取 | `QueryWithStats(filter, fn)` → `(int, ScanStats, error)` | `query_with_stats(...)` → `(List[Event], ScanStats)` | `bridge query --stats`；stdout 与默认/`--raw` 逐字节一致 | `fn` 回调与 Python 列表交付事件一致 |
 | 流式读取 | `QueryWithStats` 回调逐行交付 `Row` | `rows_with_stats` / `scan_with_stats` 惰性更新计数 | 无流式子命令（每次进程写完再退出） | Python 提前停止只含已消费前缀 |
 | 过滤与 limit | 精确 event/levels 下推减少候选行；`Limit` 命中后停止 | 同 | `--event`/`--level`/`--limit` 等同规则 | 空结果仍计数已扫描候选行 |
 | 错误计数 | 坏 raw 计入 `bad_lines` 并返回错误；回调错误保留已累计计数 | 坏 raw 抛 `QueryError`，`stats` 保留 `lines`/`bad_lines` | 严格错误退出码 `1`，stderr 仍写已累计计数；扫描前校验不写 | 描述见 `bridge/store_test.go` 与 `test_bridge.py` |
+| 输出格式（T-51） | N/A（返回 `Event`/`Row`，格式化由调用方或 `Export` 完成） | N/A（返回 `Event`/`Row`，格式化由调用方或 `export` 完成） | `--format jsonl\|json-array\|csv\|text\|table\|logfmt`（默认 `jsonl`）及别名；`--raw` 原样回放入库 NDJSON 行且与显式 `--format` 互斥 | 同一批事件与 `query --format` 逐字节一致；空结果输出表头/`[]`；冲突与非法格式在打开库前失败且 stdout 为空；`--stats` 任意格式只写 stderr |
 
 ## 2. 可执行用例
 
@@ -113,6 +114,7 @@ SQLite 历史桥复用同一 `ScanStats` 结构，但桥没有分段文件，坏
 | CLI-only 输出：`tail --format`（T-50） | [`cmd/tracekit/cli_test.go`](../cmd/tracekit/cli_test.go)：`TestTailFormatsMatchQueryOutput`、`TestTailFormatValidationAndJSONCompatibility`、`TestTailFormatProjectAttributionAndAliases`、`TestTailExplicitRawPreservesLine`、`TestTailFollowFormatTableWritesHeaderOnce` | 默认 `raw` 原样回放；`jsonl`/`text`/`table`/`logfmt` 与 `query` 对应格式逐字节一致；`--json` 别名/项目归属、冲突与非法格式在写出前失败、`table` 表头只写一次 |
 | CLI-only 查询优化与跟随：`stats --index` / `tail` 轮转（T-52） | [`cmd/tracekit/index_test.go`](../cmd/tracekit/index_test.go)：`TestStatsUsesSegmentIndexCache`；[`cmd/tracekit/cli_test.go`](../cmd/tracekit/cli_test.go)：`TestTailFollowsRenameRecreateRotation` | `stats --index auto/PATH` 与无索引输出逐字节一致、缺失缓存/缺 `--dir` 在扫描前报错；`tail` 按文件身份识别 rename+recreate（更大或等大）与截断并从 0 重读 |
 | SQLite 历史桥（T-49） | Go [`bridge/store_test.go`](../bridge/store_test.go)：`TestQueryWithStatsCountsCandidatesMatchesAndLimit`；Python [`sdk/python/tests/test_bridge.py`](../sdk/python/tests/test_bridge.py)：`test_query_stats_helpers`、`test_query_stats_counts_corrupt_raw_rows`；CLI [`cmd/tracekit/bridge_test.go`](../cmd/tracekit/bridge_test.go)：`TestBridgeQueryStatsMatchesQueryStdout`；双端互操作 [`python_bridge_test.go`](../python_bridge_test.go)：`TestPythonBridgeInterop` | 候选行/命中/limit/精确下推/空结果/回调错误/坏 raw 计数，CLI stdout 与默认及 `--raw` 逐字节一致、stderr 单行计数，Go/Python 共用 schema 与统计 |
+| SQLite 历史桥输出格式（T-51） | [`cmd/tracekit/bridge_test.go`](../cmd/tracekit/bridge_test.go)：`TestBridgeQueryFormatsMatchQueryOutput` | 六种格式 × 全量/过滤/空结果均与 `query --format` 逐字节一致；默认 `jsonl`、别名与大小写归一；`--raw` 原样回放；`--raw`+`--format` 与非法格式在输出前失败；`--format table --stats` 只追加 stderr 计数 |
 | 双端字段对齐 | [`wire_alignment_test.go`](../wire_alignment_test.go)：`TestPythonSDKNDJSONFieldAlignment` 让 Go/Python 各写一个分段，逐行比较顶层 key 顺序并用 `DecodeLine` 读回 |
 | 双端索引/导出互操作 | [`python_index_export_test.go`](../python_index_export_test.go)：`TestPythonIndexAndExportInterop` 验证 Python 建索引 Go 读取、Go 建索引 Python 读取，以及 Python/Go 导出的 JSONL 逐字节一致 |
 | 双端同输入同输出（parity） | [`sdk/go/tracekitx/parity_test.go`](../sdk/go/tracekitx/parity_test.go)：`TestSDKCrossLanguageParity` 用 [`testdata/sdk-parity.json`](../testdata/sdk-parity.json) 的 query/aggregate/export/emit 四组用例，分别跑 Go SDK 与 [`parity_probe.py`](../sdk/python/tests/parity_probe.py)，比较命中 id 序列、每次查询的 `ScanStats` 计数、聚合行、导出字节与 emit `kv` |

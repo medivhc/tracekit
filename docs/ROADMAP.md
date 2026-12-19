@@ -90,6 +90,13 @@
 > 契约矩阵 §2 补上 T-50 CLI-only `tail --format` 的可执行测试引用，保留 T-49
 > 桥统计语义与 T-50 基准文档一致性，实测见
 > [benchmarks.md](benchmarks.md) §34；不改变运行时、schema v1 或 NDJSON `v:1`。
+>
+> **T-52 SDK/文档/基准收尾（2026-12-19）**：承接 T-51，在契约矩阵 §1.2 桥子表
+> 补上 `bridge query --format` 输出格式行、§2 补上 T-51 格式对等可执行用例；
+> `bench/cli -suite bridge` 新增 `json-array`/`csv`/`text`/`table`/`logfmt`
+> 五种 `--limit 1000` 格式场景与 `table --stats` 对照，实测记入
+> [benchmarks.md](benchmarks.md) §35，并同步基准文档与桥设计页；不改变运行时、
+> schema v1、NDJSON `v:1` 或 `baseline.json`。
 
 > **T-52 stats 段索引与 tail 轮转跟随（2026-12-19）**：`tracekit stats` 新增
 > `--index PATH|auto`，复用 `tracekit index` 生成的段级缓存跳过不可能命中的分段，
