@@ -196,7 +196,10 @@ WAL、`busy_timeout=5000`、`synchronous=NORMAL`、`foreign_keys=ON` 在 `Open`
    全部 `--kv` 操作符（`!=`、`~`、数值/时长比较、存在性）。
 
 `event`/`level` 的现有索引因此可直接服务精确过滤；glob 模式仍留在解码后的
-`MatchEvent` 路径，保证与 NDJSON 查询结果一致。
+`MatchEvent` 路径，保证与 NDJSON 查询结果一致。Go `Store.QueryWithStats`
+（T-49）与 Python `rows_with_stats`/`scan_with_stats`/`query_with_stats` 返回同一
+套 `ScanStats` 计数；`tracekit bridge query --stats` 把 `files=0`、
+`index_skipped=0`、`skipped=0` 与候选行/解码失败/命中数写到 stderr，stdout 不变。
 
 因此与 NDJSON 查询的行为一致：时间边界含端点、`Limit` 在命中后停止、缺失字段
 的 `!=`/`!~` 语义相同。差异只有两点：

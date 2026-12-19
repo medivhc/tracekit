@@ -292,6 +292,33 @@ class QueryTest(BridgeTestBase):
             else self.store.query(**kwargs)
         return [event.name for event in events]
 
+    def test_query_stats_helpers(self):
+        from tracekit_embed import ScanStats
+
+        events, stats = self.store.query_with_stats(event="queue.*")
+        self.assertEqual([e.name for e in events], ["queue.drop", "queue.drop"])
+        self.assertIsInstance(stats, ScanStats)
+        self.assertEqual(stats.to_dict(), {
+            "files": 0, "index_skipped": 0, "lines": 4,
+            "bad_lines": 0, "skipped": 0, "matched": 2,
+        })
+
+        # Exact SQL pushdown reduces the candidate rows counted in lines.
+        events, exact = self.store.query_with_stats(event="http.request")
+        self.assertEqual(len(events), 2)
+        self.assertEqual((exact.lines, exact.matched), (2, 2))
+
+        # rows_with_stats and scan_with_stats update lazily as rows are read.
+        rows, row_stats = self.store.rows_with_stats(limit=2)
+        self.assertEqual((row_stats.lines, row_stats.matched), (0, 0))
+        self.assertEqual(next(rows).event.name, "http.request")
+        self.assertEqual((row_stats.lines, row_stats.matched), (1, 0))
+        rows.close()
+        iter_events, stream_stats = self.store.scan_with_stats(levels=["warn", "error"])
+        self.assertEqual([e.name for e in iter_events],
+                         ["http.request", "queue.drop"])
+        self.assertEqual((stream_stats.lines, stream_stats.matched), (2, 2))
+
     def test_filters_match_ndjson_semantics(self):
         self.assertEqual(self.names(event="http.*"),
                          ["http.request", "http.request"])

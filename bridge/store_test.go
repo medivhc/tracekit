@@ -403,3 +403,66 @@ func TestOpenCreatesParentDir(t *testing.T) {
 		t.Fatalf("database file not created: %v", err)
 	}
 }
+
+func TestQueryWithStatsCountsCandidatesMatchesAndLimit(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "seg.ndjson")
+	writeFile(t, path,
+		wireLine(1000, "info", "http.request", `"status":200`),
+		wireLine(2000, "warn", "http.request", `"status":404`),
+		wireLine(3000, "error", "queue.drop", `"len":7`),
+		wireLine(4000, "info", "queue.enqueue", `"len":3`),
+	)
+	store, err := Open(filepath.Join(dir, "trace.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if _, err := store.Sync(path, SyncOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	var seen []string
+	n, stats, err := store.QueryWithStats(tracekit.QueryFilter{Event: "http.*"}, func(row Row) error {
+		seen = append(seen, row.Event.Name)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 2 || len(seen) != 2 {
+		t.Fatalf("glob query n=%d seen=%v", n, seen)
+	}
+	if stats.Lines != 4 || stats.Matched != 2 || stats.BadLines != 0 ||
+		stats.Files != 0 || stats.IndexSkipped != 0 || stats.Skipped != 0 {
+		t.Fatalf("glob stats = %+v, want lines=4 matched=2", stats)
+	}
+
+	_, exact, err := store.QueryWithStats(tracekit.QueryFilter{Event: "http.request"}, func(Row) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if exact.Lines != 2 || exact.Matched != 2 {
+		t.Fatalf("exact pushdown stats = %+v, want lines=2 matched=2", exact)
+	}
+
+	_, limited, err := store.QueryWithStats(tracekit.QueryFilter{Limit: 2}, func(Row) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if limited.Lines != 2 || limited.Matched != 2 {
+		t.Fatalf("limit stats = %+v, want lines=2 matched=2", limited)
+	}
+
+	// A corrupt raw row is counted in BadLines and stops the pass.
+	if _, err := store.db.Exec(`UPDATE events SET raw = '{bad' WHERE event = 'http.request'`); err != nil {
+		t.Fatal(err)
+	}
+	_, broken, err := store.QueryWithStats(tracekit.QueryFilter{Event: "http.request"}, func(Row) error { return nil })
+	if err == nil {
+		t.Fatal("corrupt raw row: want decode error")
+	}
+	if broken.Lines != 1 || broken.BadLines != 1 || broken.Matched != 0 {
+		t.Fatalf("decode error stats = %+v", broken)
+	}
+}

@@ -182,3 +182,40 @@ func appendFileLine(t *testing.T, path, line string) {
 		t.Fatal(err)
 	}
 }
+
+func TestBridgeQueryStatsMatchesQueryStdout(t *testing.T) {
+	dir := t.TempDir()
+	writeSeg(t, dir, "tracekit-0001.ndjson", bridgeEventLines()...)
+	db := filepath.Join(t.TempDir(), "trace.db")
+	var out, errOut bytes.Buffer
+	if err := runBridge([]string{"sync", "--db", db, "--dir", dir}, &out, &errOut); err != nil {
+		t.Fatalf("bridge sync: %v (%s)", err, errOut.String())
+	}
+
+	base := []string{"query", "--db", db, "--event", "http.*"}
+	plainOut, plainErr := new(bytes.Buffer), new(bytes.Buffer)
+	if err := runBridge(base, plainOut, plainErr); err != nil {
+		t.Fatalf("plain bridge query: %v (%s)", err, plainErr.String())
+	}
+	if plainErr.Len() != 0 {
+		t.Fatalf("plain bridge query stderr = %q", plainErr.String())
+	}
+
+	statsOut, statsErr := new(bytes.Buffer), new(bytes.Buffer)
+	if err := runBridge(append(append([]string{}, base...), "--stats"), statsOut, statsErr); err != nil {
+		t.Fatalf("bridge query --stats: %v (%s)", err, statsErr.String())
+	}
+	if statsOut.String() != plainOut.String() {
+		t.Fatalf("--stats changed stdout:\nplain:\n%s\nwith stats:\n%s", plainOut.String(), statsOut.String())
+	}
+	got := decodeQueryStats(t, statsErr.String())
+	want := map[string]int64{
+		"files": 0, "index_skipped": 0, "lines": 3,
+		"bad_lines": 0, "skipped": 0, "matched": 2,
+	}
+	for key, value := range want {
+		if got[key] != value {
+			t.Fatalf("bridge --stats = %v, want %v", got, want)
+		}
+	}
+}

@@ -11,6 +11,15 @@ version and remains `1`.
 
 ### Added
 
+- SQLite 历史桥查询计数（T-49）：Go 新增 `bridge.Store.QueryWithStats`
+  （`Query` 复用同一实现），返回 `tracekit.ScanStats`；Python `Store` 新增
+  `rows_with_stats` / `scan_with_stats` / `query_with_stats`，计数语义与
+  `Reader` 的 `ScanStats` 对齐（`files`/`index_skipped` 恒为 0，`lines` 为 SQL
+  候选行解码数，`bad_lines` 为解码失败数，`skipped` 为 0，`matched` 为交付
+  命中数；桥无分段文件，坏行在 ingest 阶段已跳过）。CLI `bridge query` 新增
+  `--stats`，向 stderr 写一行同 schema JSON 计数，stdout 与既有 `--raw`/
+  过滤/limit 输出逐字节不变；扩展 Go/Python 桥单测与 CLI 测试，同步 CLI/
+  Python API 参考、`docs/p5-bridge.md` 与 `docs/python-sdk/bridge.md`。
 - CLI 扫描计数对等（T-48）：`tracekit query --stats` 在扫描结束后向 stderr 写一行
   JSON 扫描计数（`files`、`index_skipped`、`lines`、`bad_lines`、`skipped`、
   `matched`），复用核心 `ScanWithStats` 与同规则的 stdin 扫描，字段语义与 Go/Python

@@ -30,7 +30,7 @@ func runBridgeContext(ctx context.Context, args []string, stdout, stderr io.Writ
 
 Usage:
   tracekit bridge sync  --db FILE --dir DIR [--file SEG] [--from start|end] [--watch]
-  tracekit bridge query --db FILE [filter flags] [--limit N] [--raw]
+  tracekit bridge query --db FILE [filter flags] [--limit N] [--raw] [--stats]
   tracekit bridge stats --db FILE [--by level|event] [--top N] [--json]
   tracekit bridge info  --db FILE [--json]`)
 	}
@@ -48,7 +48,7 @@ Usage:
 		_, err := fmt.Fprint(stdout, `tracekit bridge - NDJSON to SQLite ingest and history query
 
   tracekit bridge sync  --db FILE --dir DIR [--file SEG] [--from start|end] [--watch]
-  tracekit bridge query --db FILE [filter flags] [--limit N] [--raw]
+  tracekit bridge query --db FILE [filter flags] [--limit N] [--raw] [--stats]
   tracekit bridge stats --db FILE [--by level|event] [--top N] [--json]
   tracekit bridge info  --db FILE [--json]
 
@@ -221,6 +221,7 @@ func runBridgeQuery(args []string, stdout, stderr io.Writer) error {
 	addFilterFlags(fs, &o)
 	limit := fs.Int("limit", 0, "maximum matches")
 	raw := fs.Bool("raw", false, "print the original NDJSON line instead of re-encoded events")
+	scanStats := fs.Bool("stats", false, "write bridge scan counters as one JSON line to stderr")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -248,7 +249,7 @@ func runBridgeQuery(args []string, stdout, stderr io.Writer) error {
 	if !*raw {
 		enc = json.NewEncoder(w)
 	}
-	_, err = store.Query(f, func(row bridge.Row) error {
+	_, stats, queryErr := store.QueryWithStats(f, func(row bridge.Row) error {
 		if *raw {
 			if _, err := w.WriteString(row.Raw); err != nil {
 				return err
@@ -257,8 +258,13 @@ func runBridgeQuery(args []string, stdout, stderr io.Writer) error {
 		}
 		return enc.Encode(&row.Event)
 	})
-	if err != nil {
-		return err
+	if *scanStats {
+		if err := writeQueryScanStats(stderr, stats); err != nil && queryErr == nil {
+			queryErr = err
+		}
+	}
+	if queryErr != nil {
+		return queryErr
 	}
 	return w.Flush()
 }
