@@ -73,6 +73,15 @@ func seededStore(b *testing.B, spec workload.Spec) *Store {
 	return store
 }
 
+func requireBridgeStats(b *testing.B, n int, stats tracekit.ScanStats, wantLines, wantMatched int) {
+	b.Helper()
+	if n != wantMatched || stats.Lines != int64(wantLines) ||
+		stats.Matched != int64(wantMatched) || stats.Files != 0 ||
+		stats.IndexSkipped != 0 || stats.BadLines != 0 || stats.Skipped != 0 {
+		b.Fatalf("matched=%d stats=%+v, want lines=%d matched=%d", n, stats, wantLines, wantMatched)
+	}
+}
+
 // BenchmarkBridgeQueryFixedWorkload reads the whole corpus back through the
 // SQLite and JSON decode path.
 func BenchmarkBridgeQueryFixedWorkload(b *testing.B) {
@@ -145,6 +154,33 @@ func BenchmarkBridgeQueryFilteredFixedWorkload(b *testing.B) {
 	b.ReportMetric(float64(b.N*spec.Events)/b.Elapsed().Seconds(), "events/s")
 }
 
+// BenchmarkBridgeQueryFilteredWithStatsFixedWorkload is the stats-aware
+// counterpart of the indexed level + exact event filtered path.
+func BenchmarkBridgeQueryFilteredWithStatsFixedWorkload(b *testing.B) {
+	spec := fixedCorpus(b)
+	store := seededStore(b, spec)
+	warn := tracekit.LevelWarn
+	f := tracekit.QueryFilter{MinLevel: &warn, Event: "http.request"}
+	want := 0
+	for i := 0; i < spec.Events; i++ {
+		s := workload.At(i)
+		if s.Level >= warn && s.Event == "http.request" {
+			want++
+		}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		n, stats, err := store.QueryWithStats(f, func(Row) error { return nil })
+		if err != nil {
+			b.Fatal(err)
+		}
+		requireBridgeStats(b, n, stats, want, want)
+	}
+	b.StopTimer()
+	b.ReportMetric(float64(b.N*spec.Events)/b.Elapsed().Seconds(), "events/s")
+}
+
 // BenchmarkBridgeQueryExactEventFixedWorkload measures an exact event name,
 // which is pushed into the indexed event column instead of decoding every row
 // that passes the level filter.
@@ -168,6 +204,31 @@ func BenchmarkBridgeQueryExactEventFixedWorkload(b *testing.B) {
 		if n != want {
 			b.Fatalf("matched = %d, want %d", n, want)
 		}
+	}
+	b.StopTimer()
+	b.ReportMetric(float64(b.N*spec.Events)/b.Elapsed().Seconds(), "events/s")
+}
+
+// BenchmarkBridgeQueryExactEventWithStatsFixedWorkload is the stats-aware
+// counterpart of exact-event pushdown.
+func BenchmarkBridgeQueryExactEventWithStatsFixedWorkload(b *testing.B) {
+	spec := fixedCorpus(b)
+	store := seededStore(b, spec)
+	f := tracekit.QueryFilter{Event: "http.request"}
+	want := 0
+	for i := 0; i < spec.Events; i++ {
+		if workload.At(i).Event == "http.request" {
+			want++
+		}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		n, stats, err := store.QueryWithStats(f, func(Row) error { return nil })
+		if err != nil {
+			b.Fatal(err)
+		}
+		requireBridgeStats(b, n, stats, want, want)
 	}
 	b.StopTimer()
 	b.ReportMetric(float64(b.N*spec.Events)/b.Elapsed().Seconds(), "events/s")
@@ -201,6 +262,32 @@ func BenchmarkBridgeQueryLevelsFixedWorkload(b *testing.B) {
 	b.ReportMetric(float64(b.N*spec.Events)/b.Elapsed().Seconds(), "events/s")
 }
 
+// BenchmarkBridgeQueryLevelsWithStatsFixedWorkload is the stats-aware
+// counterpart of exact-level-set pushdown.
+func BenchmarkBridgeQueryLevelsWithStatsFixedWorkload(b *testing.B) {
+	spec := fixedCorpus(b)
+	store := seededStore(b, spec)
+	f := tracekit.QueryFilter{Levels: []tracekit.Level{tracekit.LevelWarn, tracekit.LevelError}}
+	want := 0
+	for i := 0; i < spec.Events; i++ {
+		level := workload.At(i).Level
+		if level == tracekit.LevelWarn || level == tracekit.LevelError {
+			want++
+		}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		n, stats, err := store.QueryWithStats(f, func(Row) error { return nil })
+		if err != nil {
+			b.Fatal(err)
+		}
+		requireBridgeStats(b, n, stats, want, want)
+	}
+	b.StopTimer()
+	b.ReportMetric(float64(b.N*spec.Events)/b.Elapsed().Seconds(), "events/s")
+}
+
 // BenchmarkBridgeQueryLimit100FixedWorkload measures the early-exit path on
 // the indexed store.
 func BenchmarkBridgeQueryLimit100FixedWorkload(b *testing.B) {
@@ -217,6 +304,25 @@ func BenchmarkBridgeQueryLimit100FixedWorkload(b *testing.B) {
 		if n != 100 {
 			b.Fatalf("matched = %d, want 100", n)
 		}
+	}
+	b.StopTimer()
+	b.ReportMetric(float64(b.N)/b.Elapsed().Seconds(), "queries/s")
+}
+
+// BenchmarkBridgeQueryLimit100WithStatsFixedWorkload is the stats-aware
+// counterpart of the early-exit limit path.
+func BenchmarkBridgeQueryLimit100WithStatsFixedWorkload(b *testing.B) {
+	spec := fixedCorpus(b)
+	store := seededStore(b, spec)
+	f := tracekit.QueryFilter{Limit: 100}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		n, stats, err := store.QueryWithStats(f, func(Row) error { return nil })
+		if err != nil {
+			b.Fatal(err)
+		}
+		requireBridgeStats(b, n, stats, 100, 100)
 	}
 	b.StopTimer()
 	b.ReportMetric(float64(b.N)/b.Elapsed().Seconds(), "queries/s")

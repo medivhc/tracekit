@@ -242,8 +242,9 @@ Python `tracekit_embed.bridge.Store`（T-47）复用同一 schema、offset 与�
 带 `level>=warn` 索引预过滤时 2k 命中约 12 ms。T-48 将精确事件名与精确
 `Levels` 也下推到同一 SQL 路径（Go/Python 一致），Python 桥基准见
 `bench_bridge.py`；T-50 的 Go 固定负载与 CLI `bridge query --stats` 端到端
-基准见 [`docs/benchmarks.md`](benchmarks.md) §33；完整表格、batch 调优与磁盘
-占用见 [`docs/benchmarks.md`](benchmarks.md) §6 与 §32。
+基准见 [`docs/benchmarks.md`](benchmarks.md) §33；T-51 补齐 Go 固定负载与
+Python `bench_bridge.py` 的 plain/`*_with_stats` 对照，见 §34。完整表格、
+batch 调优与磁盘占用见 [`docs/benchmarks.md`](benchmarks.md) §6 与 §32。
 
 ## 9. 测试
 

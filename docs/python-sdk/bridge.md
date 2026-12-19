@@ -189,11 +189,13 @@ PYTHONPATH=sdk/python python3 sdk/python/bench/bench_bridge.py --quick --json
 
 默认 20k 事件 / 5 轮，`--quick` 为 2k 事件 / 1 轮；场景包括 `ingest-sync`、
 `query-all`、`query-filtered`（glob + `min_level`）、`query-exact`（精确事件
-下推）、`query-levels`（精确级别集合下推）、`query-limit100` 与 `stats`。
-`--json` 输出单一 JSON 文档（进度写 stderr），精确 schema 由
-`test_bench_json_contract.py` 锁定；实测数字与 Go 对照见
-[`docs/benchmarks.md`](../benchmarks.md) §32。绝对耗时只作趋势数据，不进入
-10% 门禁或 `baseline.json`。
+下推）、`query-levels`（精确级别集合下推）、`query-limit100`、`stats`，以及
+上述五种查询各自的 `-stats` 变体（调用 `query_with_stats` 并校验候选行
+`lines` 与命中 `matched`）。`--json` 输出单一 JSON 文档（进度写 stderr），
+精确 schema 由 `test_bench_json_contract.py` 锁定；实测数字、Go 对照与 T-49
+`QueryWithStats`/`query_with_stats` 的同档结论见
+[`docs/benchmarks.md`](../benchmarks.md) §32、§34。绝对耗时只作趋势数据，
+不进入 10% 门禁或 `baseline.json`。
 
 ## 8. 验证
 

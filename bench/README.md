@@ -47,7 +47,7 @@ JSON 文档，人类可读进度写 stderr）与 `--quick`（CI 冒烟的小负�
 | `bench_index.py` | `events`、`runs`、`segment_events`、`corpus`、`cases`、`index`、`ratios` | 窗口/全量 scan/export 开关、`build`/`load`、四个 off/on 比值 |
 | `bench_emit.py` | `cases`（`memory`/`persist`） | emitted/written/dropped/write_errors 与单轮耗时 |
 | `bench_sampling.py` | `count`、`runs`、`cases`、`ratios` | disabled/filtered/enabled 与三个比值 |
-| `bench_bridge.py` | `events`、`runs`、`corpus`、`cases` | SQLite 桥冷 `ingest-sync`、`query-all`/`query-filtered`/`query-exact`/`query-levels`/`query-limit100`、`stats` |
+| `bench_bridge.py` | `events`、`runs`、`corpus`、`cases` | SQLite 桥冷 `ingest-sync`、`query-all`/`query-filtered`/`query-exact`/`query-levels`/`query-limit100` 及各自 `-stats` 变体（校验 `ScanStats` 候选行/命中）、`stats` |
 
 `bench_read.py` 的 case 字段与 `bench_smoke.py` 的 `query.cases` 对齐为
 `hits`/`median_ms`/`min_ms`/`max_ms`/`throughput`/`unit`；`bench_index.py` 的
@@ -80,9 +80,11 @@ go run ./bench/cli -dir /tmp/tracekit-bridge-bench -suite bridge -count 3 -keep
 ```
 
 `bench_bridge.py --quick` 使用 2,000
-事件 / 1 轮（默认 20,000 事件 / 5 轮），覆盖冷 ingest 与预热查询。绝对耗时
-仍只是趋势数据，不写入 `baseline.json`；CLI `bridge` 套件实测见
-[`docs/benchmarks.md`](../docs/benchmarks.md) §33。
+事件 / 1 轮（默认 20,000 事件 / 5 轮），覆盖冷 ingest、预热查询及
+`query_with_stats` 对照（校验候选行与命中计数）。绝对耗时仍只是趋势数据，
+不写入 `baseline.json`；CLI `bridge` 套件实测见
+[`docs/benchmarks.md`](../docs/benchmarks.md) §33，Go/Python 固定负载与
+`*_with_stats` 对照见 §34。
 
 ## 刷新基线
 

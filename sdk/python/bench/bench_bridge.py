@@ -8,9 +8,11 @@ Builds the same deterministic 20k-event corpus as ``bench_read.py``, then
 measures cold ingest into a fresh SQLite database plus warm queries over a
 seeded database. ``query-filtered`` exercises event glob matching,
 ``query-exact`` exercises exact-event pushdown into SQL, and ``query-levels``
-covers the exact level set. Absolute numbers are trend data for
-``docs/benchmarks.md``, never CI thresholds. The ``--json`` document is
-consumed by dashboards and contract tests, so keep its shape stable.
+covers the exact level set. Each query shape also has a ``-stats`` variant
+that calls ``query_with_stats`` and verifies the returned ``ScanStats``
+candidate/match counters against the same corpus. Absolute numbers are trend
+data for ``docs/benchmarks.md``, never CI thresholds. The ``--json`` document
+is consumed by dashboards and contract tests, so keep its shape stable.
 """
 
 from __future__ import annotations
@@ -47,25 +49,58 @@ def _remove_db(path: str) -> None:
             pass
 
 
-def _expected_hits(events: int) -> Dict[str, int]:
+def _expected_counts(events: int) -> Dict[str, Dict[str, int]]:
+    """Return expected (hits, candidate lines) for each query shape."""
     warn_glob = 0
     warn_exact = 0
+    warn_plus = 0
     exact_levels = 0
     for index in range(events):
         level = _level(index)
         name, _ = _event(index)
-        warn_plus = _LEVEL_RANK[level] >= _LEVEL_RANK["warn"]
-        if warn_plus and name.startswith("http."):
-            warn_glob += 1
+        is_warn_plus = _LEVEL_RANK[level] >= _LEVEL_RANK["warn"]
+        if is_warn_plus:
+            warn_plus += 1
+            if name.startswith("http."):
+                warn_glob += 1
         if name == "http.request":
             warn_exact += 1
         if level in ("warn", "error"):
             exact_levels += 1
+    limited = min(100, events)
     return {
-        "query-filtered": warn_glob,
-        "query-exact": warn_exact,
-        "query-levels": exact_levels,
+        "query-all": {"hits": events, "lines": events},
+        # min_level=warn is pushed to SQL, so every warn+ row is a candidate;
+        # the event glob is applied after decode.
+        "query-filtered": {"hits": warn_glob, "lines": warn_plus},
+        # Exact event and exact levels sets are pushed to SQL, so candidate
+        # lines equal delivered matches.
+        "query-exact": {"hits": warn_exact, "lines": warn_exact},
+        "query-levels": {"hits": exact_levels, "lines": exact_levels},
+        "query-limit100": {"hits": limited, "lines": limited},
     }
+
+
+def _check_stats(
+    problems: List[str],
+    name: str,
+    hits: int,
+    stats: Any,
+    want: Dict[str, int],
+) -> None:
+    payload = stats.to_dict()
+    _fail(problems, hits == want["hits"],
+          "%s hits=%d want %d" % (name, hits, want["hits"]))
+    _fail(problems, payload.get("matched") == want["hits"],
+          "%s stats.matched=%r want %d"
+          % (name, payload.get("matched"), want["hits"]))
+    _fail(problems, payload.get("lines") == want["lines"],
+          "%s stats.lines=%r want %d"
+          % (name, payload.get("lines"), want["lines"]))
+    for field in ("files", "index_skipped", "skipped", "bad_lines"):
+        _fail(problems, payload.get(field) == 0,
+              "%s stats.%s=%r want 0"
+              % (name, field, payload.get(field)))
 
 
 def _ingest_case(
@@ -157,7 +192,7 @@ def main() -> int:
     _say("| --- | ---: | ---: | ---: |")
 
     problems: List[str] = []
-    expected = _expected_hits(args.events)
+    expected = _expected_counts(args.events)
     cases: Dict[str, Dict[str, Any]] = {}
     query_db = os.path.join(work, "bridge-query.db")
     _remove_db(query_db)
@@ -187,19 +222,43 @@ def main() -> int:
     store = Store(query_db)
     try:
         measurements = (
-            ("query-all", lambda: len(store.query()), "events"),
+            ("query-all", lambda: len(store.query()), "events", None),
+            ("query-all-stats", lambda: store.query_with_stats(), "events",
+             "query-all"),
             ("query-filtered",
              lambda: len(store.query(min_level="warn", event="http.*")),
-             "events"),
+             "events", None),
+            ("query-filtered-stats",
+             lambda: store.query_with_stats(min_level="warn", event="http.*"),
+             "events", "query-filtered"),
             ("query-exact", lambda: len(store.query(event="http.request")),
-             "events"),
+             "events", None),
+            ("query-exact-stats",
+             lambda: store.query_with_stats(event="http.request"),
+             "events", "query-exact"),
             ("query-levels",
-             lambda: len(store.query(levels=["warn", "error"])), "events"),
-            ("query-limit100", lambda: len(store.query(limit=100)), "queries"),
-            ("stats", lambda: store.stats().events, "queries"),
+             lambda: len(store.query(levels=["warn", "error"])), "events",
+             None),
+            ("query-levels-stats",
+             lambda: store.query_with_stats(levels=["warn", "error"]),
+             "events", "query-levels"),
+            ("query-limit100", lambda: len(store.query(limit=100)), "queries",
+             None),
+            ("query-limit100-stats",
+             lambda: store.query_with_stats(limit=100), "queries",
+             "query-limit100"),
+            ("stats", lambda: store.stats().events, "queries", None),
         )
-        for name, fn, unit in measurements:
-            hits, median, low, high = measure(fn, args.runs)
+        for name, fn, unit, stats_key in measurements:
+            holder: Dict[str, Any] = {}
+            if stats_key is not None:
+                def measure_fn(fn=fn, holder=holder):
+                    events, stats = fn()
+                    holder["stats"] = stats
+                    return len(events)
+            else:
+                measure_fn = fn
+            hits, median, low, high = measure(measure_fn, args.runs)
             rate = (args.events / median if unit == "events" else 1.0 / median) \
                 if median else 0.0
             throughput = ("%.0f events/s" if unit == "events"
@@ -212,6 +271,9 @@ def main() -> int:
                 "throughput": rate,
                 "unit": unit,
             }
+            if stats_key is not None:
+                _check_stats(problems, name, hits, holder["stats"],
+                             expected[stats_key])
             _say("| %s | %d | %.2f ms | %s |" % (
                 name, hits, median * 1000, throughput))
             _say("# range: %.2f–%.2f ms over %d runs" % (
@@ -222,17 +284,10 @@ def main() -> int:
     _fail(problems, cases["ingest-sync"]["hits"] == args.events,
           "ingest-sync hits=%d want %d"
           % (cases["ingest-sync"]["hits"], args.events))
-    _fail(problems, cases["query-all"]["hits"] == args.events,
-          "query-all hits=%d want %d"
-          % (cases["query-all"]["hits"], args.events))
-    for name in ("query-filtered", "query-exact", "query-levels"):
-        _fail(problems, cases[name]["hits"] == expected[name],
+    for name, counts in expected.items():
+        _fail(problems, cases[name]["hits"] == counts["hits"],
               "%s hits=%d want %d"
-              % (name, cases[name]["hits"], expected[name]))
-    _fail(problems,
-          cases["query-limit100"]["hits"] == min(100, args.events),
-          "query-limit100 hits=%d want %d"
-          % (cases["query-limit100"]["hits"], min(100, args.events)))
+              % (name, cases[name]["hits"], counts["hits"]))
     _fail(problems, cases["stats"]["hits"] == args.events,
           "stats hits=%d want %d" % (cases["stats"]["hits"], args.events))
 
