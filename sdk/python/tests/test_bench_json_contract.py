@@ -135,5 +135,216 @@ class BenchJSONContractTest(unittest.TestCase):
         self.assertIsInstance(payload["query"]["corpus"]["sha256"], str)
 
 
+def _run_script_json(script: str, *args: str) -> tuple[subprocess.CompletedProcess, dict]:
+    env = {
+        key: value for key, value in os.environ.items()
+        if not key.startswith("TRACEKIT_")
+    }
+    pythonpath = str(ROOT / "sdk" / "python")
+    existing = env.get("PYTHONPATH")
+    env["PYTHONPATH"] = pythonpath + ((os.pathsep + existing) if existing else "")
+    bench = ROOT / "sdk" / "python" / "bench" / script
+    proc = subprocess.run(
+        [sys.executable, str(bench), "--quick", "--json", *args],
+        cwd=str(ROOT),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+    if proc.returncode != 0:
+        raise AssertionError(
+            "%s --json exited %d\nstdout:\n%s\nstderr:\n%s"
+            % (script, proc.returncode, proc.stdout, proc.stderr))
+    return proc, json.loads(proc.stdout)
+
+
+class BenchReadJSONContractTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.proc, cls.payload = _run_script_json("bench_read.py")
+
+    def test_stdout_is_one_json_document_and_progress_is_stderr(self) -> None:
+        text = self.proc.stdout.strip()
+        self.assertTrue(text.startswith("{") and text.endswith("}"), text[:80])
+        self.assertEqual(json.loads(text), self.payload)
+        self.assertNotIn("corpus events=", self.proc.stdout)
+        self.assertNotIn("| scan-all", self.proc.stdout)
+        self.assertIn("corpus events=", self.proc.stderr)
+        self.assertIn("| scan-all", self.proc.stderr)
+        self.assertIn("bench_read: ok", self.proc.stderr)
+        self.assertNotIn("Infinity", self.proc.stdout)
+        self.assertNotIn("NaN", self.proc.stdout)
+
+    def test_schema_and_invariants(self) -> None:
+        payload = self.payload
+        self.assertTrue(payload["ok"], payload)
+        self.assertTrue(payload["quick"])
+        self.assertEqual(
+            set(payload),
+            {"ok", "quick", "python", "platform", "events", "runs",
+             "corpus", "cases"},
+        )
+        self.assertEqual(payload["events"], 2_000)
+        self.assertEqual(payload["runs"], 1)
+        self.assertEqual(
+            set(payload["cases"]),
+            {"scan-all", "query-all", "query-filtered", "query-limit100",
+             "agg-p95-dur"},
+        )
+        corpus = payload["corpus"]
+        self.assertEqual(
+            set(corpus), {"dir", "path", "events", "bytes", "sha256"})
+        self.assertEqual(corpus["events"], payload["events"])
+        self.assertEqual(len(corpus["sha256"]), 64)
+        expected_keys = {
+            "hits", "median_ms", "min_ms", "max_ms", "throughput", "unit",
+        }
+        for name, case in payload["cases"].items():
+            with self.subTest(case=name):
+                self.assertEqual(set(case), expected_keys)
+                self.assertIn(case["unit"], ("events", "queries"))
+                self.assertGreaterEqual(case["hits"], 0)
+                self.assertLessEqual(case["min_ms"], case["max_ms"])
+                self.assertGreaterEqual(case["median_ms"], case["min_ms"])
+                self.assertLessEqual(case["median_ms"], case["max_ms"])
+                self.assertGreater(case["throughput"], 0)
+        cases = payload["cases"]
+        self.assertEqual(cases["scan-all"]["hits"], payload["events"])
+        self.assertEqual(cases["query-all"]["hits"], payload["events"])
+        self.assertEqual(cases["query-limit100"]["hits"], 100)
+        self.assertGreater(cases["agg-p95-dur"]["hits"], 0)
+
+
+class BenchIndexJSONContractTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.proc, cls.payload = _run_script_json("bench_index.py")
+
+    def test_stdout_is_one_json_document_and_progress_is_stderr(self) -> None:
+        text = self.proc.stdout.strip()
+        self.assertTrue(text.startswith("{") and text.endswith("}"), text[:80])
+        self.assertEqual(json.loads(text), self.payload)
+        self.assertNotIn("corpus events=", self.proc.stdout)
+        self.assertNotIn("| scan-window-off", self.proc.stdout)
+        self.assertIn("corpus events=", self.proc.stderr)
+        self.assertIn("| scan-window-off", self.proc.stderr)
+        self.assertIn("bench_index: ok", self.proc.stderr)
+        self.assertNotIn("Infinity", self.proc.stdout)
+        self.assertNotIn("NaN", self.proc.stdout)
+
+    def test_schema_and_invariants(self) -> None:
+        payload = self.payload
+        self.assertTrue(payload["ok"], payload)
+        self.assertTrue(payload["quick"])
+        self.assertEqual(
+            set(payload),
+            {"ok", "quick", "python", "platform", "events", "runs",
+             "segment_events", "corpus", "cases", "index", "ratios"},
+        )
+        self.assertEqual(payload["events"], 4_000)
+        self.assertEqual(payload["runs"], 1)
+        self.assertEqual(payload["segment_events"], 500)
+        corpus = payload["corpus"]
+        self.assertEqual(
+            set(corpus),
+            {"dir", "events", "segments", "bytes", "window_since_ns"},
+        )
+        self.assertEqual(corpus["events"], payload["events"])
+        self.assertEqual(corpus["segments"], 8)
+        self.assertEqual(
+            corpus["window_since_ns"],
+            1_797_037_200_000_000_000 + (payload["events"] - 2_000) * 1_000_000,
+        )
+        self.assertEqual(
+            set(payload["cases"]),
+            {"scan-window-off", "scan-window-on", "export-window-off",
+             "export-window-on", "scan-full-off", "scan-full-on",
+             "export-full-off", "export-full-on"},
+        )
+        expected_keys = {
+            "hits", "median_ms", "min_ms", "max_ms", "throughput",
+        }
+        for name, case in payload["cases"].items():
+            with self.subTest(case=name):
+                self.assertEqual(set(case), expected_keys)
+                self.assertLessEqual(case["min_ms"], case["max_ms"])
+                self.assertGreaterEqual(case["median_ms"], case["min_ms"])
+                self.assertLessEqual(case["median_ms"], case["max_ms"])
+                self.assertGreaterEqual(case["throughput"], 0)
+        for scenario in ("scan-window", "export-window"):
+            self.assertEqual(payload["cases"][scenario + "-off"]["hits"], 2_000)
+            self.assertEqual(payload["cases"][scenario + "-on"]["hits"], 2_000)
+        for scenario in ("scan-full", "export-full"):
+            self.assertEqual(payload["cases"][scenario + "-off"]["hits"], 4_000)
+            self.assertEqual(payload["cases"][scenario + "-on"]["hits"], 4_000)
+        self.assertEqual(set(payload["index"]), {"build", "load"})
+        for name, entry in payload["index"].items():
+            with self.subTest(index=name):
+                self.assertEqual(
+                    set(entry),
+                    {"segments", "median_ms", "min_ms", "max_ms"},
+                )
+                self.assertEqual(entry["segments"], corpus["segments"])
+                self.assertLessEqual(entry["min_ms"], entry["max_ms"])
+                self.assertGreaterEqual(entry["median_ms"], entry["min_ms"])
+                self.assertLessEqual(entry["median_ms"], entry["max_ms"])
+        self.assertEqual(
+            set(payload["ratios"]),
+            {"scan-window", "export-window", "scan-full", "export-full"},
+        )
+        for name, value in payload["ratios"].items():
+            with self.subTest(ratio=name):
+                self.assertGreaterEqual(value, 0)
+
+
+class BenchEmitJSONContractTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.proc, cls.payload = _run_script_json("bench_emit.py")
+
+    def test_stdout_is_one_json_document_and_progress_is_stderr(self) -> None:
+        text = self.proc.stdout.strip()
+        self.assertTrue(text.startswith("{") and text.endswith("}"), text[:80])
+        self.assertEqual(json.loads(text), self.payload)
+        self.assertNotIn("events/s", self.proc.stdout)
+        self.assertIn("events/s", self.proc.stderr)
+        self.assertIn("bench_emit: ok", self.proc.stderr)
+        self.assertNotIn("Infinity", self.proc.stdout)
+        self.assertNotIn("NaN", self.proc.stdout)
+
+    def test_schema_and_invariants(self) -> None:
+        payload = self.payload
+        self.assertTrue(payload["ok"], payload)
+        self.assertTrue(payload["quick"])
+        self.assertEqual(
+            set(payload), {"ok", "quick", "python", "platform", "cases"})
+        self.assertEqual(set(payload["cases"]), {"memory", "persist"})
+        expected_keys = {
+            "label", "count", "median_us_per_event", "events_per_second",
+            "min_s", "max_s", "emitted", "internal_events", "dropped",
+            "written", "write_errors",
+        }
+        for label, case in payload["cases"].items():
+            with self.subTest(case=label):
+                self.assertEqual(set(case), expected_keys)
+                self.assertEqual(case["label"], label)
+                self.assertIsInstance(case["count"], int)
+                self.assertGreater(case["count"], 0)
+                self.assertGreater(case["events_per_second"], 0)
+                self.assertGreater(case["median_us_per_event"], 0)
+                self.assertLessEqual(case["min_s"], case["max_s"])
+                self.assertGreaterEqual(case["emitted"], case["count"])
+                self.assertGreaterEqual(case["internal_events"], 0)
+                self.assertGreaterEqual(case["dropped"], 0)
+                self.assertGreaterEqual(case["written"], 0)
+                self.assertEqual(case["write_errors"], 0)
+        memory = payload["cases"]["memory"]
+        persist = payload["cases"]["persist"]
+        self.assertEqual(memory["count"], 20_000)
+        self.assertEqual(persist["count"], 10_000)
+        self.assertGreaterEqual(persist["written"], persist["count"])
+
+
 if __name__ == "__main__":
     unittest.main()

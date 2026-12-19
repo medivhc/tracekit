@@ -2,10 +2,13 @@
 """Micro-benchmark for the Python read SDK.
 
     PYTHONPATH=sdk/python python3 sdk/python/bench/bench_read.py
+    PYTHONPATH=sdk/python python3 sdk/python/bench/bench_read.py --quick --json
 
 Generates a deterministic 20k-event NDJSON corpus once, then reports warm-cache
 ``scan``/``query``/filter/``limit``/``aggregate`` throughput. Absolute numbers
-are trend data for ``docs/benchmarks.md``, not CI thresholds.
+are trend data for ``docs/benchmarks.md``, not CI thresholds. The ``--json``
+document is consumed by dashboards and contract tests, so keep its shape
+stable.
 """
 
 from __future__ import annotations
@@ -14,7 +17,9 @@ import argparse
 import hashlib
 import json
 import os
+import platform
 import statistics
+import sys
 import tempfile
 import time
 
@@ -27,6 +32,14 @@ LEVELS = (
     ("error", 1),
     ("debug", 1),
 )
+
+# Human-readable progress goes here. ``--json`` switches it to stderr so stdout
+# stays a single parseable JSON document for scripts and CI.
+_LOG = sys.stdout
+
+
+def _say(*args, **kwargs):
+    print(*args, file=_LOG, **kwargs)
 
 
 def _level(index: int) -> str:
@@ -113,24 +126,44 @@ def _count_scan(f: QueryFilter) -> int:
     return total
 
 
+def _fail(problems, condition: bool, message: str) -> None:
+    if not condition:
+        problems.append(message)
+
+
 def main() -> int:
+    global _LOG
     parser = argparse.ArgumentParser()
+    parser.add_argument("--quick", action="store_true",
+                        help="tiny workload for CI smoke (implies --runs 1)")
     parser.add_argument("--events", type=int, default=20_000)
     parser.add_argument("--runs", type=int, default=5)
     parser.add_argument("--dir", default="",
                         help="corpus directory (default: temporary directory)")
     parser.add_argument("--keep", action="store_true", help="keep the corpus")
+    parser.add_argument("--json", action="store_true",
+                        help="print a machine-readable JSON summary")
     args = parser.parse_args()
+
+    if args.json:
+        _LOG = sys.stderr
+    if args.runs < 1:
+        parser.error("--runs must be >= 1")
+    if args.events < 1:
+        parser.error("--events must be >= 1")
+    if args.quick:
+        args.events = min(args.events, 2_000)
+        args.runs = 1
 
     work = args.dir
     if not work:
         work = tempfile.mkdtemp(prefix="tracekit-python-bench-")
     spec = write_corpus(work, args.events)
-    print("corpus events=%d bytes=%d sha256=%s"
-          % (spec["events"], spec["bytes"], spec["sha256"]))
-    print()
-    print("| 场景 | 命中 | 中位耗时 | 吞吐 |")
-    print("| --- | ---: | ---: | ---: |")
+    _say("corpus events=%d bytes=%d sha256=%s"
+         % (spec["events"], spec["bytes"], spec["sha256"]))
+    _say()
+    _say("| 场景 | 命中 | 中位耗时 | 吞吐 |")
+    _say("| --- | ---: | ---: | ---: |")
 
     cases = (
         ("scan-all", QueryFilter(dir=work), _count_scan, "events"),
@@ -143,23 +176,64 @@ def main() -> int:
         ("agg-p95-dur", QueryFilter(dir=work, event="http.*"),
          lambda f: aggregate(f, mode="p95", field="dur").events, "events"),
     )
+    summary = {
+        "python": platform.python_version(),
+        "platform": platform.platform(),
+        "quick": args.quick,
+        "events": args.events,
+        "runs": args.runs,
+        "corpus": spec,
+        "cases": {},
+    }
+    problems = []
     for name, filt, fn, unit in cases:
         matched, median, low, high = measure(lambda: fn(filt), args.runs)
         if unit == "events":
             # All non-limit cases scan the whole corpus, so throughput uses
             # input events (not only matches), matching docs/benchmarks §2.
-            rate = args.events / median if median else float("inf")
+            rate = args.events / median if median else 0.0
             throughput = "%.0f events/s" % rate
         else:
-            throughput = "%.0f queries/s" % (1.0 / median if median else float("inf"))
-        print("| %s | %d | %.2f ms | %s |" % (
+            rate = 1.0 / median if median else 0.0
+            throughput = "%.0f queries/s" % rate
+        summary["cases"][name] = {
+            "hits": matched,
+            "median_ms": median * 1000,
+            "min_ms": low * 1000,
+            "max_ms": high * 1000,
+            "throughput": rate,
+            "unit": unit,
+        }
+        _say("| %s | %d | %.2f ms | %s |" % (
             name, matched, median * 1000, throughput))
-        print("# range: %.2f–%.2f ms over %d runs" % (
+        _say("# range: %.2f–%.2f ms over %d runs" % (
             low * 1000, high * 1000, args.runs))
+
+    results = summary["cases"]
+    _fail(problems, results["scan-all"]["hits"] == args.events,
+          "scan-all hits=%d want %d" % (results["scan-all"]["hits"], args.events))
+    _fail(problems, results["query-all"]["hits"] == args.events,
+          "query-all hits=%d want %d" % (results["query-all"]["hits"], args.events))
+    _fail(problems,
+          results["query-limit100"]["hits"] == min(100, args.events),
+          "query-limit100 hits=%d want %d"
+          % (results["query-limit100"]["hits"], min(100, args.events)))
+    _fail(problems, results["agg-p95-dur"]["hits"] > 0,
+          "agg-p95-dur produced no samples")
 
     if not args.keep and not args.dir:
         import shutil
         shutil.rmtree(work, ignore_errors=True)
+
+    summary["ok"] = not problems
+    if args.json:
+        print(json.dumps(summary, indent=2, sort_keys=True, allow_nan=False))
+    if problems:
+        for problem in problems:
+            print("bench_read: FAIL: %s" % problem, file=sys.stderr)
+        return 1
+    if args.json:
+        _say("bench_read: ok")
     return 0
 
 

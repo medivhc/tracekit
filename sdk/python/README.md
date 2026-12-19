@@ -599,9 +599,16 @@ PYTHONPATH=sdk/python python3 sdk/python/bench/bench_index.py --runs 5
 # 轻量三路径（emit/query/stats）与 CI 冒烟
 PYTHONPATH=sdk/python python3 sdk/python/bench/bench_smoke.py --json
 PYTHONPATH=sdk/python python3 sdk/python/bench/bench_smoke.py --quick
+
+# 三个脚本也支持单一 JSON 文档 + 快速冒烟
+PYTHONPATH=sdk/python python3 sdk/python/bench/bench_read.py --quick --json
+PYTHONPATH=sdk/python python3 sdk/python/bench/bench_index.py --quick --json
+PYTHONPATH=sdk/python python3 sdk/python/bench/bench_emit.py --quick --json
 ```
 
 `bench_smoke.py` 会校验 emitted/written/dropped、ring 占用与查询命中数；
+`bench_read.py`/`bench_index.py`/`bench_emit.py` 同样在 `--json` 中输出
+`ok` 与精确 schema（`test_bench_json_contract.py` 固定键名与计数不变量），
 `--quick` 是小负载版本，适合放进发布前检查。绝对耗时是趋势数据，不是 CI
 门槛；热路径请继续用 Go SDK。
 
