@@ -30,7 +30,10 @@ func TestAggAccumulatorScalarModes(t *testing.T) {
 		{AggCount, 6, 6, 0, 6},
 		{AggSum, 6, 3, 3, sum},
 		{AggAvg, 6, 3, 3, sum / 3},
+		{AggP50, 6, 3, 3, 3.0},
+		{AggP90, 6, 3, 3, 5e6},
 		{AggP95, 6, 3, 3, 5e6},
+		{AggP99, 6, 3, 3, 5e6},
 	}
 	for _, tc := range cases {
 		t.Run(tc.mode, func(t *testing.T) {

@@ -92,7 +92,7 @@ for _, row := range rows {
 }
 ```
 
-`count` 模式忽略 `field`；`sum`/`avg`/`p95` 缺少字段、非数值或非有限值会计入
+`count` 模式忽略 `field`；`sum`/`avg`/`p50`/`p90`/`p95`/`p99` 缺少字段、非数值或非有限值会计入
 `Skipped`。分组结果按 `value` 降序、`group` 升序，`top > 0` 只保留前几行。
 聚合流式扫描分段，不会先把全部事件读进内存，且 `QueryFilter.Limit` /
 `SkipBad` 与 `Query` 语义一致。

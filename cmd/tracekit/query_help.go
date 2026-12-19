@@ -50,9 +50,9 @@ Output:
                           text       aligned header + indented kv (human-friendly)
                           table      fixed-width columns + header, one row per event
                           logfmt     one key=value line, grep/awk-friendly
-  --agg MODE            aggregate: count | sum | avg | p95
-  --agg-field KEY       numeric field for sum/avg/p95 (default: dur)
-                          count ignores --agg-field; p95 uses nearest-rank;
+  --agg MODE            aggregate: count | sum | avg | p50 | p90 | p95 | p99
+  --agg-field KEY       numeric field for sum/avg/percentiles (default: dur)
+                          count ignores --agg-field; percentiles use nearest-rank;
                           missing/non-numeric fields are counted in "skipped",
                           not treated as zero
   --group-by DIM        group aggregates by level|event|trace|span|parent|kv:KEY
@@ -84,7 +84,7 @@ Examples:
   # machine-readable output for jq
   tracekit query --dir ./out --since 2026-12-01 | jq .
 
-  # aggregate one numeric field (sum/avg/p95)
+  # aggregate one numeric field (sum/avg/percentiles)
   tracekit query --dir ./out --event 'http.*' --agg p95 --agg-field dur
 
   # count events by level, top 3 groups

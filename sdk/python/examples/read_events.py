@@ -86,7 +86,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--limit", type=int, default=0, help="stop after N matches")
     parser.add_argument("--skip-bad", action="store_true", help="skip malformed lines")
     parser.add_argument("--format", choices=("jsonl", "logfmt", "csv"), default="jsonl")
-    parser.add_argument("--agg", choices=("count", "sum", "avg", "p95"), default=None)
+    parser.add_argument("--agg", choices=("count", "sum", "avg", "p50", "p90", "p95", "p99"), default=None)
     parser.add_argument("--agg-field", default="dur", help="numeric kv field (default: dur)")
     parser.add_argument("--group-by", default="",
                         help="aggregate group: level|event|trace|span|parent|kv:KEY")

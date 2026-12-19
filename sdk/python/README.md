@@ -215,7 +215,7 @@ for ev in reader:                      # 流式，不一次性载入整个目录
 # 时间窗支持 RFC3339、datetime、Unix 秒/纳秒、相对时长（10m）
 recent = reader.query(since="10m", until="now")
 
-# count/sum/avg/p95 与 CLI --agg 输出字段一致
+# count/sum/avg/p50/p90/p95/p99 与 CLI --agg 输出字段一致
 result = reader.aggregate(mode="avg", field="dur", event="http.*")
 print(result.to_dict())  # {"agg":"avg","field":"dur",...}
 
@@ -703,7 +703,7 @@ PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -t sdk/py
 - `test_go_alignment.py`：根 span 顺序、span 关联、关闭后拒绝计数、
   `ErrClosed`、级别快捷方法、非法配置、`dir="-"`。
 - `test_reader.py`：解码、event glob、kv 全语法、时间窗、limit、坏行/
-  半行、写后读回、`count/sum/avg/p95`、分组与 CSV 导出。
+  半行、写后读回、`count/sum/avg/p50/p90/p95/p99`、分组与 CSV 导出。
 - `test_contract_matrix.py`：与 Go 核心/Go SDK/CLI 共享
   `testdata/contract-matrix.json` 的字段算子、级别别名、编码、流式边界与
   错误语义。

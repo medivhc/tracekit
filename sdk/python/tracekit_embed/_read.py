@@ -54,7 +54,7 @@ from ._schema import Level, rfc3339_ns, try_parse_level
 # AggMode names the aggregate reducers understood by the CLI, Go SDK and this
 # reader. It is a typing alias, not a runtime enum: callers may still pass any
 # string and get QueryError for unknown values.
-AggMode = Literal["count", "sum", "avg", "p95"]
+AggMode = Literal["count", "sum", "avg", "p50", "p90", "p95", "p99"]
 
 # Mirrors tracekit.maxLineBytes. A single event is far smaller; oversized
 # foreign lines are treated as corrupt instead of being buffered without bound.
@@ -1593,7 +1593,7 @@ class Reader:
 
 @dataclass
 class AggResult:
-    """Result of ``count``/``sum``/``avg``/``p95``.
+    """Result of ``count``/``sum``/``avg``/percentiles (``p50``/``p90``/``p95``/``p99``).
 
     ``group_by`` and ``group`` are empty for ungrouped aggregates and are
     omitted from ``to_dict``/JSON so the wire shape stays backward compatible.
@@ -1667,14 +1667,15 @@ def _format_number(value: float) -> str:
     return text
 
 
-_AGG_MODES = ("count", "sum", "avg", "p95")
+_AGG_PERCENTILES = {"p50": 0.50, "p90": 0.90, "p95": 0.95, "p99": 0.99}
+_AGG_MODES = ("count", "sum", "avg") + tuple(_AGG_PERCENTILES)
 
 
 def _validate_aggregate(mode: str, field: str) -> str:
     if mode not in _AGG_MODES:
         raise QueryError(
-            'unknown agg %s (want "count", "sum", "avg", or "p95")'
-        % error_value(mode))
+            'unknown agg %s (want "count", "sum", "avg", "p50", "p90", '
+            '"p95", or "p99")' % error_value(mode))
     if mode == "count":
         return ""
     if not field:
@@ -1689,8 +1690,8 @@ def aggregate(
     field: str = "dur",
     **kwargs: Any,
 ) -> AggResult:
-    """Aggregate one numeric kv field with ``sum``, ``avg`` or ``p95``, or
-    count matching events with ``count``."""
+    """Aggregate one numeric kv field with ``sum``, ``avg`` or a percentile
+    (``p50``/``p90``/``p95``/``p99``), or count matching events with ``count``."""
     field = _validate_aggregate(mode, field)
     result = AggResult(agg=mode, field=field)
     total = 0.0
@@ -1709,7 +1710,7 @@ def aggregate(
             continue
         result.samples += 1
         total += number
-        if mode == "p95":
+        if mode in _AGG_PERCENTILES:
             values.append(number)
     if mode == "count":
         result.value = float(result.events)
@@ -1718,7 +1719,7 @@ def aggregate(
     elif mode == "avg":
         result.value = total / result.samples if result.samples else 0.0
     else:
-        result.value = _nearest_rank(values, 0.95)
+        result.value = _nearest_rank(values, _AGG_PERCENTILES[mode])
     return result
 
 
@@ -1764,7 +1765,7 @@ def aggregate_groups(
             continue
         result.samples += 1
         sums[key] += number
-        if mode == "p95":
+        if mode in _AGG_PERCENTILES:
             values[key].append(number)
     results = list(groups.values())
     for result in results:
@@ -1776,7 +1777,8 @@ def aggregate_groups(
         elif mode == "avg":
             result.value = (sums[key] / result.samples) if result.samples else 0.0
         else:
-            result.value = _nearest_rank(values[key], 0.95)
+            result.value = _nearest_rank(
+                values[key], _AGG_PERCENTILES[mode])
     results.sort(key=lambda r: (-r.value, r.group))
     if top > 0:
         results = results[:top]

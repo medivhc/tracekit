@@ -202,7 +202,10 @@ class AggregateContractTest(unittest.TestCase):
                 ("count", 6.0),
                 ("sum", 40000000.0),
                 ("avg", 20000000.0),
+                ("p50", 10000000.0),
+                ("p90", 30000000.0),
                 ("p95", 30000000.0),
+                ("p99", 30000000.0),
             ):
                 with self.subTest(mode=mode):
                     result = reader.aggregate(mode=mode, field="dur")

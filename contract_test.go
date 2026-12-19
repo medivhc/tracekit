@@ -277,7 +277,10 @@ func TestCLIConsumesGoSDKEvents(t *testing.T) {
 	}{
 		{"sum", 60},
 		{"avg", 20},
+		{"p50", 20},
+		{"p90", 30},
 		{"p95", 30},
+		{"p99", 30},
 	} {
 		out := runCLI(t, bin, "query", "--dir", dir, "--event", "contract.work",
 			"--agg", tc.mode, "--agg-field", "dur")

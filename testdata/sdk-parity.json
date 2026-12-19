@@ -107,8 +107,32 @@
       ]
     },
     {
+      "id": "p50-dur-all",
+      "mode": "p50",
+      "field": "dur",
+      "want": [
+        {"group": "", "events": 5, "samples": 2, "skipped": 3, "value": 100000}
+      ]
+    },
+    {
+      "id": "p90-dur-all",
+      "mode": "p90",
+      "field": "dur",
+      "want": [
+        {"group": "", "events": 5, "samples": 2, "skipped": 3, "value": 1500000}
+      ]
+    },
+    {
       "id": "p95-dur-all",
       "mode": "p95",
+      "field": "dur",
+      "want": [
+        {"group": "", "events": 5, "samples": 2, "skipped": 3, "value": 1500000}
+      ]
+    },
+    {
+      "id": "p99-dur-all",
+      "mode": "p99",
       "field": "dur",
       "want": [
         {"group": "", "events": 5, "samples": 2, "skipped": 3, "value": 1500000}

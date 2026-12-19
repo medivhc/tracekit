@@ -19,7 +19,7 @@ Python SDK 的稳定读侧公开面是：
 | --- | --- | --- | --- |
 | 运行状态 | `Tracer.stats()` → `Stats` | `tracekit stats --json` | 计数、持久化、关闭语义 |
 | 尾部快照 | 无 Python API；用同一批 NDJSON | `tracekit tail --follow=false` | 顺序、`-n`、`--event`、`--level`、字段顺序 |
-| 聚合 | `Reader.aggregate` / `aggregate_groups` | `tracekit query --agg ...` | `count/sum/avg/p95`、`skipped`、排序、`top`、CSV |
+| 聚合 | `Reader.aggregate` / `aggregate_groups` | `tracekit query --agg ...` | `count/sum/avg/p50/p90/p95/p99`、`skipped`、排序、`top`、CSV |
 | 批量导出 | `Reader.export` / `export` → `ExportStats` | `tracekit query --format ...` | `jsonl`/`json-array`/`csv`、gzip、路径/流、原子写、覆盖保护 |
 | 异常 | `TracekitError` 层次 | CLI 退出码/错误文本 | 错误类型、内置基类、坏段恢复 |
 
@@ -64,7 +64,7 @@ PYTHONPATH=sdk/python TRACEKIT_BIN=/tmp/tracekit \
 | 3 | `StatsContractTest.test_rejected_emit_after_close_only_changes_rejected` | `close()` 后 emit 只增加 `rejected`，不增加 `emitted`/`written` |
 | 4 | `TailContractTest.test_tail_preserves_wire_order_and_reader_order` | 6 行顺序与 `Reader.scan()` 一致；每行顶层键顺序固定为 `v,ts,ts_ns,level,trace,span,parent,event,kv`；`dur` 保持整数纳秒 |
 | 5 | `TailContractTest.test_tail_event_glob_and_limit_return_last_matches` | `--event 'contract.*'` 只返回两条业务事件；`-n 1` 取最后一条匹配；`--level warn` 只返回 `contract.two` |
-| 6 | `AggregateContractTest.test_scalar_aggregates_match_cli_json` | `count/sum/avg/p95` 的 `to_dict()` 与 CLI `--format json-array` 逐字段相等；`events=6`，数值聚合 `samples=2`、`skipped=4` |
+| 6 | `AggregateContractTest.test_scalar_aggregates_match_cli_json` | `count/sum/avg/p50/p90/p95/p99` 的 `to_dict()` 与 CLI `--format json-array` 逐字段相等；`events=6`，数值聚合 `samples=2`、`skipped=4` |
 | 7 | `AggregateContractTest.test_grouped_counts_sort_and_top_match_cli` | 按 level 分组为 `info=5,warn=1`；排序为 value 降序、组名升序；`top=1` 只留 `info`；与 CLI JSON 相等 |
 | 8 | `AggregateContractTest.test_missing_kv_bucket_matches_cli` | 缺 `phase` 的事件归入 `(missing)`（5 条），`open=1`，与 CLI 分组一致 |
 | 9 | `AggregateContractTest.test_csv_bytes_match_cli` | Python `agg_results_to_csv` 与 CLI `--format csv` 字节相等；表头固定，`avg` 行为 `avg,dur,,,20000000,6,2,4` |
@@ -111,7 +111,7 @@ PYTHONPATH=sdk/python TRACEKIT_BIN=/tmp/tracekit \
 - `events`：匹配过滤器的全部事件数（含没有目标字段的事件）。
 - `samples`：参与数值计算的事件数；`count` 模式下等于 `events`。
 - `skipped`：字段缺失、非数值或非有限值的事件数；`count` 模式恒为 `0`。
-- `value`：`count` 为事件数，`sum` 为样本和，`avg` 为样本均值，`p95` 为
+- `value`：`count` 为事件数，`sum` 为样本和，`avg` 为样本均值，`p50`/`p90`/`p95`/`p99` 为
   nearest-rank 95 分位；无样本时数值聚合返回 `0`。
 
 ### 6.2 分组与 CSV

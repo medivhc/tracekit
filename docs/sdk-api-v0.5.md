@@ -71,7 +71,7 @@
 | `Query(filter)` | 未给 Dir/Files 时默认本 runtime 的目录；关闭后仍可读 |
 | `QueryWithStats(filter)` | v0.5 加法；与 `Query` 同一趟扫描并返回 `([]Event, ScanStats, error)`；空过滤器默认 runtime 目录；关闭后仍可读 |
 | `ScanWithStats(filter, fn)` | v0.5 加法；流式回调扫描并返回 `(ScanStats, error)`；`fn == nil` 为 no-op；关闭后仍可读 |
-| `Aggregate(filter, mode, field)` | v0.4 加法；单组 `count`/`sum`/`avg`/`p95`，返回 `AggResult`；关闭后仍可读 |
+| `Aggregate(filter, mode, field)` | v0.4 加法；单组 `count`/`sum`/`avg`/`p50`/`p90`/`p95`/`p99`，返回 `AggResult`；关闭后仍可读 |
 | `AggregateGroups(filter, mode, field, groupBy, top)` | v0.4 加法；分组聚合，空的 `groupBy` 返回参数错误；关闭后仍可读 |
 | `BuildIndex(filter)` | v0.5 加法；构建 `SegmentIndex`，默认 runtime 目录 |
 | `LoadIndex(path)` | v0.5 加法；加载 Go/CLI/Python 共用的索引文件 |
@@ -159,13 +159,13 @@ Close:
 
 | 项 | 契约 |
 | --- | --- |
-| 模式 | 只接受 `count`/`sum`/`avg`/`p95`，大小写敏感；其他值返回参数错误 |
+| 模式 | 只接受 `count`/`sum`/`avg`/`p50`/`p90`/`p95`/`p99`，大小写敏感；其他值返回参数错误 |
 | 字段 | `count` 忽略 `field` 并把它归零；其他模式要求非空 `field` |
 | 样本 | `Events` 统计入选事件；`Samples` 统计可用数值；缺失、非数值、bool、NaN/Inf 计入 `Skipped` |
 | 数值 | JSON number、整数/浮点、数字字符串与 Go duration 字符串；duration 以纳秒计入 |
 | 分组 | `level`/`event`/`trace`/`span`/`parent`/`kv:KEY`；空 `groupBy` 是参数错误 |
 | 排序 | `value` 降序，再按 `group` 升序；`top > 0` 截断，`top == 0` 保留全部 |
-| p95 | nearest-rank：`ceil(0.95*n)`，不做线性插值 |
+| 百分位 | `p50`/`p90`/`p95`/`p99` 用 nearest-rank：`ceil(p*n)`，不做线性插值 |
 | 关闭后 | 与 `Query` 一样仍可读；无匹配事件返回零值行（分组返回空切片） |
 | 线格式 | `AggResult` JSON 与 CLI `--agg --format json-array`、Python `AggResult` 一致 |
 

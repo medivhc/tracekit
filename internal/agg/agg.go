@@ -64,6 +64,23 @@ func NumericValue(v any) (float64, bool) {
 	return 0, false
 }
 
+// Percentile returns the nearest-rank fraction for named percentile aggregate
+// modes shared by the CLI, Go SDK and Python SDK. The second result is false
+// for non-percentile modes.
+func Percentile(mode string) (float64, bool) {
+	switch mode {
+	case "p50":
+		return 0.50, true
+	case "p90":
+		return 0.90, true
+	case "p95":
+		return 0.95, true
+	case "p99":
+		return 0.99, true
+	}
+	return 0, false
+}
+
 // NearestRank returns the nearest-rank percentile of values, sorting values in
 // place. An empty slice yields 0. Fractional ranks round up and are clamped to
 // [1, len(values)], so p95 of fewer than 20 samples is the maximum.

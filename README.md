@@ -327,7 +327,7 @@ print(agg_results_to_csv(reader.aggregate_groups(
 | [`sdk/python/examples/aggregate_report.py`](sdk/python/examples/aggregate_report.py) | Python 分组聚合报表与 CSV 导出 |
 | [`sdk/python/examples/trace_timeline.py`](sdk/python/examples/trace_timeline.py) | Python 单 trace 层级时间线 |
 | [`example/sdk-quickstart`](example/sdk-quickstart) | Go/Python 5 步接入示例，与 `docs/sdk-quickstart.md` 逐字一致 |
-| [`example/sdk-aggregate`](example/sdk-aggregate) | Go SDK 类型化聚合示例：`count`/`sum`/`avg`/`p95`、`top`、`skipped`、`-json`；与 Python 示例共用同一数据集 |
+| [`example/sdk-aggregate`](example/sdk-aggregate) | Go SDK 类型化聚合示例：`count`/`sum`/`avg`/`p50`/`p90`/`p95`/`p99`、`top`、`skipped`、`-json`；与 Python 示例共用同一数据集 |
 | [`example/query-agg`](example/query-agg) | 聚合/导出 quickstart：`count`、`--group-by`、CSV 与 JSON 数组；分步教程见 [`docs/aggregation-export-tutorial.md`](docs/aggregation-export-tutorial.md) |
 | [`example/query-stability`](example/query-stability) | 固定数据/并列值/缺字段的输出稳定性示例：三次运行逐字节一致，stdin 与 `--dir` 等价 |
 
@@ -366,7 +366,7 @@ tracekit query --dir /var/log/tracekit --last 10m --format logfmt
 tracekit query --dir /var/log/tracekit --last 1h --format json-array > events.json
 tracekit query --dir /var/log/tracekit --last 1h --level error --format csv > errors.csv
 
-# 聚合：count | sum | avg | p95（默认字段 dur）
+# 聚合：count | sum | avg | p50 | p90 | p95 | p99（默认字段 dur）
 tracekit query --dir /var/log/tracekit --event 'http.*' --agg p95 --agg-field dur
 
 # 分组计数：按 level 分组，保留前 3 组
@@ -398,7 +398,7 @@ tracekit version
 | `--kv k` / `!k` | 字段存在/不存在 |
 | `--since/--until` | RFC3339、日期、Unix、相对时间（`10m`、`1h30m`） |
 | `--last 10m` | 等价 `--since now-10m --until now` |
-| `--agg count\|sum\|avg\|p95` | 计数，或聚合 `--agg-field`（默认 `dur`）的数值；p95 用 nearest-rank |
+| `--agg count\|sum\|avg\|p50\|p90\|p95\|p99` | 计数，或聚合 `--agg-field`（默认 `dur`）的数值；百分位用 nearest-rank |
 | `--group-by level\|event\|trace\|span\|parent\|kv:KEY` | 聚合分组维度；`--top N` 只保留前 N 组 |
 
 `--format jsonl`（默认）保持管道友好：stdin 读入、stdout 输出都是 NDJSON，
@@ -409,7 +409,7 @@ tracekit version
 KV`），适合横向扫读；`--format logfmt` 输出单行 `key=value`，适合 `grep`/`awk`。
 六种格式只改变展示，不改变筛选语义。
 
-`--agg count|sum|avg|p95` 不输出逐条事件，而是输出一个汇总对象（JSON/CSV/text/
+`--agg count|sum|avg|p50|p90|p95|p99` 不输出逐条事件，而是输出一个汇总对象（JSON/CSV/text/
 table/logfmt 由 `--format` 决定）：`events` 是命中事件数，`samples` 是参与聚合的
 数值数，`skipped` 是缺失或非数值字段数，`value` 是结果。`count` 与字段无关。
 `p95` 使用 nearest-rank（排序后取 `ceil(0.95*n)`），未命中样本时 `value=0`。

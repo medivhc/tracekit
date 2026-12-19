@@ -141,9 +141,9 @@ trace	0x9f00000000000017=8 0x9f0000000000003b=8 0x9f00000000000049=8
 
 ## 3. agg：把问题变成分组数字
 
-`--agg count|sum|avg|p95`，`--agg-field` 默认 `dur`，
+`--agg count|sum|avg|p50|p90|p95|p99`，`--agg-field` 默认 `dur`，
 `--group-by level|event|trace|span|parent|kv:KEY`，`--top` 在排序后截断。
-`sum`/`avg`/`p95` 只统计数值字段；缺失或非数值会计入 `skipped`。
+`sum`/`avg`/`p50`/`p90`/`p95`/`p99` 只统计数值字段；缺失或非数值会计入 `skipped`。
 
 ### 3.1 按状态码看 p95 延迟
 
@@ -438,7 +438,7 @@ PYTHONPATH=sdk/python python3 -c 'from tracekit_embed import Reader; print(Reade
 ## 7. 相关文档
 
 - [stats / tail / agg 命令示例](query-stats-tail-agg.md)：按命令列语法的速查页。
-- [聚合与导出教程](aggregation-export-tutorial.md)：从 `count` 到 `sum`/`avg`/`p95`
+- [聚合与导出教程](aggregation-export-tutorial.md)：从 `count` 到 `sum`/`avg`/`p50`/`p90`/`p95`/`p99` 百分位
   再到 CSV/JSON 数组的分步教程。
 - [查询示例索引](query-examples.md)：按过滤、导出、管道、SQLite 组织。
 - [query CLI 实战指南](query-cli-guide.md)：权威语法、五个场景与错误表。

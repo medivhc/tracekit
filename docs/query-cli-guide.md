@@ -1,7 +1,7 @@
 # tracekit query CLI 实战指南
 
 > 适用：tracekit v0.5.0+（`query` 已支持 `--format jsonl|json-array|csv|text|table|logfmt`、
-> `--agg count|sum|avg|p95`、`--group-by`、时间窗与 stdin）
+> `--agg count|sum|avg|p50|p90|p95|p99`、`--group-by`、时间窗与 stdin）
 > 目标：把 NDJSON 分段查成可行动的结论。本文给出 **5 个典型查询场景**，以及
 > 基于实测数据的性能提示。
 >
@@ -179,7 +179,7 @@ tracekit query --dir ./traces --event 'queue.*' --skip-bad --stats > matches.jso
 
 ### 1.5 聚合
 
-`--agg count|sum|avg|p95` 只输出汇总行，不输出逐条事件：
+`--agg count|sum|avg|p50|p90|p95|p99` 只输出汇总行，不输出逐条事件：
 
 ```bash
 tracekit query --dir ./traces --event 'http.request.done' \
@@ -191,11 +191,11 @@ tracekit query --dir ./traces --last 30m --agg count --format text
 ```
 
 - `count` 统计命中事件数，与字段无关，`--agg-field` 会被忽略，输出里也不再显示字段名。
-- `--agg-field` 默认 `dur`，`sum|avg|p95` 要求它必须是数值字段；只写
+- `--agg-field` 默认 `dur`，`sum|avg|p50|p90|p95|p99` 要求它必须是数值字段；只写
   `--agg-field` 不带 `--agg` 会报错。
 - `events`：过滤命中的事件数（包括字段缺失的）；`samples`：真正参与计算的数值数；
   `skipped`：字段缺失或非数值的事件数，不会当作 0。
-- `p95` 使用 nearest-rank：排序后取 `ceil(0.95*n)`；没有样本时 `value=0`。
+- `p50`/`p90`/`p95`/`p99` 使用 nearest-rank：排序后取 `ceil(p*n)`（如 p95 为 `ceil(0.95*n)`）；没有样本时 `value=0`。
 - 值的单位跟随字段。tracekit 的 `Dur` 是纳秒，所以 `33481966` 表示约 33.5ms。
 
 #### 按维度分组

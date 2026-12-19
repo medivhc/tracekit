@@ -11,6 +11,15 @@ version and remains `1`.
 
 ### Added
 
+- 聚合百分位扩展 `p50`/`p90`/`p99`（T-55）：CLI `query --agg`、Go SDK
+  `Runtime.Aggregate`/`AggregateGroups`（新增 `AggP50`/`AggP90`/`AggP99` 常量）与
+  Python SDK `aggregate`/`aggregate_groups`（`AggMode` 扩展）在原有 `p95` 基础上
+  新增 50/90/99 百分位，统一复用 nearest-rank 语义（`ceil(p*n)`，空样本为 0，
+  不计插值），分组排序、`samples`/`skipped`、CSV/JSON 线格式与现有 `p95` 一致。
+  新增 CLI/Go/Python 单元与最近秩边界测试，并在 `testdata/sdk-parity.json` 增加
+  `p50`/`p90`/`p99` 跨语言对照用例；同步 CLI/Go/Python API 参考、查询指南、
+  聚合示例、SDK 契约与 wires、`DESIGN.md`、README、契约矩阵、ROADMAP 与
+  CHANGELOG；不改变 NDJSON `v:1`、SQLite schema 或 `baseline.json`。
 - 读侧延迟解码 `kv` 文档/契约矩阵复核与基准（T-54）：承接 T-53，补
   `docs/contract-matrix.md` §1.3 与 §2 的 `Scan` 头部过滤延迟解码语义及
   `decode_lazy_test.go` 用例引用，修正 `docs/query-cli-guide.md` “选择性过滤

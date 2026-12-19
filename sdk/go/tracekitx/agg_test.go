@@ -57,7 +57,10 @@ func TestAggregateScalarModes(t *testing.T) {
 		{AggCount, 5, 5, 0, 5, ""},
 		{AggSum, 5, 3, 2, 60e6, "dur"},
 		{AggAvg, 5, 3, 2, 20e6, "dur"},
+		{AggP50, 5, 3, 2, 20e6, "dur"},
+		{AggP90, 5, 3, 2, 30e6, "dur"},
 		{AggP95, 5, 3, 2, 30e6, "dur"},
+		{AggP99, 5, 3, 2, 30e6, "dur"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.mode, func(t *testing.T) {
@@ -315,7 +318,7 @@ import json, sys
 from tracekit_embed import Reader
 
 reader = Reader(sys.argv[1])
-modes = ("count", "sum", "avg", "p95")
+modes = ("count", "sum", "avg", "p50", "p90", "p95", "p99")
 print(json.dumps({
     "scalar": {
         mode: reader.aggregate(mode=mode, field="dur", event="agg.*").to_dict()
@@ -342,7 +345,7 @@ print(json.dumps({
 		t.Fatalf("decode python output: %v\n%s", err, out)
 	}
 
-	for _, mode := range []string{AggCount, AggSum, AggAvg, AggP95} {
+	for _, mode := range []string{AggCount, AggSum, AggAvg, AggP50, AggP90, AggP95, AggP99} {
 		got, err := rt.Aggregate(tracekit.QueryFilter{Event: "agg.*"}, mode, "dur")
 		if err != nil {
 			t.Fatalf("%s: %v", mode, err)
