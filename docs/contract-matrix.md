@@ -204,3 +204,24 @@ go test ./sdk/go/tracekitx -run 'CrossLanguageParity' -v
 # Python（含共享 fixture）
 PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -t sdk/python -v
 ```
+
+## 5. T-57 Python 读侧保守行级头部预筛选（追加）
+
+> 2026-12-20 追加；不改动 §1.4/§2 已有主线编号与正文。§1.4“读侧仍整行
+> `json.loads`（无预筛选路径）”的描述对 Python `_scan` 已由本节取代：T-57
+> 为 Python 读 SDK 补上保守行级头部预筛选。
+
+| Surface | 语义 | 测试 |
+| --- | --- | --- |
+| Python 读侧预筛选触发 | `QueryFilter` 任一头部条件（`since`/`until`、`min_level`/`levels`、`trace`/`span`/`parent`、`event`）存在时 `_scan` 构造 `HeaderPrefilter`；仅 `kv` 过滤不启用 | [`sdk/python/tests/test_prefilter.py`](../sdk/python/tests/test_prefilter.py)：`PrefilterConservativeTest.test_make_header_prefilter_only_for_header_constraints` |
+| 规范行跳过条件 | 先匹配规范 ASCII 头部并按 `match_event` 规则判定；仅“可证明不匹配”且尾部整段通过合法规范 JSON 校验才跳过 `json.loads`；命中/不确定回退 `decode_line` | `PrefilterEquivalenceTest.test_header_filters_match_reference`、`PrefilterConservativeTest.test_reject_requires_canonical_shape_and_decidable_header` |
+| 保守回退边界 | 空白/重排/未知或重复键、转义/非 ASCII、嵌套或非 ASCII `kv`、类型不符、`ts_ns=0` 且 `ts` 非空、未知级别、复杂 glob、非字符串 event、超长数字、畸形行均回退完整解码 | `PrefilterEquivalenceTest.test_noncanonical_lines_fall_back_without_changing_output`、`PrefilterConservativeTest.test_event_matcher_parity_for_exact_star_and_complex_globs` |
+| 诊断/统计/limit | 严格模式保留 `<path>:<line>` 原始 `QueryError`；`skip_bad`、`ScanStats` 的 `lines`/`bad_lines`/`skipped`/`matched` 与 `limit` 跨文件语义不变 | `PrefilterStatsDiagnosticsTest.test_strict_skip_bad_and_counts_are_preserved`、`PrefilterStatsDiagnosticsTest.test_limit_skips_rejected_lines_without_changing_counts` |
+| 辅助解析对齐 | 折叠级别别名、ID canonical 解析与事件 exact/`*`/复杂 glob 判定分别对齐 `try_parse_level`/`parse_id`/`match_event_name` | `PrefilterConservativeTest.test_helpers_match_core_parsers` |
+
+验证命令追加：
+
+```bash
+PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -t sdk/python -p 'test_prefilter.py' -v
+PYTHONPATH=sdk/python python3 sdk/python/bench/bench_read.py --runs 5
+```

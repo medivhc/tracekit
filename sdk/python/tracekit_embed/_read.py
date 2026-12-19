@@ -49,6 +49,7 @@ from typing import (
 )
 
 from ._errors import ExportError, QueryError, error_value
+from ._prefilter import make_header_prefilter
 from ._schema import Level, rfc3339_ns, try_parse_level
 
 # AggMode names the aggregate reducers understood by the CLI, Go SDK and this
@@ -978,6 +979,7 @@ def _scan(f: QueryFilter, stats: "Optional[ScanStats]" = None) -> Iterator[Event
     if stats is not None:
         stats.files = len(files)
         stats.index_skipped = discovered - len(files)
+    prefilter = make_header_prefilter(f)
     for path in files:
         for line_no, raw, too_long in _read_lines(path):
             if too_long:
@@ -994,6 +996,8 @@ def _scan(f: QueryFilter, stats: "Optional[ScanStats]" = None) -> Iterator[Event
                 continue
             if stats is not None:
                 stats.lines += 1
+            if prefilter is not None and prefilter.reject(raw):
+                continue
             try:
                 event = decode_line(raw, source=path, line_no=line_no)
             except QueryError:

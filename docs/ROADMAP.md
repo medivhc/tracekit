@@ -349,3 +349,40 @@ T-40 新增的 `tracekit index --check` 与 `IndexCheck` 为第 4、5 项提供�
    先确认没有依赖“缺失目录 = 空结果”的启动探测。
 2. `trunc_error` 是否需要进入事件目录的 `limits` 模板？当前按普通布尔 kv
    处理，不占 `clip_bytes`。
+
+## 4. T-57 Python 读侧保守行级头部预筛选（2026-12-20 追加）
+
+**主题**：把 T-56 Go 核心的保守行级头部预筛选补齐到 Python 读 SDK，保持
+NDJSON `v:1`、公开 API、输出/统计语义与 `baseline.json` 不变。
+
+### 4.1 交付物
+
+- 新增 `sdk/python/tracekit_embed/_prefilter.py`：`HeaderPrefilter` /
+  `make_header_prefilter` 只接受规范 ASCII 头部，按 `match_event` 语义判定，
+  仅“可证明不匹配 + 尾部整段规范 JSON 校验通过”时跳过 `json.loads`；不确定
+  与异常输入全部回退 `decode_line`。
+- `_read.py` 的 `_scan` 接入预筛选，覆盖 `scan`/`query`/`query_with_stats`/
+  `scan_with_stats`/`export`/聚合及 `Reader`/`Tracer` 读侧入口。
+- 新增 `sdk/python/tests/test_prefilter.py`：过滤器等价、非规范回退、事件
+  glob/ID/级别辅助对齐、严格诊断、`skip_bad`、`limit` 与 `ScanStats`。
+- 文档与基准：`docs/benchmarks.md` §40、`docs/contract-matrix.md` §5、
+  `docs/sdk-py-contract.md` §9、`docs/api-reference/python.md` §8 与
+  `CHANGELOG.md` 追加记录；`bench_read.py query-filtered` 中位
+  166.94→71.73 ms（约 2.3×），`agg-p95-dur` 187.17→182.13 ms。
+
+### 4.2 验收标准
+
+- 等价性：所有头部/组合/`kv` 过滤在规范与非规范混合语料上与
+  `decode_line` + `match_event` 逐条一致；畸形行仍保留严格 `<path>:<line>`
+  与 `skip_bad`/统计/`limit` 行为。
+- 回归：`go build ./...`、`go vet ./...`、`go test ./...` 全绿；Python 3.8
+  全量 `unittest` 通过；`scripts/verify-docs.sh` 通过。
+- 兼容性：NDJSON `v:1`、Go 核心/CLI、Python 公开导出、`bench_read.py --json`
+  结构与 `baseline.json` 不变；§1.4/§39 中“Python 读侧无预筛选”的旧备注由
+  §5/§40 追加节取代。
+
+### 4.3 非目标
+
+- 不改写 T-56 Go 预筛选实现，不改变 Go/Python 写端字段顺序。
+- 不预筛仅 `kv` 过滤（需要完整解码 `kv`），不新增公开 API 或统计字段。
+- 不更新 `baseline.json`，不把绝对耗时设为 CI 阈值。

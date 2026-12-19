@@ -327,3 +327,16 @@ PYTHONPATH=sdk/python python3 -m unittest sdk/python/tests/test_bridge.py -v
 go test . -run TestPythonBridgeInterop -count=1
 PYTHONPATH=sdk/python python3 -m doctest sdk/python/tracekit_embed/_read.py
 ```
+
+## 8. 读侧头部预筛选（T-57）
+
+`scan`/`query`/`query_with_stats`/`scan_with_stats`/`export`/聚合以及
+`Reader`/`Tracer` 的读侧入口在 `QueryFilter` 含头部条件（`since`/`until`、
+`min_level`/`levels`、`trace`/`span`/`parent`、`event`）时，会先对规范 ASCII
+NDJSON 行做保守头部预筛选：只有可证明头部不匹配且尾部整段通过规范 JSON 校验
+时才跳过整行 `json.loads`；命中、仅 `kv` 过滤、非规范/畸形行与不确定输入均
+回退 `decode_line`。结果事件、`limit`、`skip_bad`、`<path>:<line>` 诊断与
+`ScanStats` 计数不变；`decode_line` 直接调用不变。契约见
+[`sdk-py-contract.md`](../sdk-py-contract.md) §9，测试见
+[`sdk/python/tests/test_prefilter.py`](../../sdk/python/tests/test_prefilter.py)，
+基准见 [`benchmarks.md`](../benchmarks.md) §40。

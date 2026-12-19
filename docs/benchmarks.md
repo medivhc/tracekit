@@ -3665,3 +3665,78 @@ go test . -run '^$' \
 - 契约矩阵 §1.4/§2、API 参考、DESIGN、query CLI 指南、`bench/README.md` 与
   ROADMAP 已同步；不改变 NDJSON `v:1`、公开 API、SQLite schema v1 或
   `baseline.json`。
+
+## 40. T-57 Python 读侧保守行级头部预筛选与基准
+
+> 日期：2026-12-20；实现基于 `origin/main@5a998ef`（分支 `t57-next`）。环境
+> Python 3.8.10 / Linux 5.15（x86_64）。范围：Python 读 SDK 文件扫描在头部
+> 过滤下对可证明不匹配的规范 NDJSON 行跳过整行 `json.loads`，复核等价性、
+> 错误/统计语义与基准；不改变 Go 核心、CLI 输出、NDJSON `v:1`、SQLite
+> schema v1 或 `baseline.json`。
+
+### 40.1 实现与等价性契约
+
+[`sdk/python/tracekit_embed/_prefilter.py`](../sdk/python/tracekit_embed/_prefilter.py)
+在 `QueryFilter` 含头部条件（`since_ns`/`until_ns`、`min_level`/`levels`、
+`trace_id`/`span_id`/`parent_id`、`event`）时由
+[`_read.py`](../sdk/python/tracekit_embed/_read.py) 的 `_scan` 构造
+`HeaderPrefilter`。它先用 `_CANONICAL_HEADER` 匹配 Go/Python 写端规范形状的
+头部（`v`/`ts`/`ts_ns`/`level`/`trace`/`span`/`parent`/`event`/`kv` 固定顺序、
+无空白、ASCII 无转义），按与 `match_event` 相同规则判定；只有**可证明不匹配**
+且尾部 `_CANONICAL_TAIL` 整段校验为合法规范 JSON（扁平 `kv` + 合法
+`trunc_kv`/`trunc_name` 标记）时才返回 true，让 `_scan` 跳过 `json.loads`。
+命中、匹配或无法判定时一律回退原 `decode_line` 路径，包括：
+
+- 任意空白/键顺序/未知或重复键、转义或非 ASCII 头部值、折叠/异常键；
+- 嵌套或非 ASCII `kv`、浮点 `ts_ns`、超长数字、字段类型不符；
+- `ts_ns=0` 且 `ts` 非空（需要 RFC3339 回退解析）；
+- 未知级别拼写（完整解码默认 INFO）、`?`/`[`/反斜杠事件 glob（复用
+  `match_event_name` 递归语义）、非字符串事件过滤；
+- 畸形语法、尾随 token 等——尾部校验失败即回退，保留原 `<path>:<line>`
+  诊断、严格/`skip_bad` 行为与 `ScanStats` 计数。
+
+命中后仍按原路径完整解码；仅头部过滤与 `kv` 组合时，头部不匹配同样可安全
+跳过 `kv` 构造。`scan`/`query`/`query_with_stats`/`scan_with_stats`/`export`/
+聚合均经 `_scan` 自动受益；`decode_line` 直接调用与 Go 读侧不变。
+[`sdk/python/tests/test_prefilter.py`](../sdk/python/tests/test_prefilter.py)
+固定：25 组头部/组合/kv 过滤对 18 条规范、重排、空白、转义、Unicode、重复键、
+仅 `ts` 与截断标记语料的逐条对照；畸形与非规范输入保守回退；事件精确/`*`/
+复杂 glob 辅助对齐；严格诊断、`skip_bad`、`limit` 与统计；以及级别/ID 辅助
+解析对齐。
+
+### 40.2 前后对照基准
+
+同一份 20k 事件 Python `bench_read.py` 语料（sha256
+`d31c771a...9d0ca3`）、同一台机器、5 次运行中位数；`origin/main@5a998ef`
+基线与 T-57 分支依次运行：
+
+```bash
+PYTHONPATH=sdk/python python3 sdk/python/bench/bench_read.py --runs 5
+```
+
+| 场景 | 命中 | 基线中位（范围） | T-57 后（范围） | 基线吞吐 | T-57 后吞吐 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `scan-all` | 20000 | 158.88 ms（156.16–160.32） | 158.29 ms（157.07–158.81） | 125878 events/s | 126352 events/s |
+| `query-all` | 20000 | 228.08 ms（212.22–239.62） | 219.18 ms（213.96–233.51） | 87689 events/s | 91249 events/s |
+| `query-filtered` | 2000 | 166.94 ms（166.03–168.17） | **71.73 ms（69.77–73.18）** | 119804 events/s | **278830 events/s** |
+| `query-limit100` | 100 | 0.87 ms（0.86–0.88） | 0.85 ms（0.84–0.87） | 1154 queries/s | 1178 queries/s |
+| `agg-p95-dur` | 12000 | 187.17 ms（183.53–188.05） | 182.13 ms（177.42–184.45） | 106856 events/s | 109814 events/s |
+
+- `query-filtered`（`min_level=warn` + `event=http.*`）中位耗时 166.94→71.73 ms，
+  吞吐约 **2.3×**；`agg-p95-dur`（`event=http.*`，60% 命中）在同一轮中位
+  187.17→182.13 ms（单次交替对照约 197→190 ms）；无头部过滤的 `scan-all`/
+  `query-all`/`query-limit100` 不启用预筛选，差异在共享机器噪声内。
+- 正则与尾部校验只在“可证明不匹配”路径运行；头部命中直接回退完整解码，
+  因此规范行可省整行 `json.loads`，非规范/畸形行保持原路径。
+- 绝对耗时只作趋势记录，不更新 `baseline.json`、不改 `bench_read.py --json`
+  契约；该小节取代 §39“Python 读侧仍走整行 `json.loads`”的旧备注。
+
+### 40.3 结论
+
+- T-57 补齐 Python 读侧保守行级头部预筛选，与 T-56 Go 核心采用相同的
+  “可证明不匹配 + 整段语法校验”原则，所有不确定/异常输入回退原解码路径。
+- 新增 `sdk/python/tracekit_embed/_prefilter.py` 与
+  `sdk/python/tests/test_prefilter.py`，并同步契约矩阵追加节、Python 契约
+  追加节、Python API 参考、ROADMAP、bench/README 与 CHANGELOG 追加记录；
+  不改变 NDJSON `v:1`、公开 API、Go 核心/CLI、SQLite schema v1 或
+  `baseline.json`。

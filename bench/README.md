@@ -104,3 +104,9 @@ T-53 的 `stats --index` 端到端对照见 §36，T-54 的 `Scan` 延迟解码 
 
 单个 CI 运行抖动较大时，可临时用
 `TRACEKIT_BENCH_GATE_THRESHOLD=0.15` 复核；默认合并门禁仍是 10%。
+
+## T-57 Python 读侧预筛选
+
+T-57 的 Python 读侧保守行级头部预筛选前后对照见
+[`docs/benchmarks.md`](../docs/benchmarks.md) §40；`bench_read.py --json` 结构与
+`baseline.json` 不变。
