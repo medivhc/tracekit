@@ -670,3 +670,19 @@ go test ./cmd/tracekit -run 'TestQuery' -v
 - 输出稳定性与重复运行验证：[`query-output-stability.md`](query-output-stability.md)
 - 基准与复现：[`benchmarks.md`](benchmarks.md)
 - 历史 SQLite 查询：[`p5-bridge.md`](p5-bridge.md)
+
+## 6. T-58 追加：六种 `query` 格式与 SDK 对齐
+
+`tracekit query` 与 `tracekit bridge query` 的六种格式
+`jsonl|json-array|csv|text|table|logfmt` 现在全部复用核心
+`tracekit.EventEncoder`，CLI 输出字节与 Go 核心/Go SDK/Python SDK 的
+`EventEncoder`/`Export`/`export` 完全一致；既有命令、别名、空结果行为与
+`--stats` 只写 stderr 的约定不变（`table` 空结果仍只输出表头，
+`json-array` 空结果仍为 `[]`）。`tail` 保持 `raw` 默认与
+`raw/jsonl/text/table/logfmt` 子集，容器格式继续在写出前拒绝。
+
+SDK 侧对应入口：Go `tracekit.Export`/`ExportFile` 与 `tracekitx` 的
+`ExportJSONL`/`ExportJSONArray`/`ExportCSV`/`ExportText`/`ExportTable`/
+`ExportLogfmt`；Python `export`/`export_file`/`Reader.export` 与
+`EXPORT_*` 常量。逐字节回归由 `cmd/tracekit/export_display_test.go`、
+`sdk/python/tests/test_cli_contract.py` 与跨语言 parity 用例固定。

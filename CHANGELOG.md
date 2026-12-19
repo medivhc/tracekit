@@ -1014,3 +1014,35 @@ Go/Python SDK、关闭与并发语义加固、基准与 CI。
   `agg-p95-dur` 187.17→182.13 ms（见 `docs/benchmarks.md` §40）；追加同步
   契约矩阵 §5、Python 契约 §9、API 参考、ROADMAP 与 bench/README；不改变
   Go 核心/CLI、NDJSON `v:1`、公开 API、SQLite schema v1 或 `baseline.json`。
+
+## T-58 六格式流式导出（追加记录）
+
+### Added
+
+- Go 核心 `EventEncoder`/`Export`/`ExportFile` 与 Go SDK `tracekitx` 新增
+  `ExportText`/`ExportTable`/`ExportLogfmt`，流式导出支持 `text`/`table`/
+  `logfmt`；`table` 在编码器创建时写表头（空结果仅表头），`text`/`logfmt`
+  空结果为空；gzip、原子写、覆盖保护、取消/进度与 `ExportStats` 沿用原
+  语义；未知格式错误列出六项。新增 `cmd/tracekit/export_display_test.go`
+  对照 CLI 全量/过滤/空结果逐字节，及 `sdk/go/tracekitx/export_display_test.go`。
+- Python SDK 新增 `EXPORT_TEXT`/`EXPORT_TABLE`/`EXPORT_LOGFMT` 并在
+  `EventEncoder`/`export`/`export_file`/`Reader.export` 支持对应格式；新增
+  `_display.py` 对齐 Go 的时间/列宽/排序/引号/ID/嵌套 JSON/float 渲染，
+  测试覆盖 Go 风格引号与 float、空表头、CLI 逐字节及 Go/Python parity
+  新增的 `text-all`/`table-warn`/`logfmt-http` 用例。
+
+### Changed
+
+- `tracekit query` 与 `tracekit bridge query` 的六种格式统一复用
+  `tracekit.NewEventEncoder`，确保 CLI 与两端 SDK 输出逐字节一致；`tail`
+  仍支持 `raw/jsonl/text/table/logfmt` 且既有输出不变。
+- 文档追加：`docs/contract-matrix.md` §8、`docs/sdk-py-contract.md` §11、
+  `docs/api-reference/core.md` §9、`go-sdk.md` §8、`python.md` §10、
+  `docs/sdk-cache-export.md` §5、`docs/python-sdk/cache-export.md` §7、
+  `docs/query-cli-guide.md` §6、`docs/ROADMAP.md` §7、`docs/benchmarks.md`
+  §43 与 `sdk/python/README.md` 追加记录；不改既有编号。
+
+### Compatibility
+
+- NDJSON `v:1`、SQLite schema v1、`baseline.json`、默认导出格式 `jsonl` 与
+  既有 `jsonl`/`json-array`/`csv` 字节不变；仅加法格式与常量。

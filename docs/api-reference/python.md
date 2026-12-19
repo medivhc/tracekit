@@ -351,3 +351,23 @@ NDJSON 行做保守头部预筛选：只有可证明头部不匹配且尾部整�
 > [`sdk/python/tests/test_bench_prefilter.py`](../../sdk/python/tests/test_bench_prefilter.py)
 > 固定 `--quick --json` 输出和预期判定；实测与复现命令见
 > [`benchmarks.md`](../benchmarks.md) §42。
+
+## 10. 六格式流式导出（T-58）
+
+§1/§3 中 `export`/`export_file`/`Reader.export` 的格式列表由本节扩展为
+`jsonl`（默认）、`json-array`、`csv`、`text`、`table`、`logfmt`，并导出对应
+常量 `EXPORT_JSONL`、`EXPORT_JSON_ARRAY`、`EXPORT_CSV`、`EXPORT_TEXT`、
+`EXPORT_TABLE`、`EXPORT_LOGFMT`（`json`/`ndjson`/`array`/`json-arr` 别名保留）。
+
+- `EventEncoder(stream, format="table")` 创建时立即写表头；空结果关闭后仅含
+  表头。`text`/`logfmt` 空结果不写字节；`json-array` 空结果关闭为 `[]\n`。
+- 路径模式 `export_file`/`Reader.export` 仍写临时文件后原子替换，支持
+  `gzip=True`、`overwrite`、`limit`、`skip_bad`、`progress`/`on_progress` 与
+  `cancel`；`columns` 仅影响 CSV。
+- 渲染遵循 Go 核心：text 时间毫秒、table/logfmt id 为 `0x`、级别大写
+  （text/table）或小写（logfmt）、kv 键排序、`BareOrQuoted` 与 Go
+  `encoding/json` 转义、未保留词法的 float 使用 Go `FormatFloat('g',-1)`。
+  未知格式抛 `QueryError`，文案含六项格式。
+- 逐字节对照见 `sdk/python/tests/test_cli_contract.py`、
+  `sdk/python/tests/test_export.py`、`sdk/python/tests/test_index_export.py`
+  及 Go/Python parity 的 `text-all`/`table-warn`/`logfmt-http` 用例。

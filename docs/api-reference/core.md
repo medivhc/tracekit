@@ -229,3 +229,22 @@ go vet ./...
 > [`sdk-py-contract.md`](../sdk-py-contract.md) §9 与
 > [`contract-matrix.md`](../contract-matrix.md) §5，端到端及隔离基准见
 > [`benchmarks.md`](../benchmarks.md) §40/§42。
+
+## 9. 导出展示格式（T-58）
+
+§4 中导出格式常量与说明由本节扩展（旧编号与三格式行为不变）：
+
+| 名称 | 值/说明 |
+| --- | --- |
+| `ExportText` | `"text"`：固定时间戳 `2006-01-02T15:04:05.000Z`、`%-30s` 事件名与排序 kv 块（缩进 4 空格、100 字节折行） |
+| `ExportTable` | `"table"`：固定宽度表头 `TIME LEVEL EVENT TRACE SPAN PARENT KV`，每事件一行；编码器创建时即写表头，空结果也只输出表头 |
+| `ExportLogfmt` | `"logfmt"`：单行 `ts=<RFC3339Nano> level=<小写> event=<BareOrQuoted> trace/span/parent=<0x id> [truncated=true] ...`，kv 键排序 |
+
+`NewEventEncoder`/`Export`/`ExportOptions.Format` 接受上述三种格式及
+`jsonl`/`json-array`/`csv`（保留 `json`/`ndjson`/`array`/`json-arr` 别名）；
+未知格式错误列出六项。`ExportFile` 的原子写、覆盖保护、gzip 与统计计数对
+六种格式一致。`text`/`table`/`logfmt` 的渲染与 CLI 共用同一字节契约；
+`cmd/tracekit/export_display_test.go` 在空结果/全量/过滤场景逐字节对照
+`tracekit query`，Go/Python parity 覆盖 `text-all`、`table-warn`、
+`logfmt-http`。CLI `query` 与 `bridge query` 六种格式均复用
+`tracekit.EventEncoder`；`tail` 继续支持 `raw/jsonl/text/table/logfmt`。

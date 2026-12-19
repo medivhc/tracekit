@@ -7,7 +7,8 @@ This mirrors the Go core ``tracekit.Export``/``ExportFile`` and the Go SDK
   set;
 * ``jsonl`` and ``json-array`` render events with Go ``Event.MarshalJSON``
   field rules (omitted empty ``kv``, ``trunc`` marker, RFC3339Nano
-  timestamps), while ``csv`` uses the shared stable column schema;
+  timestamps), ``csv`` uses the shared stable column schema, and ``text``,
+  ``table`` and ``logfmt`` mirror the CLI's human-readable formats;
 * ``export_file`` writes a temporary file in the target directory and renames
   it only after a successful export, refusing to replace an existing path
   unless ``overwrite=True``;
@@ -28,6 +29,7 @@ import tempfile
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Union
 
+from ._display import logfmt_event, table_event, table_header, text_event
 from ._errors import ExportError, error_value
 from ._read import (
     Event,
@@ -44,6 +46,9 @@ from ._schema import rfc3339_ns
 EXPORT_JSONL = "jsonl"
 EXPORT_JSON_ARRAY = "json-array"
 EXPORT_CSV = "csv"
+EXPORT_TEXT = "text"
+EXPORT_TABLE = "table"
+EXPORT_LOGFMT = "logfmt"
 
 # The stable default CSV schema. Arbitrary kv fields cannot be mapped to fixed
 # columns, so the whole kv map is exported as compact JSON in the last column.
@@ -60,6 +65,9 @@ _FORMAT_ALIASES = {
     "array": EXPORT_JSON_ARRAY,
     "json-arr": EXPORT_JSON_ARRAY,
     "csv": EXPORT_CSV,
+    "text": EXPORT_TEXT,
+    "table": EXPORT_TABLE,
+    "logfmt": EXPORT_LOGFMT,
 }
 
 
@@ -70,7 +78,8 @@ def normalize_export_format(format: str) -> str:
         return _FORMAT_ALIASES[name]
     except KeyError:
         raise ExportError(
-            'unknown export format %s (want "jsonl", "json-array", or "csv")'
+            'unknown export format %s '
+            '(want "jsonl", "json-array", "csv", "text", "table", or "logfmt")'
             % error_value(format)) from None
 
 
@@ -124,6 +133,8 @@ class EventEncoder:
             self._csv_sink.flush()
         elif self.format == EXPORT_JSON_ARRAY:
             self._write_text("[")
+        elif self.format == EXPORT_TABLE:
+            self._write_text(table_header())
 
     def encode(self, event: Event) -> None:
         """Write one event."""
@@ -145,6 +156,12 @@ class EventEncoder:
             # Flush every row so a long export can be tailed and a later error
             # is reported at the row that failed, matching Go.
             self._csv_sink.flush()
+        elif self.format == EXPORT_TEXT:
+            self._write_text(text_event(event))
+        elif self.format == EXPORT_TABLE:
+            self._write_text(table_event(event))
+        elif self.format == EXPORT_LOGFMT:
+            self._write_text(logfmt_event(event))
         else:  # pragma: no cover - normalize_export_format is exhaustive
             raise ExportError("unsupported format %s" % error_value(self.format))
 

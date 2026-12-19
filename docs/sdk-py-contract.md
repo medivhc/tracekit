@@ -178,3 +178,28 @@ PYTHONPATH=sdk/python TRACEKIT_BIN=/tmp/tracekit \
 > [`sdk/python/tests/test_bench_prefilter.py`](../sdk/python/tests/test_bench_prefilter.py)
 > 固定 `--quick --json` 结构与预期判定，实测与复现命令见
 > [`docs/benchmarks.md` §42](benchmarks.md)。
+
+## 11. 六格式流式导出（T-58 追加）
+
+> 2026-12-20 追加；§1–§10 的既有行为与编号不变，§1 批量导出行中的三格式
+> 列表由本节扩展。Python SDK 现在与 CLI `query` 一样支持六种导出格式：
+
+- 常量：`EXPORT_JSONL="jsonl"`、`EXPORT_JSON_ARRAY="json-array"`、
+  `EXPORT_CSV="csv"`、`EXPORT_TEXT="text"`、`EXPORT_TABLE="table"`、
+  `EXPORT_LOGFMT="logfmt"`；`jsonl` 默认不变。
+- 入口：顶层 `export`/`export_file`、`EventEncoder` 与 `Reader.export`/
+  `export_file` 均接受 `text`/`table`/`logfmt`；`gzip`、路径原子写、覆盖保护、
+  `limit`、`skip_bad`、进度与取消语义沿用原有流式实现；`columns` 仅对 `csv`
+  生效。
+- 输出字节：`text` 为 `2026-12-12T00:00:00.500Z  WARN   <event>` 头加缩进
+  排序 kv 块（100 字节折行）；`table` 先写固定表头 `TIME/LEVEL/EVENT/TRACE/
+  SPAN/PARENT/KV`（空结果也只写表头）；`logfmt` 为单行 `ts=` RFC3339Nano、
+  小写级别、`event=`/kv 键按 `BareOrQuoted`、`0x` id 与 Go
+  `FormatFloat('g',-1)`。数值 `kv` 仍保留原始 JSON 词法，未保留词法时按
+  Go `FormatFloat` 格式；嵌套值按 Go `encoding/json` 紧凑输出。
+- 与 CLI 逐字节一致：`test_cli_contract.py` 增加 `text`/`table`/`logfmt` 的
+  CLI 对照（含父 span、截断、特殊键/值、原始数字 token、嵌套 kv 与空结果）；
+  Go/Python 跨语言 parity 追加 `text-all`、`table-warn`、`logfmt-http` 三例。
+- 错误：未知格式仍抛 `QueryError`，文案扩展为
+  `(want "jsonl", "json-array", "csv", "text", "table", or "logfmt")`；
+  旧三格式的合法输入与错误类型不变。

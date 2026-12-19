@@ -417,3 +417,43 @@ NDJSON `v:1`、公开 API、输出/统计语义与 `baseline.json` 不变。
 > `docs/api-reference/core.md` §8、`docs/sdk-py-contract.md` §10、
 > `docs/api-reference/python.md` §9 与 `bench/README.md` 末尾记录；不改变运行时、
 > 公开 API、NDJSON `v:1`、SQLite schema v1 或 `baseline.json`。
+
+## 7. T-58 迭代：SDK 六格式流式导出（2026-12-20 追加）
+
+**目标版本**：v0.5.x（加法 API，不改变默认 `jsonl` 与既有三格式字节）。
+
+### 7.1 交付物
+
+- Go 核心 `EventEncoder`/`Export`/`ExportFile` 支持 `text`/`table`/`logfmt`
+  并新增 `ExportText`/`ExportTable`/`ExportLogfmt`；Go SDK `tracekitx` 透传
+  同名常量；未知格式错误列出六项。
+- Python `EventEncoder`/`export`/`export_file`/`Reader.export` 同步支持三种
+  展示格式并导出 `EXPORT_TEXT`/`EXPORT_TABLE`/`EXPORT_LOGFMT`；新增
+  `_display.py` 对齐 Go 的时间、列宽、排序、引号、ID、嵌套 JSON 与 float
+  格式。
+- CLI `query`/`bridge query` 六种格式统一走 `tracekit.EventEncoder`；
+  `tail` 子集与表头行为不变。
+- 测试：`cmd/tracekit/export_display_test.go` 对照 CLI/核心六格式全量、过滤与
+  空结果；`sdk/go/tracekitx/export_display_test.go`；Python
+  `test_export.py`/`test_index_export.py`/`test_cli_contract.py`；跨语言 parity
+  追加 `text-all`/`table-warn`/`logfmt-http`。
+- 文档：契约矩阵 §8、Python 契约 §11、核心/Go SDK/Python API 参考追加节、
+  SDK 缓存导出与 Python 缓存导出追加节、CLI 指南 §6、CHANGELOG 与
+  `sdk/python/README.md` 追加记录。
+
+### 7.2 验收标准
+
+- 兼容性：默认 `jsonl`、既有 `jsonl`/`json-array`/`csv`/gzip/原子写/覆盖
+  保护/取消/`ExportStats` 不变；NDJSON `v:1`、公开导出、`baseline.json`
+  不变。
+- 一致性：Go 核心、Go SDK、Python SDK 与 `tracekit query --format` 对六种
+  格式（含空结果表头、特殊字符、原始数字词法、嵌套 kv、父 span/截断）逐
+  字节一致。
+- 回归：`go build ./...`、`go vet ./...`、`go test ./... -count=1`、
+  Python `unittest discover` 与 `./scripts/verify-docs.sh` 全绿。
+
+### 7.3 非目标
+
+- 不新增 CLI 格式、不改变 `tail` 可用格式集合、不更改 `--raw` 语义。
+- 不把 SDK 导出改为物化结果集，不改变现有三格式字节与错误类型。
+- 不为展示格式重写基准阈值，不更新 `baseline.json`。

@@ -7,6 +7,7 @@ plain SDK checkout still passes.
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import subprocess
@@ -24,6 +25,7 @@ from tracekit_embed import (
     VERSION,
     agg_results_to_csv,
     aggregate_groups,
+    export as export_events,
 )
 
 
@@ -202,6 +204,52 @@ class CLIContractTest(unittest.TestCase):
             self.assertEqual(stats.written, 1)
             with open(target, "rb") as fh:
                 self.assertEqual(fh.read(), proc.stdout)
+
+    def test_python_export_display_formats_match_cli_bytes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tracer = Tracer(Config(dir=tmp, service="cli-display", capacity=64))
+            tracer.info(
+                "http.request", Str("z", "last"), Str("a", "first"),
+                Int("status", 200), Str("note", "two words"))
+            # Parent, special kv, raw number tokens and nested values keep the
+            # display renderers on the same paths as CLI output.
+            tracer.close()
+            with open(os.path.join(tmp, "tracekit-999.ndjson"), "w",
+                      encoding="utf-8") as fh:
+                fh.write(
+                    '{"v":1,"ts":"2026-12-12T00:00:02.5Z",'
+                    '"ts_ns":1797033602500000000,"level":"error",'
+                    '"trace":"0xab","span":"0xcd","parent":"0xef",'
+                    '"event":"raw.num","kv":{"a":1e6,"flag":true,'
+                    '"nested":{"b":2,"a":1},"odd key":"x=y","s":"a b"}}\n')
+            reader = Reader(tmp)
+            for fmt in ("text", "table", "logfmt"):
+                with self.subTest(format=fmt):
+                    proc = run_cli_bytes(
+                        "query", "--dir", tmp, "--format", fmt)
+                    self.assertEqual(proc.returncode, 0, proc.stderr)
+                    target = os.path.join(tmp, "display-" + fmt)
+                    reader.export(target, format=fmt, overwrite=True)
+                    with open(target, "rb") as fh:
+                        self.assertEqual(fh.read(), proc.stdout)
+                    modern = io.StringIO()
+                    export_events(modern, tmp, format=fmt)
+                    self.assertEqual(
+                        modern.getvalue().encode("utf-8"), proc.stdout)
+
+            empty = tempfile.mkdtemp(prefix="tracekit-cli-empty-")
+            try:
+                for fmt in ("text", "table", "logfmt"):
+                    with self.subTest(empty=fmt):
+                        proc = run_cli_bytes(
+                            "query", "--dir", empty, "--format", fmt)
+                        self.assertEqual(proc.returncode, 0, proc.stderr)
+                        modern = io.StringIO()
+                        export_events(modern, empty, format=fmt)
+                        self.assertEqual(
+                            modern.getvalue().encode("utf-8"), proc.stdout)
+            finally:
+                os.rmdir(empty)
 
     def test_python_reader_matches_cli_aggregate(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

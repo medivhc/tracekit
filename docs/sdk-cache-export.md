@@ -340,3 +340,30 @@ python3 -m unittest discover -s sdk/python/tests -t sdk/python
 gzip 往返、原子写入与覆盖保护、取消清理，以及 CLI 与 Go/Python SDK 导出逐
 字节一致。Python 侧另有 `sdk/python/tests/test_export.py` 覆盖路径/流、
 gzip、列裁剪、覆盖保护与坏行统计。
+
+## 5. T-58 追加：`text`/`table`/`logfmt` 纳入 SDK 导出契约
+
+> 2026-12-20 追加；§1–§4 的编号与既有说明不变。§2.1 的格式表与 §2.5 中
+> “展示格式不属于导出契约”的旧备注由本节取代。
+
+核心 `tracekit.EventEncoder`/`Export`/`ExportFile` 与 Go SDK 现已支持六种
+格式：`jsonl`（默认）、`json-array`、`csv`、`text`、`table`、`logfmt`；
+新增常量 `ExportText`、`ExportTable`、`ExportLogfmt`（Go SDK 透传同名常量）。
+`ExportOptions.Format` 仍默认 `jsonl`，`Gzip`/`Limit`/`Overwrite`/`Context`/
+`OnProgress`、`Columns`（仅 CSV）与 `ExportStats` 语义不变。
+
+| 格式 | 说明 | 空结果 |
+| --- | --- | --- |
+| `text` | 毫秒时间戳、`%-30s` 事件名、大写级别与缩进排序 kv（100 字节折行） | 空 |
+| `table` | 固定宽度表头 `TIME LEVEL EVENT TRACE SPAN PARENT KV` + 固定列宽行 | 仅表头 |
+| `logfmt` | 单行 `ts=` RFC3339Nano、小写级别、`BareOrQuoted` 事件名/键、`0x` id | 空 |
+
+`tracekit query` 与 `bridge query` 的六种格式统一调用
+`tracekit.NewEventEncoder`；因此 CLI 与 SDK 的 `text`/`table`/`logfmt` 逐字节
+相同。`tail` 仍支持 `raw/jsonl/text/table/logfmt`，并在启动时输出一次表头。
+Python 侧 `Reader.export`/`export`/`export_file`/`EventEncoder` 同步支持六种
+格式与 `EXPORT_*` 常量；`_display.py` 对齐 Go 的排序、引号、ID、时间与
+float 渲染。测试：`cmd/tracekit/export_display_test.go`（CLI 逐字节）、
+`sdk/go/tracekitx/export_display_test.go`、`sdk/python/tests/test_export.py`、
+`test_index_export.py`、`test_cli_contract.py` 与 `testdata/sdk-parity.json`
+新增的 `text-all`/`table-warn`/`logfmt-http` 用例。

@@ -53,6 +53,12 @@ const (
 	ExportJSONArray = tracekit.ExportJSONArray
 	// ExportCSV writes the stable CSV schema.
 	ExportCSV = tracekit.ExportCSV
+	// ExportText writes the human-readable aligned event block.
+	ExportText = tracekit.ExportText
+	// ExportTable writes a fixed-width table with one header row.
+	ExportTable = tracekit.ExportTable
+	// ExportLogfmt writes one key=value line per event.
+	ExportLogfmt = tracekit.ExportLogfmt
 )
 
 // DefaultSegmentIndexPath returns the default cache path for dir.

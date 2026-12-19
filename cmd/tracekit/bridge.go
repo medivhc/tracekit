@@ -263,34 +263,13 @@ func runBridgeQuery(args []string, stdout, stderr io.Writer) error {
 
 	w := bufio.NewWriterSize(stdout, 64<<10)
 	defer w.Flush()
-	// jsonl/json-array/csv reuse the SDK encoder so bridge query and query
-	// stay byte-identical; text/table/logfmt use the same CLI formatters.
+	// Formatted bridge rows reuse the SDK encoder so bridge query and query
+	// stay byte-identical; raw mode keeps replaying stored lines verbatim.
 	var enc *tracekit.EventEncoder
 	if !*raw {
-		switch format {
-		case "jsonl", "json-array", "csv":
-			enc, err = tracekit.NewEventEncoder(w, format, nil)
-			if err != nil {
-				return err
-			}
-		}
-		if format == "table" {
-			if err := writeEventTableHeader(w); err != nil {
-				return err
-			}
-		}
-	}
-	encodeEvent := func(ev *tracekit.Event) error {
-		if enc != nil {
-			return enc.Encode(ev)
-		}
-		switch format {
-		case "logfmt":
-			return writeEventLogfmt(w, ev)
-		case "table":
-			return writeEventTable(w, ev)
-		default:
-			return writeEventText(w, ev)
+		enc, err = tracekit.NewEventEncoder(w, format, nil)
+		if err != nil {
+			return err
 		}
 	}
 	_, stats, queryErr := store.QueryWithStats(f, func(row bridge.Row) error {
@@ -300,7 +279,7 @@ func runBridgeQuery(args []string, stdout, stderr io.Writer) error {
 			}
 			return w.WriteByte('\n')
 		}
-		return encodeEvent(&row.Event)
+		return enc.Encode(&row.Event)
 	})
 	if enc != nil {
 		if err := enc.Close(); err != nil && queryErr == nil {

@@ -278,6 +278,59 @@ class ExportTest(unittest.TestCase):
         self.assertEqual(stats.bytes, len(out.getvalue().encode("utf-8")))
         self.assertGreaterEqual(stats.elapsed, 0.0)
 
+    def test_display_export_formats(self):
+        expected = {
+            "text": (
+                "2023-11-14T22:13:20.123Z  INFO   queue.enqueue                   "
+                "trace=0x10 span=0x11\n"
+                "    len=32 queue=inbound\n"
+                "2023-11-14T22:13:21.123Z  WARN   queue.drop                      "
+                "trace=0x10 span=0x12\n"
+                "    len=64 queue=inbound\n"
+                "2023-11-14T22:13:22.123Z  ERROR  http.fail                       "
+                "trace=0x20 span=0x21\n"
+                "    dur=1500000 status=500\n"
+            ),
+            "logfmt": (
+                "ts=2023-11-14T22:13:20.123456789Z level=info "
+                "event=queue.enqueue trace=0x10 span=0x11 len=32 queue=inbound\n"
+                "ts=2023-11-14T22:13:21.123456789Z level=warn "
+                "event=queue.drop trace=0x10 span=0x12 len=64 queue=inbound\n"
+                "ts=2023-11-14T22:13:22.123456789Z level=error "
+                "event=http.fail trace=0x20 span=0x21 dur=1500000 status=500\n"
+            ),
+        }
+        for format, want in expected.items():
+            with self.subTest(format=format):
+                out = io.StringIO()
+                stats = export(out, self.dir, format=format)
+                self.assertEqual(stats.written, 3)
+                self.assertEqual(out.getvalue(), want)
+
+        table = io.StringIO()
+        export(table, self.dir, format="table")
+        lines = table.getvalue().splitlines()
+        self.assertEqual(len(lines), 4)
+        self.assertIn("TIME", lines[0])
+        self.assertIn("LEVEL", lines[0])
+        self.assertIn("queue.enqueue", lines[1])
+        self.assertIn("http.fail", lines[3])
+
+        empty_dir = tempfile.mkdtemp(prefix="tracekit-empty-display-")
+        try:
+            empty = io.StringIO()
+            export(empty, empty_dir, format="table")
+            self.assertEqual(empty.getvalue().splitlines(), [
+                "TIME                      LEVEL  EVENT                           "
+                "TRACE               SPAN                PARENT              KV"
+            ])
+            for format in ("text", "logfmt"):
+                empty = io.StringIO()
+                export(empty, empty_dir, format=format)
+                self.assertEqual(empty.getvalue(), "")
+        finally:
+            shutil.rmtree(empty_dir, ignore_errors=True)
+
     def test_json_array_shape_and_round_trip(self):
         out = io.StringIO()
         stats = export(out, self.dir, format="json-array")

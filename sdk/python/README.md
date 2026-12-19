@@ -737,3 +737,16 @@ Python 写、Go 读；`TestPythonReadSDKInterop` 用 Go 写、Python 读；
 `TestPythonSDKNDJSONFieldAlignment` 逐行比较两种写入端的顶层字段顺序；
 `TestPythonBridgeInterop` 双向验证 Go `bridge.Open` 与 Python
 `tracekit_embed.bridge.Store` 对同一 SQLite 库的 sync/query/stats/sources。
+
+## T-58 追加：六格式流式导出
+
+`format` 在上述三格式之外新增 `text`/`table`/`logfmt`，对应导出常量
+`EXPORT_TEXT`、`EXPORT_TABLE`、`EXPORT_LOGFMT`；顶层 `export`/`export_file`、
+`EventEncoder` 与 `Reader.export`/`export_file` 均支持，`jsonl` 仍为默认，
+`json`/`ndjson`/`array`/`json-arr` 别名保留。`table` 在编码器创建时写固定
+表头（空结果也只输出表头），`text`/`logfmt` 空结果无输出；`gzip`、路径
+原子写、`overwrite`、`limit`、`skip_bad`、`progress`/`on_progress` 与
+`cancel` 语义不变，`columns` 仅影响 CSV。输出字节与
+`tracekit query --format text|table|logfmt` 及 Go `EventEncoder` 逐字节一致，
+测试见 `sdk/python/tests/test_export.py`、`test_index_export.py`、
+`test_cli_contract.py` 与 `sdk/go/tracekitx/parity_test.go`。

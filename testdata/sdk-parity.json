@@ -177,7 +177,10 @@
     {"id": "json-array-all", "format": "json-array"},
     {"id": "csv-all", "format": "csv"},
     {"id": "csv-warn", "min_level": "warn", "format": "csv"},
-    {"id": "jsonl-limit-2", "limit": 2, "format": "jsonl"}
+    {"id": "jsonl-limit-2", "limit": 2, "format": "jsonl"},
+    {"id": "text-all", "format": "text"},
+    {"id": "table-warn", "min_level": "warn", "format": "table"},
+    {"id": "logfmt-http", "event": "http.*", "format": "logfmt"}
   ],
   "emit": {
     "event": "parity.event",

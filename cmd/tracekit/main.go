@@ -271,38 +271,17 @@ func runQuery(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	}
 
 	w := bufio.NewWriterSize(stdout, 64<<10)
-	// jsonl/json-array/csv share the SDK encoder so CLI and SDK output stay
-	// byte-identical. text/table/logfmt remain presentation-only CLI formats.
-	var enc *tracekit.EventEncoder
-	switch *format {
-	case "jsonl", "json-array", "csv":
-		enc, err = tracekit.NewEventEncoder(w, *format, nil)
-		if err != nil {
-			return err
-		}
-	}
-	if *format == "table" {
-		if err := writeEventTableHeader(w); err != nil {
-			return err
-		}
+	// Every query format shares the SDK encoder so CLI and SDK bytes stay
+	// identical, including the human-readable text/table/logfmt views.
+	enc, err := tracekit.NewEventEncoder(w, *format, nil)
+	if err != nil {
+		return err
 	}
 	stats, scanErr := eachEventWithStats(f, stdin, useStdin, func(ev tracekit.Event) error {
-		if enc != nil {
-			return enc.Encode(&ev)
-		}
-		switch *format {
-		case "logfmt":
-			return writeEventLogfmt(w, &ev)
-		case "table":
-			return writeEventTable(w, &ev)
-		default:
-			return writeEventText(w, &ev)
-		}
+		return enc.Encode(&ev)
 	})
-	if enc != nil {
-		if err := enc.Close(); scanErr == nil {
-			scanErr = err
-		}
+	if err := enc.Close(); scanErr == nil {
+		scanErr = err
 	}
 	if *scanStats {
 		if err := writeQueryScanStats(stderr, stats); err != nil && scanErr == nil {

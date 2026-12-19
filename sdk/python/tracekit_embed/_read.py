@@ -48,6 +48,7 @@ from typing import (
     Union,
 )
 
+from ._display import logfmt_event, table_event, table_header, text_event
 from ._errors import ExportError, QueryError, error_value
 from ._prefilter import make_header_prefilter
 from ._schema import Level, rfc3339_ns, try_parse_level
@@ -1142,8 +1143,15 @@ def _normalize_export_format(format: str) -> str:
         return "json-array"
     if format == "csv":
         return "csv"
+    if format == "text":
+        return "text"
+    if format == "table":
+        return "table"
+    if format == "logfmt":
+        return "logfmt"
     raise QueryError(
-        'unknown export format %s (want "jsonl", "json-array", or "csv")'
+        'unknown export format %s '
+        '(want "jsonl", "json-array", "csv", "text", "table", or "logfmt")'
         % error_value(format))
 
 
@@ -1344,6 +1352,8 @@ def _write_export(
             emit("[")
         elif fmt == "csv":
             emit(_csv_row(cols))
+        elif fmt == "table":
+            emit(table_header())
         first = True
         for event in _scan(f, scan_stats):
             if _cancel_requested(cancel):
@@ -1356,9 +1366,15 @@ def _write_export(
                     emit(",")
                 first = False
                 emit(_compact_json(_event_wire(event)))
-            else:
+            elif fmt == "csv":
                 emit(_csv_row([_event_csv_value(column, event)
                                for column in cols]))
+            elif fmt == "text":
+                emit(text_event(event))
+            elif fmt == "table":
+                emit(table_event(event))
+            else:
+                emit(logfmt_event(event))
             stats.written += 1
             if progress is not None:
                 progress(stats)
@@ -1401,7 +1417,8 @@ def export(
 
     ``dest`` may be a path (written atomically through a temporary file) or a
     text/binary stream owned by the caller. ``format`` accepts ``jsonl``,
-    ``json-array`` and ``csv``; ``gzip=True`` compresses the output. The
+    ``json-array``, ``csv``, ``text``, ``table`` and ``logfmt``;
+    ``gzip=True`` compresses the output. The
     result set is never materialized, so memory stays bounded by the scanner
     and encoder.
     """
