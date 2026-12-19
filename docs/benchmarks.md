@@ -3803,3 +3803,94 @@ go test . -run '^$' -bench '^BenchmarkRejectHeaderLine$' \
   T-57 仅追加复核记录与独立基准，不触碰既有 §39 编号。
 - `BenchmarkRejectHeaderLine` 锁定拒绝、命中与回退路径的零分配特征；不改变
   运行时、SDK API、NDJSON `v:1`、SQLite schema v1 或 `baseline.json`。
+
+## 42. T-58 Python 读侧预筛选文档/契约矩阵复核与隔离微基准
+
+> 日期：2026-12-20；实现基于 `origin/main@0ae5674`（T-57 Python 读侧预筛选
+> 已合并），复核分支 `t58-par-sdk`。环境 Python 3.8.10 / Linux 5.15（x86_64）。
+> 范围：复核 T-57 Python 读侧保守行级头部预筛选的文档与契约矩阵覆盖，并补
+> `HeaderPrefilter.reject` 隔离微基准；不改写既有 §1–§41 的编号或主线新章节，
+> 不改变运行时、NDJSON `v:1`、公开 API、SQLite schema v1 或 `baseline.json`。
+
+### 42.1 T-57 Python 预筛选文档与契约矩阵复核
+
+- `sdk/python/tracekit_embed/_prefilter.py`、`_read.py` 的 `_scan` 与
+  `_export.py` 的导出路径一致：`QueryFilter` 含任一头部条件时构造
+  `HeaderPrefilter`，规范 ASCII 行仅“可证明不匹配 + `_CANONICAL_TAIL`
+  整段规范 JSON 校验通过”才返回 `True` 跳过 `json.loads`；命中、仅 `kv`、
+  空白/重排/未知或重复键、转义/非 ASCII、嵌套/非 ASCII `kv`、类型不符、
+  `ts_ns=0` 且 `ts` 非空、未知级别、`?`/`[`/反斜杠 glob、非字符串事件、超长
+  数字与畸形行均回退 `decode_line`。`scan`/`query`/`query_with_stats`/
+  `scan_with_stats`/`export`/聚合及 `Reader`/`Tracer` 共用 `_scan`。
+- `docs/contract-matrix.md` §5 的五行契约（触发条件、规范行跳过条件、保守回退
+  边界、诊断/统计/`limit`、辅助解析对齐）与 `sdk/python/tests/test_prefilter.py`
+  的 8 个测试方法引用逐一对应；`docs/sdk-py-contract.md` §9 的“25 组过滤 ×
+  18 条语料”与 `docs/api-reference/python.md` §8 的入口说明一致，覆盖
+  `PrefilterEquivalenceTest`、`PrefilterConservativeTest`、
+  `PrefilterStatsDiagnosticsTest` 及 `ScanStats`/严格 `QueryError` 前缀语义。
+- 审计发现更早的 T-53/T-56 小节仍保留“Python 读侧仍整行 `json.loads` /
+  未使用预筛选”的历史表述（`docs/benchmarks.md` §3.2/§4/§39.2/§41.1、
+  `docs/api-reference/core.md` §4 末句、`docs/contract-matrix.md`
+  §1.3/§1.4 的 Python 列）。它们描述的是 T-57 合入前的状态，现已分别由
+  `docs/benchmarks.md` §40 与 `docs/contract-matrix.md` §5 取代；按追加式文档
+  约定不改写原正文，另在 `docs/api-reference/core.md` §8、
+  `docs/contract-matrix.md` §7、`docs/sdk-py-contract.md` §10 与
+  `docs/api-reference/python.md` §9 追加 T-58 复核补记。
+- 新增隔离微基准脚本
+  [`sdk/python/bench/bench_prefilter.py`](../sdk/python/bench/bench_prefilter.py)
+  与 JSON 契约用例
+  [`sdk/python/tests/test_bench_prefilter.py`](../sdk/python/tests/test_bench_prefilter.py)；
+  每个场景先断言 `reject` 期望结果再计时，`--quick --json` 保持 stdout 单
+  JSON、进度写 stderr 的既有基准脚本约定，不改变 `bench_read.py --json`
+  结构。
+
+### 42.2 T-58 新增基准：Python 预筛选辅助函数隔离成本
+
+对同一规范 199 B NDJSON 行（转义值/重排/空白/嵌套 `kv` 变体各自保留实际
+行长）直接调用 `HeaderPrefilter.reject`，每场景先预热 500 次后测 5 轮、每轮
+20,000 次调用；拒绝场景包含 `_CANONICAL_TAIL` 整段校验，命中与回退场景在
+尾部校验或解码前返回：
+
+```bash
+PYTHONPATH=sdk/python python3 sdk/python/bench/bench_prefilter.py --runs 5
+PYTHONPATH=sdk/python python3 -m unittest \
+  sdk/python/tests/test_bench_prefilter.py -v
+```
+
+本机 5 轮结果（中位每行耗时，括号内为 5 轮范围；吞吐按输入字节计）：
+
+| 场景 | 行长 | reject | 中位 ns/行（范围） | 中位吞吐 |
+| --- | ---: | --- | ---: | ---: |
+| `canonical/reject-event` | 199 | `true` | 1497.4（1493.2–1501.5） | 132.90 MB/s |
+| `canonical/reject-level` | 199 | `true` | 1433.6（1425.3–1439.9） | 138.81 MB/s |
+| `canonical/reject-time` | 199 | `true` | 1546.5（1531.4–1722.8） | 128.67 MB/s |
+| `canonical/reject-trace` | 199 | `true` | 1931.1（1921.9–1947.6） | 103.05 MB/s |
+| `canonical/match-event` | 199 | `false` | 934.3（928.9–943.0） | 212.99 MB/s |
+| `canonical/reject-complex-glob` | 199 | `true` | 3258.0（3247.9–3261.4） | 61.08 MB/s |
+| `fallback/complex-glob-match` | 199 | `false` | 3207.0（3189.3–3228.6） | 62.05 MB/s |
+| `fallback/escaped-value` | 204 | `false` | 815.1（793.3–952.7） | 250.27 MB/s |
+| `fallback/reordered` | 175 | `false` | 120.9（118.8–124.2） | 1447.67 MB/s |
+| `fallback/spaced` | 193 | `false` | 122.0（118.5–127.0） | 1581.70 MB/s |
+| `fallback/nested-kv` | 174 | `false` | 1041.6（1033.0–1060.0） | 167.06 MB/s |
+
+- 规范拒绝路径（头部正则 + 级别/时间/事件比较 + 尾部整段校验）约
+  1.43–1.55 µs/行；trace 拒绝约 1.93 µs（额外经过
+  `_parse_canonical_id`）；命中路径约 0.93 µs，头部匹配后即返回，不跑尾部
+  校验。复杂 glob 走递归 `match_event_name` 回退约 3.21–3.26 µs，仍不触发
+  `decode_line`。
+- 保守回退符合预期：重排/空白行约 0.12 µs 在锚定头部正则处即返回；转义
+  头部值约 0.82 µs 在头部回退；嵌套 `kv` 约 1.04 µs 因尾部校验失败回退。
+  11 个场景的预期 `true`/`false` 全部由脚本与
+  `test_bench_prefilter.py` 双重断言。
+- 该脚本只隔离预筛选辅助函数，端到端收益仍以 §40 的同机
+  `bench_read.py --runs 5` 前后对照为准；绝对耗时仅作趋势记录，不进入 10%
+  门禁，不更新 `baseline.json`，也不改变 `bench_read.py --json` 契约。
+
+### 42.3 结论
+
+- T-57 Python 读侧保守行级预筛选的实现、契约矩阵 §5、Python 契约 §9、API
+  参考 §8 与 `test_prefilter.py` 语义一致；历史“Python 未预筛”表述已通过
+  追加补记和本文 §42 明确指向 §40/§5，无需改动运行时或既有章节编号。
+- 新增 `bench_prefilter.py` 与 `test_bench_prefilter.py` 固定 11 个拒绝/命中/
+  回退场景及其隔离成本；不改变 Go 核心/CLI、NDJSON `v:1`、公开 API、
+  SQLite schema v1 或 `baseline.json`。

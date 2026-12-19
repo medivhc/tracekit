@@ -11,6 +11,23 @@ version and remains `1`.
 
 ### Added
 
+- SDK/文档/基准收尾：Python 读侧保守行级头部预筛选文档/契约矩阵复核与隔离
+  微基准（T-58）：承接 T-57 Python 读侧预筛选，核对
+  `sdk/python/tracekit_embed/_prefilter.py`、`_read.py` 的 `_scan` 与
+  `_export.py`，确认 `docs/contract-matrix.md` §5 五行契约、
+  `docs/sdk-py-contract.md` §9、`docs/api-reference/python.md` §8 与
+  `sdk/python/tests/test_prefilter.py` 的触发/尾部规范校验/保守回退/诊断统计/
+  `limit`/辅助对齐说明一致；早期小节“Python 仍整行 `json.loads`”标注为
+  T-57 前历史表述并由 §5/§40 及追加补记指向取代（不改写原编号与正文）；新增
+  `sdk/python/bench/bench_prefilter.py` 隔离微基准（规范拒绝/命中/复杂 glob
+  与转义/重排/空白/嵌套 `kv` 保守回退共 11 个场景，5 轮中位
+  0.12–3.26 µs/行）及 `sdk/python/tests/test_bench_prefilter.py` JSON 契约
+  用例；实测与复现命令追加到 `docs/benchmarks.md` §42，并在
+  `docs/contract-matrix.md` §7、`docs/ROADMAP.md` §6、
+  `docs/api-reference/core.md` §8、`docs/sdk-py-contract.md` §10、
+  `docs/api-reference/python.md` §9 与 `bench/README.md` 末尾追加记录；
+  不改变运行时、NDJSON `v:1`、公开 API、SQLite schema v1 或
+  `baseline.json`。
 - SDK/文档/基准收尾：`Scan` 保守行级头部预筛选文档/契约矩阵复核与基准
   （T-57）：承接 T-56，核对 `prefilter.go`/`scan.go` 与
   `docs/contract-matrix.md` §1.4/§2、`docs/api-reference/core.md`、`docs/DESIGN.md`、

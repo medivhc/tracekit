@@ -117,3 +117,11 @@ T-56 的 `Scan` 保守行级头部预筛选端到端前后对照见
 `BenchmarkRejectHeaderLine` 隔离微基准（规范拒绝/命中与转义值、折叠键、复杂
 glob 回退，均 0 B/op、0 allocs/op）见同文档 §41，不改变既有小节编号与
 `baseline.json`。
+
+## T-58 Python 读侧预筛选隔离基准
+
+T-57 Python 读侧保守行级头部预筛选文档/契约矩阵复核与新增隔离微基准见
+[`docs/benchmarks.md`](../docs/benchmarks.md) §42：`sdk/python/bench/bench_prefilter.py`
+对 11 个规范拒绝/命中/保守回退场景直接测 `HeaderPrefilter.reject`，
+`sdk/python/tests/test_bench_prefilter.py` 固定 `--quick --json` 输出结构与
+预期判定；不改变 `bench_read.py --json`、`baseline.json` 或既有小节编号。

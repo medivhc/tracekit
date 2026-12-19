@@ -340,3 +340,14 @@ NDJSON 行做保守头部预筛选：只有可证明头部不匹配且尾部整�
 [`sdk-py-contract.md`](../sdk-py-contract.md) §9，测试见
 [`sdk/python/tests/test_prefilter.py`](../../sdk/python/tests/test_prefilter.py)，
 基准见 [`benchmarks.md`](../benchmarks.md) §40。
+
+## 9. 预筛选隔离基准（T-58 复核补记）
+
+> 2026-12-20 追加；§1–§8 的编号与 API 说明不变。T-58 复核确认本节顶层入口
+> 与 `_prefilter.py`/`_read.py`/`_export.py` 一致；新增
+> [`sdk/python/bench/bench_prefilter.py`](../../sdk/python/bench/bench_prefilter.py)
+> 隔离测量 `HeaderPrefilter.reject` 的 11 个规范拒绝/命中/回退场景（5 轮中位
+> 0.12–3.26 µs/行），并用
+> [`sdk/python/tests/test_bench_prefilter.py`](../../sdk/python/tests/test_bench_prefilter.py)
+> 固定 `--quick --json` 输出和预期判定；实测与复现命令见
+> [`benchmarks.md`](../benchmarks.md) §42。
