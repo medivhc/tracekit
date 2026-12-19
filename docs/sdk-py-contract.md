@@ -147,3 +147,22 @@ PYTHONPATH=sdk/python TRACEKIT_BIN=/tmp/tracekit \
   必须同时更新本文、`sdk/python/README.md` 与跨端用例。
 - 时间戳与 id 每次运行不同，因此测试不断言绝对值，只断言字段存在、类型、
   顺序和聚合结果。
+
+## 9. 读侧保守头部预筛选（T-57 追加）
+
+> 2026-12-20 追加；§1–§8 的读侧行为与用例编号不变。Python `Reader`/`scan`/
+> `query`/`export`/聚合共用的 `_scan` 在设置头部过滤时启用保守行级预筛选。
+
+- 触发条件：`QueryFilter` 含至少一个头部条件（`since`/`until`、`min_level`/
+  `levels`、`trace`/`span`/`parent`、`event`）；只有 `kv` 过滤或空过滤时不启用。
+- 跳过条件：仅当规范 ASCII NDJSON 行头部可证明不匹配，且整行尾部通过规范
+  JSON 校验时才跳过 `decode_line` 的 `json.loads`；所有其他行（含空白、重排、
+  转义/非 ASCII、嵌套 `kv`、未知级别、`ts_ns=0` 且有 `ts`、复杂 glob、类型
+  不符、畸形/超长数字）一律回退原解码。
+- 语义不变：返回事件、顺序、`Event` 字段与 `kv`、`limit`、`skip_bad`、严格
+  `<path>:<line>` 诊断及 `ScanStats.lines/bad_lines/skipped/matched` 与未启用
+  预筛选时逐项一致；`decode_line` 直接调用不受影响。
+- 测试与基准：[`sdk/python/tests/test_prefilter.py`](../sdk/python/tests/test_prefilter.py)
+  覆盖 25 组过滤 × 18 条正常/异常语料对照、保守回退、助手对齐、统计/诊断/
+  `limit`；`bench_read.py` 中位 `query-filtered` 166.94→71.73 ms，详见
+  [`docs/benchmarks.md` §40](benchmarks.md)。

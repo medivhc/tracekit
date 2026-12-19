@@ -967,3 +967,21 @@ Go/Python SDK、关闭与并发语义加固、基准与 CI。
 [0.3.0]: https://github.com/medivhc/tracekit/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/medivhc/tracekit/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/medivhc/tracekit/releases/tag/v0.1.0
+
+## T-57 Python 读侧保守行级头部预筛选（追加记录）
+
+### Added
+
+- Python 读侧保守行级头部预筛选（T-57）：新增
+  `sdk/python/tracekit_embed/_prefilter.py`，`_read.py` 的 `_scan` 在存在头部
+  过滤（`since`/`until`、`min_level`/`levels`、`trace`/`span`/`parent`、
+  `event`）时先匹配规范 ASCII 头部并判定；仅“可证明不匹配”且尾部整段通过
+  规范 JSON 校验时才跳过整行 `json.loads`，命中/仅 `kv`/空白/重排/转义/非
+  ASCII/嵌套 `kv`/未知级别/仅 `ts`/复杂 glob/类型不符/畸形与超长数字全部
+  回退 `decode_line`，保留 `<path>:<line>` 诊断、`skip_bad`、`limit` 与
+  `ScanStats` 计数。新增 `sdk/python/tests/test_prefilter.py` 覆盖 25 组过滤
+  × 18 条混合语料等价、保守回退、助手对齐与统计/诊断/limit；
+  `bench_read.py query-filtered` 中位 166.94→71.73 ms（约 2.3×），
+  `agg-p95-dur` 187.17→182.13 ms（见 `docs/benchmarks.md` §40）；追加同步
+  契约矩阵 §5、Python 契约 §9、API 参考、ROADMAP 与 bench/README；不改变
+  Go 核心/CLI、NDJSON `v:1`、公开 API、SQLite schema v1 或 `baseline.json`。
