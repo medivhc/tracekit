@@ -126,13 +126,16 @@ func TestAdoptionDocsMatchDownstreamState(t *testing.T) {
 			file: "docs/adoption/agent-runtime.md",
 			want: []string{
 				"github.com/medivhc/tracekit",
-				"`process.stop` 尚未接线",
+				"`process.stop` 已接线",
+				"require medivhc/tracekit v0.5.0",
 				"没有 `AGENT_RUNTIME_TRACE*` 回退",
 			},
 			deny: []string{
 				"同时接受 `AGENT_RUNTIME_TRACE*` 作为回退",
 				"replace medivhc/tracekit => ../tracekit",
-				"关闭前写 `process.stop`",
+				"`process.stop` 尚未接线",
+				"只写 `process.start`",
+				"当前没有\n   `process.stop`",
 			},
 		},
 		{
@@ -141,7 +144,12 @@ func TestAdoptionDocsMatchDownstreamState(t *testing.T) {
 		},
 		{
 			file: "docs/adoption/fwdstack.md",
-			want: []string{"v0.1.0", "配置校验工具", "已合入 main"},
+			want: []string{"v0.1.0", "runDataplane", "trace: true", "已合入 main"},
+			deny: []string{
+				"没有接数据面 tracer",
+				"只做配置校验，不调用",
+				"仍是配置工具",
+			},
 		},
 		{
 			file: "docs/adoption/certwarden.md",
@@ -149,8 +157,14 @@ func TestAdoptionDocsMatchDownstreamState(t *testing.T) {
 		},
 		{
 			file: "docs/integration-guide-v2.md",
-			want: []string{"均已合入各自 main", "github.com/medivhc/tracekit"},
-			deny: []string{"未合入 main", "依赖仍为 `replace ../tracekit`"},
+			want: []string{"均已合入各自 main", "github.com/medivhc/tracekit", "runDataplane"},
+			deny: []string{
+				"未合入 main",
+				"依赖仍为 `replace ../tracekit`",
+				"CLI 未初始化 tracer",
+				"只做配置校验，没有初始化 tracer",
+				"依赖 v0.2.0",
+			},
 		},
 		{
 			file: "docs/wt-adoption-kit-v2.md",
@@ -162,8 +176,9 @@ func TestAdoptionDocsMatchDownstreamState(t *testing.T) {
 			want: []string{
 				"P50 升级跟踪",
 				"v050-upgrade-plan.md",
-				"`require v0.2.0` + `replace` 到 github",
+				"`require v0.5.0` + `replace` 到 github",
 				"上一轮的 `internal/api` 合并事故已不可复现",
+				"T-45 回访",
 			},
 		},
 	}

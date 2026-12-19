@@ -4,8 +4,10 @@
 > 目标：数据面照常转发；trace 写盘失败时自动降级为内存 ring，不阻塞、
 > 不 panic；一次请求一条 trace。
 > 状态：`wt-tracekit`（`de62409`）已合入 main；依赖 pin 在 **v0.1.0**，
-> 建议升 v0.5.0。`cmd/fwdstack` 目前是配置校验工具，**没有接数据面 tracer**，
-> 见 [issue #5](https://github.com/medivhc/fwdstack/issues/5)。
+> 建议升 v0.5.0。T-45 回访 `origin/main@5b95b7a` 确认 `cmd/fwdstack` 的 daemon
+> 模式已通过 `daemon.go` 的 `runDataplane` 接入 `trace.New`（配置
+> `trace: true` 时），`-check-config`/`-print-config` 仍只做配置校验；
+> 数据面转发本身尚未组装。
 
 ## 1. 先看结论
 
@@ -187,6 +189,7 @@ func probeStorage(dir string) error {
 | 片段 | fwdstack 真实文件 | 说明 |
 | --- | --- | --- |
 | `newRuntime` / `probeStorage` | `internal/trace/tracekit.go` `New`/`ProbeStorage` | 启动探针 + 降级 |
+| `trace.New(trace.Config{...})` | `cmd/fwdstack/daemon.go` `runDataplane` | 进程级生命周期（`trace: true` 时）：`dataplane.start/stop`、`iface.open/close`，并复用 `route.add`/`route.invalid` |
 | `rt.EmitRoot("trace.start")` | `internal/trace.New` | 根 span `fwdstack` |
 | `route.add` / `route.lookup_miss` | `internal/route` | 路由表变更与未命中 |
 | `udp.deliver` / `udp.write` | `internal/udp` | 投递与写出 |
@@ -257,13 +260,16 @@ jq 'select(.event == "udp.deliver")' ./out/*.ndjson
    `*.ndjson` 的父目录。
 2. **探针失败就 panic**：数据面必须继续转发；降级到内存 ring 并发
    `trace.degraded`。
-3. **CLI 启动后以为有 trace**：当前 `cmd/fwdstack` 只做配置校验，不调用
-   `trace.New`；需要包级或嵌入方接线。
+3. **CLI 启动后以为有 trace**：只有不带 `-check-config`/`-print-config` 的
+   daemon 模式才会进入 `runDataplane`，且需配置 `trace: true`；配置校验模式
+   不初始化 tracer。
 4. **`-` 当目录**：`-` 是仅内存，不创建文件。
 
 ## 10. 状态与后续
 
 - `wt-tracekit` 已合入 main；依赖仍是 v0.1.0，建议升 v0.5.0。
-- `cmd/fwdstack/main.go` 仍是配置工具：合并后应补进程级 `trace.New` 和一个
-  从 `run()` 入口断言的 `TestTraceSmoke`。
+- T-45 回访 `origin/main@5b95b7a`：`cmd/fwdstack` 已补进程级 `runDataplane`
+  生命周期（`daemon.go`），在 `trace: true` 时调用 `trace.New` 并 emit
+  `dataplane.start/stop`、`iface.open/close`；`-check-config`/`-print-config`
+  仍只做配置校验，数据面转发管线仍未组装。
 - 新增 route/udp/icmp 事件时同步更新项目测试与本文事件表。

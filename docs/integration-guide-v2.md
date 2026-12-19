@@ -22,22 +22,23 @@ v2 在 v1「怎么初始化」的基础上，补齐五项目各自的**真实接
 | --- | --- | --- | --- | --- | --- |
 | platoon | Python embed SDK（vendored） | 关闭；`PLATOON_TRACE=on` 时 `<record-dir>/trace/` | pipeline / dispatch / acceptance / lifecycle | `tests/e2e/test_tracing.py` | 已合入 main |
 | tun-cake | Go 核心库（vendored `third_party/tracekit`） | `./out` | session / queue / drop / ack / flow | `internal/trace/kit_test.go`、`internal/engine/wt_test.go` | 已合入 main |
-| agent-runtime | Go module（`replace` 到 github v0.2.0） | `./out` | session / turn / tool / provider / process | `internal/*/…trace_test.go` | 已合入 main |
-| fwdstack | Go module | `./out/trace.ndjson` 的父目录 | route / udp / icmp / lifecycle | `internal/trace/tracekit_test.go` | 已合入 main；CLI 未接 tracer |
+| agent-runtime | Go module（`replace` 到 github v0.5.0） | `./out` | session / turn / tool / provider / process | `internal/*/…trace_test.go` | 已合入 main |
+| fwdstack | Go module | `./out/trace.ndjson` 的父目录 | route / udp / icmp / lifecycle | `internal/trace/tracekit_test.go` | 已合入 main；daemon 模式已接 tracer |
 | certwarden | Go module | `./out` | acme / cert / bundle / backup / http | `internal/tracing/tracing_test.go` 及包内测试 | 已合入 main |
 
 结论：
 
 - **5 个项目都有真实埋点与 NDJSON 断言**，不再是 T-07 时的 0/1 个。
-- **3 个项目已完成进程级接线**（tun-cake、agent-runtime、certwarden）。
+- **4 个项目已完成进程级接线**（tun-cake、agent-runtime、fwdstack、certwarden）。
 - **platoon** 是 Python 项目，使用 Python SDK；默认关闭，需 `PLATOON_TRACE_DIR`
   或 `PLATOON_TRACE=on` 开启。
-- **fwdstack** 的 route/udp/icmp 包已接线，但 `cmd/fwdstack/main.go` 仍只做
-  配置校验（没有调用 `trace.New`）；当前只能通过包级测试或嵌入方使用 trace。
+- **fwdstack** 的 route/udp/icmp 包已接线；`cmd/fwdstack` 的 daemon 模式已在
+  配置 `trace: true` 时通过 `daemon.go` 的 `runDataplane` 调用 `trace.New`，
+  `-check-config`/`-print-config` 仍只做配置校验，转发管线尚未组装。
 - **platoon / agent-runtime** 的 `wt-tracekit` 均已合入各自 main，下文查询
-  命令对 main 版本成立；差距是依赖版本（platoon vendored 0.2.0、tun-cake
-  vendored 0.3.0、agent-runtime v0.2.0、fwdstack v0.1.0、certwarden v0.1.0）
-  和 fwdstack CLI 接线。
+  命令对 main 版本成立；T-45 回访确认差距只剩依赖版本（platoon vendored
+  0.2.0、tun-cake vendored 0.3.0、fwdstack v0.1.0、certwarden v0.1.0；
+  agent-runtime 已升到 v0.5.0），详见 [T-45 采纳回访](t45-adoption-parity.md)。
 
 ---
 
@@ -249,15 +250,15 @@ tracekit stats --dir ./out --by event --top 10
 ## 5. agent-runtime（Go）
 
 **实现**：`wt-tracekit`（`032d9ec`）· 已合入 main
-**角色**：会话、工具调用、provider 调用；当前 main 的依赖已从
-`replace ../tracekit` 改成 `require v0.2.0` + `replace` 到
-`github.com/medivhc/tracekit`，独立 clone 可以构建。
+**角色**：会话、工具调用、provider 调用；当前 main 的依赖已是
+`require medivhc/tracekit v0.5.0` + `replace` 到
+`github.com/medivhc/tracekit v0.5.0`，独立 clone 可以构建（保留 `replace`）。
 
 ### 接入位置
 
 - `internal/tracing/tracing.go`：nil-safe facade；`Init/FromEnv/Event/Start/EmitError`。
 - `cmd/agent-runtime/main.go`：启动时 `tracing.Init(tracing.FromEnv())`，
-  `defer tracing.Close()`，写 `process.start`。
+  写 `process.start`；同一个 defer 链先 emit `process.stop` 再 `tracing.Close()`。
 - `internal/session`、`internal/tools`、`internal/provider/openai`：生命周期与
   外部调用埋点。
 
@@ -303,28 +304,34 @@ tracekit query --dir /var/log/agent-runtime --event 'provider.response' \
   --agg p95 --agg-field dur
 ```
 
-**缺口**：依赖仍是 v0.2.0（建议升 v0.5.0）；只写 `process.start`，`process.stop`
-尚未接线。
+**现状**：依赖已是 v0.5.0；`process.start` 与 `process.stop` 均已接线。
+`testdata/wt-coverage.json` 分类基线里的 `session.end`、`provider.first_delta`
+在当前 main 已被后续重构替换（旧基线记录在 `wt-tracekit` 提交 `cfcde1a` 上），
+留待下一次覆盖矩阵刷新。
 
 ---
 
 ## 6. fwdstack（Go）
 
 **实现**：`wt-tracekit`（`de62409`）· 已合入 main
-**角色**：转发数据面。route/udp/icmp 包已接线，**CLI 未初始化 tracer**（只做配置校验）。
+**角色**：转发数据面。route/udp/icmp 包已接线；`cmd/fwdstack` 的 daemon 模式
+在配置 `trace: true` 时初始化 tracer，`-check-config`/`-print-config` 仍只做
+配置校验。
 
 ### 接入位置
 
 - `internal/trace/tracekit.go`：`Tracer` 封装、进程根 span、nil-safe helpers。
 - `internal/trace/trace.go`：事件与 observer 类型。
 - `internal/config`：`Trace bool`、`TracePath`（默认 `./out/trace.ndjson`）。
+- `cmd/fwdstack/daemon.go`：`runDataplane` 进程级生命周期，emit
+  `dataplane.start/stop`、`iface.open/close` 并复用 `route.add`/`route.invalid`。
 - `internal/route`、`internal/udp`、`internal/icmp`：包级埋点。
 
 ### 事件集（实测）
 
 | 类别 | 事件 |
 | --- | --- |
-| 生命周期 | `trace.start`、`trace.stop`、`udp.mux.open/close`、`udp.endpoint.bind/close` |
+| 生命周期 | `trace.start`、`trace.stop`、`dataplane.start`、`dataplane.stop`、`iface.open/close`、`udp.mux.open/close`、`udp.endpoint.bind/close` |
 | 路由 | `route.add`、`route.remove`、`route.replace`、`route.invalid`、`route.lookup_miss` |
 | UDP | `udp.deliver`、`udp.write`、`udp.deliver.error`、`udp.write.error`、`udp.unbound` |
 | ICMP | `icmp.echo`、`icmp.error`、`icmp.error_suppressed`、`icmp.rate_limited`、`icmp.tx_error` |
@@ -349,9 +356,10 @@ tracekit stats --dir ./out --by event --top 20
 jq 'select(.event == "udp.deliver")' ./out/*.ndjson
 ```
 
-**缺口**：`cmd/fwdstack/main.go` 只做配置校验，没有初始化 tracer；因此“按文档
-启动后落盘”目前不成立。接线后应补一个 `TestTraceSmoke`，从真实 `run()` 入口
-断言 `trace.start`。
+**现状**：`cmd/fwdstack` 的 daemon 模式已通过 `daemon.go` 的 `runDataplane`
+初始化 tracer 并 emit `dataplane.start/stop`；只有配置 `trace: true` 时才写盘，
+`-check-config`/`-print-config` 仍不初始化 tracer，数据面转发管线尚未组装。
+依赖仍是 v0.1.0，建议升 v0.5.0。
 
 ---
 
@@ -453,7 +461,7 @@ Python 项目同理：`Tracer(Config(dir=tmp))` → 跑最小流程 → `tracer.
 | 项 | 现状 | 建议 |
 | --- | --- | --- |
 | platoon 默认目录 | `PLATOON_TRACE=on` 且未给目录时写 `<record-dir>/trace/`，不是 `./out` | 生产显式设 `PLATOON_TRACE_DIR` 并链到 `docs/TRACING.md` |
-| agent-runtime 依赖 | 已合入 main；依赖 v0.2.0，缺 `process.stop` | 升 `require medivhc/tracekit v0.5.0` 并补 `process.stop` |
-| fwdstack CLI | `cmd/fwdstack/main.go` 只做配置校验，未初始化 tracer | 接线 `trace.New` 并加进程级 smoke test |
+| agent-runtime 依赖 | 已合入 main；依赖已是 v0.5.0，`process.stop` 已接线 | 保持 `replace`；下一次覆盖矩阵刷新时同步分类基线 |
+| fwdstack CLI | `cmd/fwdstack` daemon 模式已接 `trace.New`（`trace: true`）；依赖仍 v0.1.0 | 升 `require medivhc/tracekit v0.5.0`；转发管线仍待组装 |
 | 默认目录不一致 | platoon 默认关闭；其余默认 `./out` | 生产统一指向 `<trace-root>/<project>` 后使用 `--project` |
 | 事件名与本文 | 本文按代码实测；后续新增事件需同步更新 | 改事件名视为契约变更，更新项目 test + 本表 |

@@ -8,6 +8,11 @@
 > platoon vendored `0.2.0`、tun-cake vendored `0.3.0`、agent-runtime `v0.2.0`、
 > fwdstack `v0.1.0`、certwarden `v0.1.0`。本文的步骤都在对应仓库的临时
 > worktree 上做过 dry-run（不提交、不推送下游），结果见 §7。
+>
+> **T-45 回访（2026-12-19）**：agent-runtime 已升到 `v0.5.0` 并接上
+> `process.stop`，fwdstack 的 `cmd/fwdstack` daemon 模式已接 `trace.New`；
+> 其余三个项目仍未升级。本文保留 P50 的升级步骤与历史 dry-run 记录，当前
+> 逐项状态见 [`../t45-adoption-parity.md`](../t45-adoption-parity.md)。
 
 ## 0. 升级前先确认三件事
 
