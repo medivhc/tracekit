@@ -3,7 +3,7 @@
 // It generates deterministic NDJSON datasets (default 10 MB and 100 MB),
 // builds ./cmd/tracekit, then runs representative query shapes as subprocesses
 // and reports wall time and, where the platform exposes it, peak RSS (wait4
-// rusage on Unix/Android; n/a on Windows). Output is a markdown
+// rusage on Linux, macOS and Android; n/a on Windows). Output is a markdown
 // table meant to be pasted into docs/benchmarks.md.
 //
 //	go run ./bench/cli -dir /tmp/tracekit-bench -count 3

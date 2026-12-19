@@ -20,6 +20,8 @@ jobs:
         include:
           - platform: linux
             os: ubuntu-latest
+          - platform: macos
+            os: macos-latest
           - platform: windows
             os: windows-latest
     runs-on: ${{ matrix.os }}
@@ -62,6 +64,11 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./scripts/windows-smoke.ps1 -SkipBench
+
+      - name: macOS smoke
+        if: runner.os == 'macOS'
+        shell: bash
+        run: ./scripts/macos-smoke.sh --skip-bench
 
   android-cross:
     name: android (arm64 cross build/compile)
@@ -124,8 +131,19 @@ jobs:
           script: ./scripts/android-ci.sh
 
   python-sdk:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    name: python-sdk (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            os: ubuntu-latest
+          - platform: macos
+            os: macos-latest
+          - platform: windows
+            os: windows-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -142,17 +160,35 @@ jobs:
           python-version: '3.x'
 
       - name: Build CLI
-        run: go build -o /tmp/tracekit ./cmd/tracekit
+        shell: bash
+        run: |
+          ext=""
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            ext=".exe"
+          fi
+          bin="$RUNNER_TEMP/tracekit${ext}"
+          go build -o "$bin" ./cmd/tracekit
+          if command -v cygpath >/dev/null 2>&1; then
+            bin="$(cygpath -m "$bin")"
+          fi
+          echo "TRACEKIT_BIN=$bin" >> "$GITHUB_ENV"
 
       - name: Test Python SDK and CLI contract
+        shell: bash
         env:
           PYTHONPATH: sdk/python
-          TRACEKIT_BIN: /tmp/tracekit
-        run: python3 -m unittest discover -s sdk/python/tests -t sdk/python -v
+        run: python -m unittest discover -s sdk/python/tests -t sdk/python -v
+
+      - name: Verify Python SDK release checks
+        shell: bash
+        env:
+          PYTHON: python
+        run: ./scripts/verify-python-sdk.sh
 
       - name: Verify quickstart (Go + Python + CLI)
+        shell: bash
         env:
-          PYTHONPATH: sdk/python
+          PYTHON: python
         run: ./scripts/verify-quickstart.sh
 
   wt-audit:

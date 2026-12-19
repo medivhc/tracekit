@@ -169,12 +169,12 @@ events, err := rt.Query(tracekit.QueryFilter{
 })
 if err != nil { log.Fatal(err) }
 for _, ev := range events {
-    log.Println(ev.SpanID, ev.KV["status"])
+    fmt.Printf("0x%x %v\n", ev.SpanID, ev.KV["status"])
 }
 
 row, err := rt.Aggregate(tracekit.QueryFilter{Event: "http.*"}, tracekitx.AggP95, "dur")
 if err != nil { log.Fatal(err) }
-log.Println(row.Events, row.Samples, row.Skipped, row.Value)
+fmt.Printf("%d %d %d %g\n", row.Events, row.Samples, row.Skipped, row.Value)
 ```
 
 ## 字段预算校验

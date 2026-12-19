@@ -162,7 +162,7 @@ ts,ts_ns,level,event,trace,span,parent,kv
 - 对使用方：Emit/EmitSpan 仍是 0 alloc、~110–125ns/op；查询输出不读取这些
   计数，也不依赖 `GOMAXPROCS`。
 
-复跑门槛测试（Linux/Windows）：
+复跑门槛测试（Linux/macOS/Windows）：
 
 ```bash
 go test -run '^TestEmitHotPathBudget$' -count=5 -v .

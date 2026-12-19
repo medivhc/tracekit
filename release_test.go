@@ -201,7 +201,7 @@ func TestReleaseMetadata(t *testing.T) {
 		for _, want := range []string{
 			"unittest discover -s sdk/python/tests",
 			"TRACEKIT_BIN",
-			"go build -o /tmp/tracekit ./cmd/tracekit",
+			`go build -o "$bin" ./cmd/tracekit`,
 		} {
 			if !strings.Contains(ci, want) {
 				t.Fatalf("CI workflow missing %q", want)

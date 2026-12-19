@@ -7,6 +7,25 @@ All notable changes to tracekit are documented here. The format follows
 The event schema version (`Event.Version`, JSON `v`) is independent of the module
 version and remains `1`.
 
+## [Unreleased]
+
+### Added
+
+- 跨平台三平台矩阵补齐（T-45，承接 v0.4 起的 W-40 交付线）：CI `native`
+  矩阵新增 `macos-latest`，`python-sdk` 作业扩展为
+  Linux/macOS/Windows 三平台矩阵；新增 `scripts/macos-smoke.sh`，并让
+  `scripts/verify-python-sdk.sh`、`scripts/verify-quickstart.sh` 兼容
+  Windows Git Bash（自动处理 `.exe` 与 `cygpath` 原生路径）。`bench/cli`
+  将 Darwin `ru_maxrss` 从字节归一化为 KiB，补齐
+  `platform_paths_darwin_test.go`、`xplat_matrix_test.go` 与
+  `docs/PLATFORMS.md` / README 的 macOS 说明。
+
+### Fixed
+
+- 修复 T-44 合入时覆盖 P-48 的 Go/Python SDK README parity 示例导致的输出
+  格式回归：恢复十六进制 span ID 与两语言一致的聚合行格式，使
+  `TestSDKParityREADMEExamples` 的逐行对比重新通过。
+
 ## [0.5.0] - 2026-12-14
 
 v0.5 是 v0.4 之后的兼容 minor：NDJSON schema 仍为 `v:1`，Go/Python SDK
