@@ -44,6 +44,7 @@ from ._read import (  # noqa: F401
     Event,
     ExportStats,
     Reader,
+    ScanStats,
 )
 from ._schema import (
     Bool,
@@ -792,9 +793,17 @@ class Tracer:
         """Read persisted events; mirrors Go ``Runtime.Query``."""
         return self.reader().query(**kwargs)
 
+    def query_with_stats(self, **kwargs: Any) -> Tuple[List["Event"], ScanStats]:
+        """Read persisted events plus counters; mirrors Go ``QueryWithStats``."""
+        return self.reader().query_with_stats(**kwargs)
+
     def scan(self, **kwargs: Any) -> Iterator["Event"]:
         """Stream persisted events from this tracer's segment directory."""
         return self.reader().scan(**kwargs)
+
+    def scan_with_stats(self, **kwargs: Any) -> Tuple[Iterator["Event"], ScanStats]:
+        """Stream persisted events and return counters for that scan pass."""
+        return self.reader().scan_with_stats(**kwargs)
 
     def count(self, **kwargs: Any) -> int:
         """Count persisted events matching the filters."""

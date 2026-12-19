@@ -82,7 +82,9 @@ from ._read import (
     parse_kv_filter,
     parse_time,
     query,
+    query_with_stats,
     scan,
+    scan_with_stats,
     select_files,
 )
 from ._index import (
@@ -212,8 +214,10 @@ __all__ = [
     "parse_level",
     "parse_time",
     "query",
+    "query_with_stats",
     "rfc3339_ns",
     "scan",
+    "scan_with_stats",
     "select_files",
     "try_parse_level",
     "wire_id",

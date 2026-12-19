@@ -36,6 +36,7 @@ from tracekit_embed import (
     aggregate_groups,
     export,
     query,
+    query_with_stats,
     try_parse_level,
 )
 
@@ -78,6 +79,16 @@ def collect_queries(directory: str) -> Dict[str, List[str]]:
     out: Dict[str, List[str]] = {}
     for case in SPEC["query"]:
         out[case["id"]] = _ids(query(_filter(directory, case)))
+    return out
+
+
+def collect_query_stats(directory: str) -> Dict[str, Dict[str, int]]:
+    out: Dict[str, Dict[str, int]] = {}
+    for case in SPEC["query"]:
+        events, stats = query_with_stats(_filter(directory, case))
+        if _ids(events) != _ids(query(_filter(directory, case))):
+            raise RuntimeError("query_with_stats event mismatch for %s" % case["id"])
+        out[case["id"]] = stats.to_dict()
     return out
 
 
@@ -145,6 +156,7 @@ def main() -> int:
     directory = os.fspath(sys.argv[1])
     result = {
         "query": collect_queries(directory),
+        "query_stats": collect_query_stats(directory),
         "aggregate": collect_aggregates(directory),
         "export": collect_exports(directory),
         "emit": collect_emit(),

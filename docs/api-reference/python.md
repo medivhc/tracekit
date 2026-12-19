@@ -12,11 +12,11 @@
 from tracekit_embed import (
     AGG_CSV_HEADER, EVENT_CSV_HEADER, MAX_LINE_BYTES, VERSION,
     Config, Tracer, Reader, QueryFilter, KVFilter,
-    Event, ExportStats, AggResult, AggMode, Stats, Span, Level, Field,
+    Event, ExportStats, ScanStats, AggResult, AggMode, Stats, Span, Level, Field,
     Str, Int, Uint, Bool, Float, Dur,
     FieldBudget, EventCatalog, BudgetIssue,
     default_budget, load_event_catalog, parse_event_catalog, encoded_kv_bytes,
-    export, decode_line,
+    export, decode_line, query_with_stats, scan_with_stats,
     ErrClosed, ErrInvalidConfig, QueryError, TracekitError,
 )
 ```
@@ -77,6 +77,8 @@ Config(
 | `snapshot` | `() -> List[Dict]` | 内存 ring 内容 |
 | `reader` | `() -> Reader` | 绑定同一目录的读端 |
 | `query` / `scan` / `count` | `(**kw)` | 读侧快捷方式 |
+| `query_with_stats` | `(**kw) -> Tuple[List[Event], ScanStats]` | 与 `query` 同一趟扫描，额外返回计数 |
+| `scan_with_stats` | `(**kw) -> Tuple[Iterator[Event], ScanStats]` | 流式读端 + 随迭代更新的计数 |
 | `aggregate` | `(mode="avg", field="dur", **kw) -> AggResult` | 单组聚合 |
 | `aggregate_groups` | `(mode="count", field="dur", group_by="event", top=0, **kw)` | 分组聚合 |
 | `export` | `(dest, **kw) -> ExportStats` | 流式批量导出；等价于 `reader.export(...)` |
@@ -129,14 +131,17 @@ assert not [i for i in issues if not i.warning], issues
 | `files()` / `segments()` | `() -> List[str]` | 选中的分段 |
 | `filter` | `(**kw) -> QueryFilter` | 构造过滤器，参数同 `QueryFilter` |
 | `scan` | `(**kw) -> Iterator[Event]` | 流式读取 |
+| `scan_with_stats` | `(**kw) -> Tuple[Iterator[Event], ScanStats]` | 流式读取并返回同一次扫描的计数对象；计数随迭代推进更新 |
 | `query` / `events` | `(**kw) -> List[Event]` | 一次性读取 |
+| `query_with_stats` | `(**kw) -> Tuple[List[Event], ScanStats]` | 一次性读取并返回同一趟扫描的计数 |
 | `count` | `(**kw) -> int` | 命中数 |
 | `aggregate` | `(mode="avg", field="dur", **kw) -> AggResult` | 单组聚合 |
 | `aggregate_groups` | `(mode="count", field="dur", group_by="event", top=0, **kw)` | 分组聚合 |
 | `export` | `(dest, format="jsonl", gzip=False, columns=None, limit=0, overwrite=False, progress=None, **kw) -> ExportStats` | 流式导出到路径或可写流 |
 
-`Reader` 也可直接迭代（等价 `scan()`）。模块级 `query`、`scan`、`aggregate`、
-`aggregate_groups`、`export` 接受 `QueryFilter`、目录路径、文件序列或 `None`。
+`Reader` 也可直接迭代（等价 `scan()`）。模块级 `query`、`scan`、
+`query_with_stats`、`scan_with_stats`、`aggregate`、`aggregate_groups`、`export`
+接受 `QueryFilter`、目录路径、文件序列或 `None`。
 
 `Tracer.aggregate`/`Reader.aggregate` 与对应的 `*_groups` 的 `mode` 参数类型为
 `AggMode`（`Literal["count","sum","avg","p95"]`），返回类型固定为
@@ -191,7 +196,7 @@ KVFilter.parse("status>=500")
 | `default_segment_index_path(dir)` | 返回 `<dir>/.tracekit-index.json` |
 | `Reader.build_index` / `Reader.load_index` | 绑定读端的构建/加载快捷方式 |
 | `Reader.check_index` | 诊断缓存新鲜度，返回 `IndexCheck` |
-| `ScanStats` | 单次扫描计数：`files`、`index_skipped`、`lines`、`bad_lines`、`skipped`、`matched` |
+| `ScanStats` | 单次扫描计数：`files`、`index_skipped`、`lines`、`bad_lines`、`skipped`、`matched`；`to_dict()` 输出 snake_case 字典 |
 | `EventEncoder(stream, format="jsonl", columns=None)` | 流式编码器；`encode(event)`、`close()` |
 | `ExportStats` | `matched`、`written`、`skipped`、`bytes`、`errors`、`elapsed`；`to_dict()` |
 | `export(stream, f=None, **opts)` / `export(source, dest, **opts)` | 流式导出到任意文本/二进制流或路径；两种调用顺序都兼容 |
@@ -217,6 +222,14 @@ print(stats.written, stats.bytes, stats.skipped)
 索引与导出语义、失效规则和跨语言互操作见
 [Python SDK：段级索引缓存与流式批量导出](../python-sdk/cache-export.md)。
 
+`ScanStats` 由 `query_with_stats` / `scan_with_stats`（模块级、`Reader` 与
+`Tracer` 均有）返回，字段与 Go `tracekitx.ScanStats` 同名同义：`files` 为
+索引筛选后实际扫描的分段数，`index_skipped` 为索引跳过的分段数，`lines` 为
+完整非空物理行数，`bad_lines` 为畸形/超长行数，`skipped` 为 `skip_bad=True`
+静默忽略的子集，`matched` 为命中事件数。`scan_with_stats` 返回的迭代器是惰性的，
+`stats` 在消费过程中更新，提前停止时只反映已消费部分；严格模式下坏行/IO 错误
+在消费时抛 `QueryError`。`query_with_stats` 一次读取完成后返回完整计数。
+
 ## 4. 编解码与解析函数
 
 | 函数 | 签名 | 说明 |
@@ -231,6 +244,8 @@ print(stats.written, stats.bytes, stats.skipped)
 | `parse_level` / `try_parse_level` | `(value, default=Level.TRACE)` | 级别解析；后者非法时返回 `None` |
 | `match_event_name` / `match_event` / `match_kv` | 见签名 | 单事件/字段过滤 |
 | `select_files` | `(QueryFilter) -> List[str]` | 选择、去重并排序分段 |
+| `query_with_stats` | `(f=None, **kw) -> Tuple[List[Event], ScanStats]` | 一次性读取并返回同一趟扫描的计数 |
+| `scan_with_stats` | `(f=None, **kw) -> Tuple[Iterator[Event], ScanStats]` | 流式读取 + 随消费更新的计数 |
 | `export` | `(source, dest, **kw) -> ExportStats` | 顶层流式导出入口，参数同 `Reader.export` |
 | `new` | `(service="service", directory="./out") -> Tracer` | 最小写入入口 |
 | `rfc3339_ns` / `wire_id` | `(int) -> str` | 时间戳 / `0x` id 编码 |

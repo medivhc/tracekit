@@ -6,7 +6,8 @@
 > [v0.4 契约（历史）](sdk-api-v0.4.md)、[v0.3 契约（历史）](sdk-api-v0.3.md)、[v0.2 契约（历史）](sdk-api-v0.2.md)
 
 > **v0.5 加法**：段级索引（`SegmentIndex`/`IndexCheck`）、流式导出
-> （`ExportOptions`/`ExportStats`）与缓存健康检查在 v0.5 线新增；
+> （`ExportOptions`/`ExportStats`）、缓存健康检查与扫描统计入口
+> （`ScanStats`/`QueryWithStats`/`ScanWithStats`）在 v0.5 线新增；
 > `QueryFilter` 增加可选 `Index`/`RequireDir`，`EmitError` 截断时追加
 > `trunc_error=true`。所有旧符号与默认语义保持不变。
 >
@@ -48,6 +49,7 @@
 | `ErrInvalidConfig` | 配置校验失败（`Init`/`InitFromEnv` 包装）的哨兵错误 |
 | `SegmentIndex` / `SegmentInfo` / `IndexCheck` / `IndexEntry` / `IndexEntryStatus` | v0.5 加法：段级索引、条目状态与健康检查结果 |
 | `ExportOptions` / `ExportStats` | v0.5 加法：流式导出选项与统计 |
+| `ScanStats` | v0.5 加法：`tracekit.ScanStats` 别名；`QueryWithStats`/`ScanWithStats` 返回的扫描计数 |
 | `BuildSegmentIndex` / `LoadSegmentIndex` / `DefaultSegmentIndexPath` | v0.5 加法：构建、加载与默认索引路径 |
 | `Version` | SDK/模块版本，当前 `0.5.0`，与仓库根 `sdk/VERSION` 一致 |
 
@@ -67,6 +69,8 @@
 | `Flush()` | 无落盘时 no-op；关闭后返回 `ErrClosed` |
 | `Snapshot()` | 返回 ring 当前内容；关闭后仍可读 |
 | `Query(filter)` | 未给 Dir/Files 时默认本 runtime 的目录；关闭后仍可读 |
+| `QueryWithStats(filter)` | v0.5 加法；与 `Query` 同一趟扫描并返回 `([]Event, ScanStats, error)`；空过滤器默认 runtime 目录；关闭后仍可读 |
+| `ScanWithStats(filter, fn)` | v0.5 加法；流式回调扫描并返回 `(ScanStats, error)`；`fn == nil` 为 no-op；关闭后仍可读 |
 | `Aggregate(filter, mode, field)` | v0.4 加法；单组 `count`/`sum`/`avg`/`p95`，返回 `AggResult`；关闭后仍可读 |
 | `AggregateGroups(filter, mode, field, groupBy, top)` | v0.4 加法；分组聚合，空的 `groupBy` 返回参数错误；关闭后仍可读 |
 | `BuildIndex(filter)` | v0.5 加法；构建 `SegmentIndex`，默认 runtime 目录 |
@@ -120,6 +124,8 @@ Close:
 | `InitFromEnv` | 非法级别/容量/分段/刷新间隔包装 `ErrInvalidConfig`，错误文本带变量名和值 |
 | `Flush` | 关闭后返回 `ErrClosed`；写盘错误来自 sink，可用 `errors.Is` 判断 |
 | `Query` | 统一加 `tracekitx: query:` 前缀，底层错误保留可 `errors.Is/As` |
+| `QueryWithStats` | 与 `Query` 同前缀；失败时 events 为 nil、stats 保留错误前已观测计数 |
+| `ScanWithStats` | 统一加 `tracekitx: scan:` 前缀；失败时返回已累计 `ScanStats`，回调错误保留 `errors.Is/As` |
 | `Close` | 幂等，重复调用返回同一错误；不重复写 `trace.stop` |
 | `LastError` | 返回最近一次 sink 写/flush 错误；只用于诊断，不参与 emit 返回值 |
 
@@ -177,7 +183,32 @@ Close:
 - 三种格式与 Python/CLI 共用编码规则：CSV 列顺序、时间/ID 格式与 `kv`
   序列化保持一致；gzip 输出可互相解压。
 
-### 2.8 事件兼容
+### 2.8 扫描计数
+
+`QueryWithStats(filter)` 与 `ScanWithStats(filter, fn)` 复用 `Query`/`Scan` 的
+同一扫描路径，只额外暴露 `ScanStats`：
+
+| 字段 | 语义 |
+| --- | --- |
+| `Files` | 可选 `Index` 筛选后实际扫描的分段数 |
+| `IndexSkipped` | 索引跳过的分段数；`Files + IndexSkipped` 等于发现的分段数；无索引时为 0 |
+| `Lines` | 完整非空物理行数（含畸形行；不含被忽略的尾部半行与空行） |
+| `BadLines` | 畸形 JSON 或超长行数 |
+| `Skipped` | `SkipBad=true` 时静默跳过的坏行数（`BadLines` 的子集） |
+| `Matched` | 命中过滤并成功交给调用方的事件数 |
+
+- 空 `Dir`/`Files` 默认 runtime 目录，`RequireDir`、`Limit`、`SkipBad`、
+  `Index` 与 `Query` 完全一致；`Limit` 在命中数达到后停止。
+- `ScanWithStats` 的 nil 回调是 no-op，返回零计数且不读文件系统。
+- 严格模式遇到坏行、I/O 或回调错误即停止；`ScanWithStats` 返回错误前累计的
+  计数并包装为 `tracekitx: scan:`，`QueryWithStats` 返回 nil events、累计计数
+  与 `tracekitx: query:`。
+- nil/禁用 runtime 返回零计数与 nil error；关闭后仍可读。
+- Python `query_with_stats`/`scan_with_stats`（模块级、`Reader`、`Tracer`）与
+  `ScanStats` 字段同名同义（snake_case），由 `TestSDKCrossLanguageParity`
+  与双端单测固定。
+
+### 2.9 事件兼容
 
 - SDK 不改变核心编码：NDJSON schema 仍为 `v:1`。
 - 新增事件名/字段属于加法；读取方必须忽略未知 kv 字段。
@@ -206,6 +237,8 @@ go test -race ./sdk/go/tracekitx
 go test -run 'TestVersionMatchesModule|TestInitRejectsNegativeConfig|TestContextContract' ./sdk/go/tracekitx -v
 go test -run 'TestErrInvalidConfig|TestInitFromEnvInvalidConfig|TestQueryError' ./sdk/go/tracekitx -v
 go test -run 'Index|Export|CheckIndex' ./sdk/go/tracekitx -v
+go test -run 'QueryWithStats|ScanWithStats' ./sdk/go/tracekitx -v
+go test -run 'TestSDKCrossLanguageParity' ./sdk/go/tracekitx -v
 ```
 
 `stability_test.go` 用编译期函数类型断言固定上述签名；删除或改签名会直接

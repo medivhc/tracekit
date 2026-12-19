@@ -84,6 +84,12 @@ assert [e.to_dict() for e in reader.query(event="queue.*")] == \
        [e.to_dict() for e in reader.query(event="queue.*", index=loaded)]
 ```
 
+同一次扫描的计数用 `query_with_stats`/`scan_with_stats`（模块级、`Reader` 与
+`Tracer` 均有），返回 `(事件, ScanStats)`：`files` 为索引筛选后实际扫描的
+分段数，`index_skipped` 为索引跳过数（两者之和等于发现的分段数），其余
+`lines`/`bad_lines`/`skipped`/`matched` 与 Go `tracekitx.ScanStats` 同名同义；
+`ScanStats.to_dict()` 输出 snake_case 字典。
+
 ## 3. 流式导出到内存流或文件
 
 ```python

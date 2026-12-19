@@ -65,7 +65,8 @@ pip install "git+https://github.com/medivhc/tracekit@v0.5.0#subdirectory=sdk/pyt
 ```
 
 v0.5.x 对 Python 读侧只做加法：`Reader`/`QueryFilter`/`Event`、`stats()`、
-`last_error`、精确 `levels` 过滤等；已有 `Tracer` 写入 API 与 NDJSON `v:1`
+`last_error`、精确 `levels` 过滤与扫描统计（`ScanStats`、
+`query_with_stats`/`scan_with_stats`）等；已有 `Tracer` 写入 API 与 NDJSON `v:1`
 保持不变。升级时不需要迁移旧段；混合语言目录可以同时包含 Go 与 Python 写入的
 段，`kv.sdk`/`kv.version` 会记录来源。
 
@@ -224,6 +225,32 @@ for row in reader.aggregate_groups(mode="count", group_by="level", top=3):
 from tracekit_embed import agg_results_to_csv
 print(agg_results_to_csv(reader.aggregate_groups(mode="count", group_by="event")))
 ```
+
+### 单次扫描计数
+
+`Reader`/`Tracer`/模块级都提供 `query_with_stats` 与 `scan_with_stats`，返回
+`(事件, ScanStats)`；统计字段与 Go `tracekitx.ScanStats` 同名同义（Python 为
+snake_case），`ScanStats.to_dict()` 输出可直接 `json.dumps` 的字典：
+
+```python
+from tracekit_embed import Reader
+
+reader = Reader("./out")
+events, stats = reader.query_with_stats(event="queue.*")
+print(len(events), stats.files, stats.lines, stats.bad_lines, stats.matched)
+assert stats.to_dict()["matched"] == len(events)
+
+# 流式版本：stats 随迭代推进更新；提前停止时只反映已消费部分
+stream, live = reader.scan_with_stats(event="queue.*")
+for event in stream:
+    print(event.name, live.lines, live.matched)
+```
+
+`files` 是索引筛选后实际扫描的分段数，`index_skipped` 是索引跳过的分段数；
+`lines` 统计完整非空物理行（含畸形行），`bad_lines` 统计畸形/超长行，
+`skipped` 是 `skip_bad=True` 静默忽略的子集，`matched` 是命中事件数。
+`query_with_stats` 一次读完后返回完整计数；`scan_with_stats` 在消费到坏行时
+按原语义抛 `QueryError`，同时计数对象保留已累计值。
 
 ### 批量导出
 
@@ -514,7 +541,8 @@ tracer = Tracer(Config.from_env("CERTWARDEN", service="certwarden-agent"))
 的输入 fixture。Go 的
 [`parity_test.go`](../../sdk/go/tracekitx/parity_test.go) 驱动
 [`tests/parity_probe.py`](tests/parity_probe.py) 分别跑两端，
-逐项比较四类输出：query 命中的 span 序列、聚合行、导出字节、emit 的 `kv`。
+逐项比较四类输出：query 命中的 span 序列与同趟 `ScanStats`、聚合行、导出字节、
+emit 的 `kv`。
 同一份目录在两端应得到同一结果：
 
 ```python

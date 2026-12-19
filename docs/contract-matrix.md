@@ -66,17 +66,33 @@ v0.5 的索引/导出只做加法，NDJSON 仍为 `v:1`。下表核对两套 SDK
 `matched` 与 `written` 在无编码错误时相等；`skipped` 只统计 `skip_bad` 忽略的
 坏行，不会把过滤掉的事件算进去。
 
+### 1.2 v0.5 读侧加法：扫描计数
+
+`ScanStats` 让调用方知道一次查询实际扫描了多少分段/行以及跳过了哪些坏行；
+Go SDK 与 Python SDK 均直接复用同一扫描语义，CLI 不暴露对应入口：
+
+| 契约 | Go SDK | Python SDK | CLI | 共享用例 / 备注 |
+| --- | --- | --- | --- | --- |
+| 类型 | `ScanStats`（`tracekit.ScanStats` 别名） | `ScanStats`（dataclass） | `N/A` | 字段同名同义；Python snake_case 字段与 `to_dict()` |
+| 一次性读取 | `Runtime.QueryWithStats(filter)` → `([]Event, ScanStats, error)` | `query_with_stats(...)` / `Reader.query_with_stats` / `Tracer.query_with_stats` → `(List[Event], ScanStats)` | `N/A` | 与 `Query` 同一趟扫描，事件一致 |
+| 流式读取 | `Runtime.ScanWithStats(filter, fn)` → `(ScanStats, error)` | `scan_with_stats(...)` / `Reader.scan_with_stats` / `Tracer.scan_with_stats` → `(Iterator[Event], ScanStats)` | `N/A` | Go 回调提前返回错误、Python 提前停止时计数只含已消费前缀 |
+| 文件计数 | `Files` 为索引筛选后的分段数；`IndexSkipped` 为索引跳过数 | `files` / `index_skipped` 同 | `N/A` | `Files + IndexSkipped` = 发现的分段数；无索引 `IndexSkipped=0` |
+| 行与坏行 | `Lines` / `BadLines` / `Skipped` | `lines` / `bad_lines` / `skipped` 同 | `N/A` | `Lines` 含畸形行、不含空行/尾部半行；`Skipped` 是 `SkipBad` 忽略的 `BadLines` 子集 |
+| 命中数 | `Matched` | `matched` | `N/A` | 成功交给调用方的事件数；`Limit` 命中后停止 |
+| 默认目录与关闭后 | 空 `Dir`/`Files` 默认 runtime 目录；关闭后仍可读；nil/禁用返回零值 | `Reader(dir)` / `Tracer` 绑定目录；`Reader("", require_dir=True)` 按原语义报错 | `N/A` | 与 `Query`/`scan` 一致 |
+| 错误语义 | `tracekitx: query:` / `tracekitx: scan:` + `%w`；错误时返回已累计计数 | `QueryError`；`query_with_stats` 抛错，`scan_with_stats` 消费时抛错且计数对象保留已累计值 | `N/A` | 严格模式坏行/IO 错误 |
+
 ## 2. 可执行用例
 
 | Surface | 测试 |
 | --- | --- |
 | Go 核心 | [`contract_matrix_test.go`](../contract_matrix_test.go)：`TestContractMatrixFieldOperators`、`TestContractMatrixEventPatterns`、`TestContractMatrixCoreLevels` |
-| Go SDK | [`sdk/go/tracekitx/contract_matrix_test.go`](../sdk/go/tracekitx/contract_matrix_test.go)：`TestSDKContractFieldOperators`、`TestSDKContractTimeWindowIsInclusive`、`TestSDKContractDefaultsToRuntimeDir`、`TestSDKContractQueryErrorSemantics`、`TestSDKContractCloseSemantics`、`TestSDKContractPythonFieldOperators`；索引/导出见 `cache_export_test.go`：`TestRuntimeExportMatchesCore`、`TestRuntimeExportFileAndIndexErrors` |
+| Go SDK | [`sdk/go/tracekitx/contract_matrix_test.go`](../sdk/go/tracekitx/contract_matrix_test.go)：`TestSDKContractFieldOperators`、`TestSDKContractTimeWindowIsInclusive`、`TestSDKContractDefaultsToRuntimeDir`、`TestSDKContractQueryErrorSemantics`、`TestSDKContractCloseSemantics`、`TestSDKContractPythonFieldOperators`；索引/导出见 `cache_export_test.go`：`TestRuntimeExportMatchesCore`、`TestRuntimeExportFileAndIndexErrors`；扫描计数见 `scan_stats_test.go`：`TestRuntimeQueryWithStatsCountsDefaultDirAndClosed`、`TestRuntimeScanWithStatsIndexBadLinesAndErrors`、`TestRuntimeScanWithStatsNilDisabledAndNoop` |
 | CLI | [`cmd/tracekit/contract_matrix_test.go`](../cmd/tracekit/contract_matrix_test.go)：`TestCLIContractFieldOperators`、`TestCLIContractEventPatterns`、`TestCLIContractLevelAliases`、`TestCLIContractRelativeTime`、`TestCLIContractErrorSemantics`、`TestCLIContractStreamingBoundaries` |
-| Python SDK | [`sdk/python/tests/test_contract_matrix.py`](../sdk/python/tests/test_contract_matrix.py)：`FieldOperatorMatrixTest`、`LevelMatrixTest`、`EncodingMatrixTest`、`StreamingBoundaryTest`、`ErrorSemanticsTest`、`TimeAndIdentityMatrixTest`；[`test_wire_alignment.py`](../sdk/python/tests/test_wire_alignment.py)：顶层字段顺序/类型、Go 行解码、未知字段忽略；[`test_export.py`](../sdk/python/tests/test_export.py) 与 [`test_index_export.py`](../sdk/python/tests/test_index_export.py)：导出格式/gzip/原子写/取消与索引回退 |
+| Python SDK | [`sdk/python/tests/test_contract_matrix.py`](../sdk/python/tests/test_contract_matrix.py)：`FieldOperatorMatrixTest`、`LevelMatrixTest`、`EncodingMatrixTest`、`StreamingBoundaryTest`、`ErrorSemanticsTest`、`TimeAndIdentityMatrixTest`；[`test_wire_alignment.py`](../sdk/python/tests/test_wire_alignment.py)：顶层字段顺序/类型、Go 行解码、未知字段忽略；[`test_export.py`](../sdk/python/tests/test_export.py) 与 [`test_index_export.py`](../sdk/python/tests/test_index_export.py)：导出格式/gzip/原子写/取消与索引回退；扫描计数见 [`test_scan_stats.py`](../sdk/python/tests/test_scan_stats.py) |
 | 双端字段对齐 | [`wire_alignment_test.go`](../wire_alignment_test.go)：`TestPythonSDKNDJSONFieldAlignment` 让 Go/Python 各写一个分段，逐行比较顶层 key 顺序并用 `DecodeLine` 读回 |
 | 双端索引/导出互操作 | [`python_index_export_test.go`](../python_index_export_test.go)：`TestPythonIndexAndExportInterop` 验证 Python 建索引 Go 读取、Go 建索引 Python 读取，以及 Python/Go 导出的 JSONL 逐字节一致 |
-| 双端同输入同输出（parity） | [`sdk/go/tracekitx/parity_test.go`](../sdk/go/tracekitx/parity_test.go)：`TestSDKCrossLanguageParity` 用 [`testdata/sdk-parity.json`](../testdata/sdk-parity.json) 的 query/aggregate/export/emit 四组用例，分别跑 Go SDK 与 [`parity_probe.py`](../sdk/python/tests/parity_probe.py)，比较命中 id 序列、聚合行、导出字节与 emit `kv` |
+| 双端同输入同输出（parity） | [`sdk/go/tracekitx/parity_test.go`](../sdk/go/tracekitx/parity_test.go)：`TestSDKCrossLanguageParity` 用 [`testdata/sdk-parity.json`](../testdata/sdk-parity.json) 的 query/aggregate/export/emit 四组用例，分别跑 Go SDK 与 [`parity_probe.py`](../sdk/python/tests/parity_probe.py)，比较命中 id 序列、每次查询的 `ScanStats` 计数、聚合行、导出字节与 emit `kv` |
 
 其中 `TestSDKContractPythonFieldOperators` 会让 Python SDK 用同一份 fixture 写出
 NDJSON，再由 Go SDK 跑全部字段算子，确保编码端与读取端没有各自“自洽但互不
@@ -86,8 +102,9 @@ NDJSON，再由 Go SDK 跑全部字段算子，确保编码端与读取端没有
 `TestSDKCrossLanguageParity` 与上面的“各自对照 fixture”不同：它不再比较两端
 各自声明的期望值，而是把 Go SDK 与 Python SDK 在**同一份输入**上的实际输出
 直接对比。因此即使 fixture 的 `want` 被一起改错，只要两端行为分叉，测试仍会
-失败。用例分为 query（17 组）、aggregate（6 组，含分组）、export（6 种格式/
-过滤组合，逐字节比较）和 emit（同一组字段类型的 KV 编码）四类。
+失败。用例分为 query（17 组，并逐组比较 `QueryWithStats` 与
+`query_with_stats` 的 `ScanStats`）、aggregate（6 组，含分组）、export
+（6 种格式/过滤组合，逐字节比较）和 emit（同一组字段类型的 KV 编码）四类。
 
 ## 3. 有意差异（不是 bug）
 
