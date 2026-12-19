@@ -503,7 +503,9 @@ v0.2.0 发布回归、bridge 长跑与 SDK/CLI 契约见
 emit/查询/Python SDK/SQLite 桥的实测数据见 [docs/benchmarks.md](docs/benchmarks.md)；
 P17 固定负载集可一条命令复跑 ingest/query：`go run ./bench/iter -count 5`。
 query CLI 的 10 MB/100 MB 端到端耗时与 RSS 可用
-`go run ./bench/cli -count 7` 复现。
+`go run ./bench/cli -count 7` 复现；SQLite 桥 `bridge query` 的同类端到端基准
+（含 `--stats`、`--raw`、过滤与 limit）用
+`go run ./bench/cli -suite bridge -count 3` 复现。
 
 ## 健壮性与关闭语义
 

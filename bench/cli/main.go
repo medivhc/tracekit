@@ -7,6 +7,7 @@
 // table meant to be pasted into docs/benchmarks.md.
 //
 //	go run ./bench/cli -dir /tmp/tracekit-bench -count 3
+//	go run ./bench/cli -dir /tmp/tracekit-bridge-bench -suite bridge -count 3
 package main
 
 import (
@@ -183,10 +184,48 @@ func scenarios(since string) []scenario {
 	}
 }
 
+// bridgeScenarios mirrors the query scenarios against an existing SQLite
+// bridge database. --stats variants cover the T-49 counter output without
+// changing stdout; the raw cases exercise the alternate output path.
+func bridgeScenarios(since string) []scenario {
+	return []scenario{
+		{name: "all", flags: []string{"--db", "%DB%"}},
+		{name: "all --stats", flags: []string{"--db", "%DB%", "--stats"}},
+		{name: "event-glob", flags: []string{"--db", "%DB%", "--event", "http.*"}},
+		{name: "level>=warn", flags: []string{"--db", "%DB%", "--level", "warn"}},
+		{name: "kv-status>=500", flags: []string{"--db", "%DB%", "--kv", "status>=500"}},
+		{name: "combined", flags: []string{"--db", "%DB%", "--event", "http.*", "--kv", "status>=500"}},
+		{name: "time-window", flags: []string{"--db", "%DB%", "--since", since}},
+		{name: "limit-100", flags: []string{"--db", "%DB%", "--event", "queue.*", "--limit", "100"}},
+		{name: "limit-100 --stats", flags: []string{"--db", "%DB%", "--event", "queue.*", "--limit", "100", "--stats"}},
+		{name: "raw-1000", flags: []string{"--db", "%DB%", "--event", "http.*", "--limit", "1000", "--raw"}},
+		{name: "raw-1000 --stats", flags: []string{"--db", "%DB%", "--event", "http.*", "--limit", "1000", "--raw", "--stats"}},
+	}
+}
+
+func expandFlags(flags []string, dir, db string) []string {
+	args := make([]string, 0, len(flags))
+	for _, f := range flags {
+		f = strings.ReplaceAll(f, "%DIR%", dir)
+		f = strings.ReplaceAll(f, "%DB%", db)
+		args = append(args, f)
+	}
+	return args
+}
+
 type measurement struct {
 	wall  time.Duration
 	rss   int64 // KiB
 	rssOK bool
+}
+
+type row struct {
+	size     string
+	scenario string
+	events   int
+	wall     time.Duration
+	rss      int64
+	rssOK    bool
 }
 
 func runOnce(bin string, args []string, stdinFiles []string) (measurement, error) {
@@ -244,15 +283,87 @@ func medianInt64(values []int64) int64 {
 	return sorted[len(sorted)/2]
 }
 
+func seedBridgeDB(bin, db, dir string) error {
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		if err := os.Remove(db + suffix); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	cmd := exec.Command(bin, "bridge", "sync", "--db", db, "--dir", dir)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("seed %s: %v (%s)", db, err, strings.TrimSpace(stderr.String()))
+	}
+	return nil
+}
+
+func measureScenarios(bin, sizeLabel string, ds dataset, files, command []string, scenarios []scenario, db string, count int) ([]row, error) {
+	rows := make([]row, 0, len(scenarios))
+	for _, sc := range scenarios {
+		args := make([]string, 0, len(command)+len(sc.flags))
+		args = append(args, command...)
+		args = append(args, expandFlags(sc.flags, ds.dir, db)...)
+		var stdinFiles []string
+		if sc.stdin {
+			stdinFiles = files
+		}
+		if _, err := runOnce(bin, args, stdinFiles); err != nil {
+			return nil, fmt.Errorf("warmup %s/%s: %v", sizeLabel, sc.name, err)
+		}
+		wall := make([]time.Duration, 0, count)
+		rss := make([]int64, 0, count)
+		rssOK := true
+		for i := 0; i < count; i++ {
+			m, err := runOnce(bin, args, stdinFiles)
+			if err != nil {
+				return nil, fmt.Errorf("%s/%s: %v", sizeLabel, sc.name, err)
+			}
+			wall = append(wall, m.wall)
+			rss = append(rss, m.rss)
+			rssOK = rssOK && m.rssOK
+		}
+		rows = append(rows, row{
+			size: sizeLabel, scenario: sc.name, events: ds.events,
+			wall: median(wall), rss: medianInt64(rss), rssOK: rssOK,
+		})
+	}
+	return rows, nil
+}
+
+func printRows(rows []row) {
+	fmt.Println("| 数据集 | 场景 | 事件数 | 中位耗时 | 峰值 RSS | 输入吞吐 |")
+	fmt.Println("| --- | --- | --- | --- | --- | --- |")
+	for _, r := range rows {
+		inputMB := 10.0
+		if r.size == "100 MB" {
+			inputMB = 100.0
+		}
+		mbps := inputMB / r.wall.Seconds()
+		rss := "n/a"
+		if r.rssOK {
+			rss = fmt.Sprintf("%.0f MB", float64(r.rss)/1024)
+		}
+		fmt.Printf("| %s | %s | %d | %.0f ms | %s | %.0f MB/s |\n",
+			r.size, r.scenario, r.events, float64(r.wall)/float64(time.Millisecond),
+			rss, mbps)
+	}
+}
+
 func main() {
 	dir := flag.String("dir", "", "working directory for data/binary (default: temp dir)")
 	count := flag.Int("count", 3, "measured runs per scenario (after one warmup)")
 	root := flag.String("root", ".", "tracekit repository root")
+	suite := flag.String("suite", "query", "benchmark suite: query|bridge|all")
 	keep := flag.Bool("keep", false, "keep generated data and binary")
 	flag.Parse()
 
 	if *count < 1 {
 		fmt.Fprintln(os.Stderr, "bench/cli: -count must be >= 1")
+		os.Exit(2)
+	}
+	if *suite != "query" && *suite != "bridge" && *suite != "all" {
+		fmt.Fprintf(os.Stderr, "bench/cli: -suite must be query, bridge or all, got %q\n", *suite)
 		os.Exit(2)
 	}
 	if _, err := os.Stat(filepath.Join(*root, "go.mod")); err != nil {
@@ -292,15 +403,7 @@ func main() {
 		target int64
 	}
 	sizes := []sized{{"10 MB", 10_000_000}, {"100 MB", 100_000_000}}
-	type row struct {
-		size     string
-		scenario string
-		events   int
-		wall     time.Duration
-		rss      int64
-		rssOK    bool
-	}
-	var rows []row
+	var queryRows, bridgeRows []row
 
 	for _, size := range sizes {
 		dir := filepath.Join(work, strings.ReplaceAll(size.label, " ", ""))
@@ -322,54 +425,39 @@ func main() {
 		fmt.Fprintf(os.Stderr, "bench/cli: %s: %d events, %d segments, %.1f MB\n",
 			size.label, ds.events, ds.segments, float64(ds.bytes)/1e6)
 
-		for _, sc := range scenarios(since) {
-			args := make([]string, 0, len(sc.flags)+1)
-			args = append(args, "query")
-			for _, f := range sc.flags {
-				args = append(args, strings.ReplaceAll(f, "%DIR%", ds.dir))
-			}
-			var stdinFiles []string
-			if sc.stdin {
-				stdinFiles = files
-			}
-			if _, err := runOnce(bin, args, stdinFiles); err != nil {
-				fmt.Fprintf(os.Stderr, "bench/cli: warmup %s/%s: %v\n", size.label, sc.name, err)
+		if *suite == "query" || *suite == "all" {
+			rows, err := measureScenarios(bin, size.label, ds, files,
+				[]string{"query"}, scenarios(since), "", *count)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "bench/cli:", err)
 				os.Exit(1)
 			}
-			wall := make([]time.Duration, 0, *count)
-			rss := make([]int64, 0, *count)
-			rssOK := true
-			for i := 0; i < *count; i++ {
-				m, err := runOnce(bin, args, stdinFiles)
-				if err != nil {
-					fmt.Fprintf(os.Stderr, "bench/cli: %s/%s: %v\n", size.label, sc.name, err)
-					os.Exit(1)
-				}
-				wall = append(wall, m.wall)
-				rss = append(rss, m.rss)
-				rssOK = rssOK && m.rssOK
+			queryRows = append(queryRows, rows...)
+		}
+		if *suite == "bridge" || *suite == "all" {
+			db := filepath.Join(work, "bridge-"+strings.ReplaceAll(size.label, " ", "")+".db")
+			if err := seedBridgeDB(bin, db, ds.dir); err != nil {
+				fmt.Fprintln(os.Stderr, "bench/cli: seed bridge:", err)
+				os.Exit(1)
 			}
-			rows = append(rows, row{
-				size: size.label, scenario: sc.name, events: ds.events,
-				wall: median(wall), rss: medianInt64(rss), rssOK: rssOK,
-			})
+			fmt.Fprintf(os.Stderr, "bench/cli: bridge %s seeded in %s\n", size.label, db)
+			rows, err := measureScenarios(bin, size.label, ds, nil,
+				[]string{"bridge", "query"}, bridgeScenarios(since), db, *count)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "bench/cli:", err)
+				os.Exit(1)
+			}
+			bridgeRows = append(bridgeRows, rows...)
 		}
 	}
 
-	fmt.Println("| 数据集 | 场景 | 事件数 | 中位耗时 | 峰值 RSS | 输入吞吐 |")
-	fmt.Println("| --- | --- | --- | --- | --- | --- |")
-	for _, r := range rows {
-		inputMB := 10.0
-		if r.size == "100 MB" {
-			inputMB = 100.0
-		}
-		mbps := inputMB / r.wall.Seconds()
-		rss := "n/a"
-		if r.rssOK {
-			rss = fmt.Sprintf("%.0f MB", float64(r.rss)/1024)
-		}
-		fmt.Printf("| %s | %s | %d | %.0f ms | %s | %.0f MB/s |\n",
-			r.size, r.scenario, r.events, float64(r.wall)/float64(time.Millisecond),
-			rss, mbps)
+	if len(queryRows) > 0 {
+		printRows(queryRows)
+	}
+	if len(queryRows) > 0 && len(bridgeRows) > 0 {
+		fmt.Println()
+	}
+	if len(bridgeRows) > 0 {
+		printRows(bridgeRows)
 	}
 }

@@ -65,6 +65,11 @@
 > Python `Store.rows_with_stats`/`scan_with_stats`/`query_with_stats` 暴露同一
 > `ScanStats`，CLI `bridge query --stats` 将计数写到 stderr、stdout 不变；
 > 文档同步 CLI/Python API 参考与历史桥页面。
+>
+> **T-50 历史桥基准与契约复核（2026-12-19）**：补齐 T-49 `bridge query --stats`
+> 的契约矩阵可执行用例引用，新增 Go `QueryWithStats` 固定负载基准与
+> `bench/cli -suite bridge`（10/100 MB，含 `--stats`/`--raw`/过滤/limit）并记录
+> 于 [benchmarks.md](benchmarks.md) §33；不改变运行时或线格式。
 
 ## 2. T-27 迭代：SDK 缓存与批量导出
 

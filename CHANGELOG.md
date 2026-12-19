@@ -11,6 +11,16 @@ version and remains `1`.
 
 ### Added
 
+- SQLite 历史桥基准与契约复核（T-50）：`bridge` 新增
+  `BenchmarkBridgeQueryWithStatsFixedWorkload`（20k 固定语料，覆盖候选行/命中
+  计数与 `Query` 同档时间/分配）；`bench/cli` 新增 `-suite query|bridge|all`，
+  默认 `query` 保持既有输出，`bridge` 先在确定性 10 MB/100 MB 语料上建库再测
+  `bridge query` 的过滤、`--level`、`--limit`、`--raw` 与对应 `--stats` 变体；
+  复核 T-49 `bridge query --stats` 在 CLI/Python API 参考、`docs/p5-bridge.md`、
+  `docs/python-sdk/bridge.md` 与 `docs/contract-matrix.md` §1.2 的语义一致，并在
+  契约矩阵 §2 补上 Go/Python/CLI/互操作可执行用例引用；实测记入
+  `docs/benchmarks.md` §33，同步 `bench/README.md`、README、`docs/ROADMAP.md`；
+  不改变运行时行为、NDJSON `v:1` 或 `baseline.json`。
 - SQLite 历史桥查询计数（T-49）：Go 新增 `bridge.Store.QueryWithStats`
   （`Query` 复用同一实现），返回 `tracekit.ScanStats`；Python `Store` 新增
   `rows_with_stats` / `scan_with_stats` / `query_with_stats`，计数语义与
