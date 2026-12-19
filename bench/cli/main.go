@@ -186,7 +186,8 @@ func scenarios(since string) []scenario {
 
 // bridgeScenarios mirrors the query scenarios against an existing SQLite
 // bridge database. --stats variants cover the T-49 counter output without
-// changing stdout; the raw cases exercise the alternate output path.
+// changing stdout; the raw cases exercise the alternate output path; the
+// format-* cases cover the T-51 formatters shared with `tracekit query`.
 func bridgeScenarios(since string) []scenario {
 	return []scenario{
 		{name: "all", flags: []string{"--db", "%DB%"}},
@@ -200,6 +201,12 @@ func bridgeScenarios(since string) []scenario {
 		{name: "limit-100 --stats", flags: []string{"--db", "%DB%", "--event", "queue.*", "--limit", "100", "--stats"}},
 		{name: "raw-1000", flags: []string{"--db", "%DB%", "--event", "http.*", "--limit", "1000", "--raw"}},
 		{name: "raw-1000 --stats", flags: []string{"--db", "%DB%", "--event", "http.*", "--limit", "1000", "--raw", "--stats"}},
+		{name: "format-json-array-1000", flags: []string{"--db", "%DB%", "--event", "http.*", "--limit", "1000", "--format", "json-array"}},
+		{name: "format-csv-1000", flags: []string{"--db", "%DB%", "--event", "http.*", "--limit", "1000", "--format", "csv"}},
+		{name: "format-text-1000", flags: []string{"--db", "%DB%", "--event", "http.*", "--limit", "1000", "--format", "text"}},
+		{name: "format-table-1000", flags: []string{"--db", "%DB%", "--event", "http.*", "--limit", "1000", "--format", "table"}},
+		{name: "format-logfmt-1000", flags: []string{"--db", "%DB%", "--event", "http.*", "--limit", "1000", "--format", "logfmt"}},
+		{name: "format-table-1000 --stats", flags: []string{"--db", "%DB%", "--event", "http.*", "--limit", "1000", "--format", "table", "--stats"}},
 	}
 }
 

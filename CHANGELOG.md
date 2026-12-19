@@ -11,6 +11,17 @@ version and remains `1`.
 
 ### Added
 
+- 文档契约与 `bridge query --format` 基准收尾（T-52）：契约矩阵 §1.2 的 SQLite
+  桥子表新增 T-51 输出格式行，§2 可执行用例表新增
+  `TestBridgeQueryFormatsMatchQueryOutput` 引用（六种格式与空结果逐字节对等、
+  别名/默认值、`--raw` 原样回放、冲突与非法格式在输出前失败、格式化
+  `--stats` 只写 stderr）。`bench/cli -suite bridge` 新增 `format-json-array-1000`、
+  `format-csv-1000`、`format-text-1000`、`format-table-1000`、
+  `format-logfmt-1000` 与 `format-table-1000 --stats` 六个场景，并扩展
+  `TestBridgeScenariosCoverStatsRawAndPlaceholders` 锁定格式/统计覆盖；实测与
+  复核记入 `docs/benchmarks.md` §35，同步 `bench/README.md`、`docs/p5-bridge.md`、
+  README 与 `docs/ROADMAP.md`；不改变运行时、SQLite schema v1、NDJSON `v:1`
+  或 `baseline.json`。
 - SQLite 历史桥 `QueryWithStats` 双端基准与文档复核（T-51）：
   `bridge/fixed_bench_test.go` 为过滤、精确事件、精确 `Levels` 集合与
   `limit=100` 路径补齐 plain/`QueryWithStats` 对照基准并断言候选行/命中计数；

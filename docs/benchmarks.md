@@ -1,6 +1,6 @@
 # tracekit 性能基准
 
-> 测量日期：2026-12-12（历史基线）/ 2026-12-13 至 2026-12-14（P24、P44、P44-B、P44-C、P32、T-30、T-31、T-32、T-33、T-34、T-36、T-37、T-43、P47）　代码：`main`；T-46 契约补充：2026-12-19
+> 测量日期：2026-12-12（历史基线）/ 2026-12-13 至 2026-12-14（P24、P44、P44-B、P44-C、P32、T-30、T-31、T-32、T-33、T-34、T-36、T-37、T-43、P47）　代码：`main`；T-46/T-51/T-52 契约补充：2026-12-19
 > （含 T-08/T-09）+ T-14
 > 版本：v0.5.0（数值基线见各节日期）　目的：给出可复现的 ring 写入、并发、查询 QPS、SDK 与
 > CLI 端到端基线；绝对耗时是趋势数据，不是 CI 门槛。
@@ -3242,3 +3242,86 @@ SQL 下推，`query_with_stats` 还省去 `scan` 生成器的一层转发，不�
   不进入 10% 门禁，也不更新 `baseline.json`。
 - 契约矩阵 §2 现包含 T-50 CLI-only `tail --format` 的可执行测试引用；T-49/T-50
   桥统计与 tail 语义无缺口，本轮不改变运行时、SQLite schema v1 或 NDJSON `v:1`。
+
+## 35. T-52 SDK 文档/契约矩阵复核与 `bridge query --format` 基准
+
+> 日期：2026-12-19，分支 `t52-par-sdk`，基于 `origin/main@def826c`；
+> 环境 Go 1.23.1 / Python 3.8.10 / Linux 5.15（i7-12700，20 逻辑核）。
+> 范围：承接 T-51 补核文档与契约矩阵覆盖，为 `bridge query --format` 补
+> CLI 端到端基准并刷新文档；不改变运行时、SQLite schema v1、NDJSON `v:1`
+> 或 `baseline.json`。
+
+### 35.1 文档与契约矩阵复核
+
+逐页核对 T-51 新增的 `bridge query --format` 契约：`docs/api-reference/cli.md`
+§5、`docs/query-cli-guide.md` §1.7、`docs/query-examples.md`、`docs/p5-bridge.md`
+§3.4 与 `README.md` 均一致描述六种格式/别名、默认 `jsonl`、`--raw` 原样回放
+且与显式 `--format` 互斥、冲突与非法格式在打开库/写出前失败。T-49/T-50/T-51
+的桥 `ScanStats`、`tail --format` 与双端基准说明在 §33/§34 及桥设计页无冲突。
+
+发现并补上两个契约矩阵缺口：
+
+- `docs/contract-matrix.md` §1.2 的 SQLite 桥子表此前只在段落里提到 T-51 输出
+  格式，表内没有对应契约行；新增“输出格式（T-51）”行，写明 Go/Python SDK
+  返回结构化 `Event`/`Row`（格式化由调用方或导出 API 完成），CLI 接受六种
+  `--format` 与别名、`--raw` 互斥规则及空结果/校验时机，并把子表头从
+  “CLI `bridge query --stats`”改为“CLI `bridge query`”。
+- `docs/contract-matrix.md` §2 的“可执行用例”表此前只列出 T-49 的统计测试，
+  未列出 T-51 新增的格式对等测试；新增一行指向
+  [`TestBridgeQueryFormatsMatchQueryOutput`](../cmd/tracekit/bridge_test.go)，
+  固定六种格式 × 全量/过滤/空结果逐字节一致、默认值与别名归一、`--raw`
+  原样回放、`--raw`+`--format`/非法格式输出前失败，以及
+  `--format table --stats` 只追加 stderr 计数。
+
+未发现需要修改运行时语义的契约分叉；本轮只新增基准场景、测试断言与文档。
+
+### 35.2 `bench/cli -suite bridge` 输出格式场景
+
+[`bench/cli/main.go`](../bench/cli/main.go) 的 `bridge` 套件在原有 11 个过滤/
+limit/`--raw`/`--stats` 场景外新增 6 个格式场景：`format-json-array-1000`、
+`format-csv-1000`、`format-text-1000`、`format-table-1000`、
+`format-logfmt-1000` 与 `format-table-1000 --stats`（均按
+`--event http.* --limit 1000` 提前停止，默认 `jsonl` 已由 `all` 覆盖）。
+`TestBridgeScenariosCoverStatsRawAndPlaceholders` 同步校验五种显式格式均有
+场景、`table --stats` 存在且每个场景的 `--db` 占位符首位展开、`--stats`
+标记与场景名一致。
+
+```bash
+go run ./bench/cli -dir /tmp/tracekit-bridge-bench-t52 -suite bridge -count 3 -keep
+```
+
+同一轮复测（10 MB = 38,778 事件 / 1 段；100 MB = 387,552 事件 / 6 段）中，
+格式场景的结果与既有场景同表对照：
+
+| 数据集 | 场景 | 中位耗时 | 峰值 RSS | 输入吞吐 |
+| --- | --- | ---: | ---: | ---: |
+| 10 MB | all（默认 jsonl） | 324 ms | 16 MB | 31 MB/s |
+| 10 MB | format-json-array-1000 | 16 ms | 13 MB | 633 MB/s |
+| 10 MB | format-csv-1000 | 15 ms | 13 MB | 666 MB/s |
+| 10 MB | format-text-1000 | 15 ms | 13 MB | 686 MB/s |
+| 10 MB | format-table-1000 | 15 ms | 13 MB | 687 MB/s |
+| 10 MB | format-logfmt-1000 | 14 ms | 12 MB | 727 MB/s |
+| 10 MB | format-table-1000 --stats | 14 ms | 13 MB | 691 MB/s |
+| 100 MB | all（默认 jsonl） | 3287 ms | 17 MB | 30 MB/s |
+| 100 MB | format-json-array-1000 | 17 ms | 13 MB | 5970 MB/s |
+| 100 MB | format-csv-1000 | 15 ms | 13 MB | 6513 MB/s |
+| 100 MB | format-text-1000 | 15 ms | 13 MB | 6806 MB/s |
+| 100 MB | format-table-1000 | 15 ms | 13 MB | 6676 MB/s |
+| 100 MB | format-logfmt-1000 | 14 ms | 12 MB | 7320 MB/s |
+| 100 MB | format-table-1000 --stats | 15 ms | 13 MB | 6706 MB/s |
+
+- 格式场景与 `raw-1000`（10 MB 13 ms / 100 MB 13 ms）同为 `limit=1000` 的
+  提前停止路径，14–17 ms 的差异属于首行 SQLite 解码与格式化器差异，远小于
+  全量扫描成本；`table --stats` 与 `table` 同为 14–15 ms，计数只多写一行
+  stderr，与 §33.3 的 `--stats` 结论一致。
+- 全量/过滤/limit 基线场景与 §33.3 同档（100 MB all 3287 ms vs 3380 ms，
+  `level>=warn` 456 vs 460 ms，`limit-100` 6 ms）；绝对数字只作趋势记录，
+  不进入 10% 门禁，也不更新 `baseline.json`。
+
+### 35.3 结论
+
+- 契约矩阵 §1.2/§2 现已显式覆盖 T-51 `bridge query --format` 的契约与可执行
+  用例，CLI/Python/Go 文档对桥统计与输出格式的描述一致。
+- `bench/cli -suite bridge` 覆盖六种输出格式与格式化 `--stats` 对照，实测无
+  额外分配/稳定回归类异常；所有新增场景均为趋势数据，`baseline.json` 不变。
+- 本轮不改变运行时行为、SQLite schema v1 或 NDJSON `v:1`。
