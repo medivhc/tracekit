@@ -399,3 +399,21 @@ NDJSON `v:1`、公开 API、输出/统计语义与 `baseline.json` 不变。
 > [benchmarks.md](benchmarks.md) §41，不改既有 §39 编号）；在
 > `docs/contract-matrix.md` §6 与 `bench/README.md` 末尾追加复核记录；不改变
 > 运行时、公开 API、NDJSON `v:1`、SQLite schema v1 或 `baseline.json`。
+
+## 6. T-58 迭代：T-57 Python 预筛选文档/契约矩阵复核与隔离微基准
+
+> **T-58 Python 读侧保守行级头部预筛选文档/契约矩阵复核与基准
+> （2026-12-20）**：承接 T-57 Python 读侧预筛选，核对
+> `sdk/python/tracekit_embed/_prefilter.py`、`_read.py` 的 `_scan` 与
+> `_export.py`，确认 `docs/contract-matrix.md` §5 五行契约、Python 契约 §9、
+> Python API 参考 §8 与 `test_prefilter.py` 的触发/尾部校验/保守回退/诊断
+> 统计/limit/助手对齐说明一致，并记录 §1.3/§1.4、`docs/api-reference/core.md`
+> §4 与 benchmarks 早期小节的“Python 仍整行解码”属于 T-57 前的历史表述，现由
+> §5/§40 及追加补记指向取代；新增
+> `sdk/python/bench/bench_prefilter.py` 隔离微基准（11 个规范拒绝/命中/回退
+> 场景，5 轮中位 0.12–3.26 µs/行）与
+> `sdk/python/tests/test_bench_prefilter.py` JSON 契约用例，实测与复现命令见
+> [benchmarks.md](benchmarks.md) §42；同步 `docs/contract-matrix.md` §7、
+> `docs/api-reference/core.md` §8、`docs/sdk-py-contract.md` §10、
+> `docs/api-reference/python.md` §9 与 `bench/README.md` 末尾记录；不改变运行时、
+> 公开 API、NDJSON `v:1`、SQLite schema v1 或 `baseline.json`。

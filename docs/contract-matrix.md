@@ -236,3 +236,23 @@ T-57 核对 §1.4/§2 与 `prefilter_test.go` 的测试引用、错误/统计语
 `BenchmarkRejectHeaderLine`（拒绝/命中/回退六子场景均 `0 B/op`、`0 allocs/op`），
 实测与复现命令见 [`docs/benchmarks.md`](benchmarks.md) §41；不改变 NDJSON
 `v:1`、公开 API、SQLite schema v1 或 `baseline.json`。
+
+## 7. T-58 复核记录：T-57 Python 读侧保守行级头部预筛选
+
+T-58 核对 §5（T-57 追加）与 `sdk/python/tracekit_embed/_prefilter.py`、
+`_read.py` 的 `_scan`、`_export.py` 及 `sdk/python/tests/test_prefilter.py`：
+触发条件仅头部约束（`since`/`until`、`min_level`/`levels`、
+`trace`/`span`/`parent`、`event`，仅 `kv` 不启用）；规范 ASCII 行仅在可证明
+不匹配且 `_CANONICAL_TAIL` 校验通过时跳过 `json.loads`；空白/重排/重复或未知
+键、转义/非 ASCII、嵌套/非 ASCII `kv`、类型不符、`ts_ns=0` 且 `ts` 非空、未知
+级别、复杂 glob、非字符串事件、超长数字与畸形行全部回退 `decode_line`；严格
+`<path>:<line>` 诊断、`skip_bad`、`limit`、`ScanStats` 与入口
+`scan`/`query`/`query_with_stats`/`scan_with_stats`/`export`/聚合/`Reader`/
+`Tracer` 行为一致。§5 的五行契约与 `test_prefilter.py` 的 8 个测试方法引用
+逐项对应，`docs/sdk-py-contract.md` §9（25 组过滤 × 18 条语料）与
+`docs/api-reference/python.md` §8 无缺口；§1.3/§1.4 的 Python 列是 T-53/T-56
+历史记录，Python `_scan` 已由 §5 取代（另见 `docs/api-reference/core.md` §8）。
+新增隔离微基准 `sdk/python/bench/bench_prefilter.py` 的 11 个拒绝/命中/回退
+场景与 JSON 契约用例 `sdk/python/tests/test_bench_prefilter.py`，实测与复现
+命令见 [`docs/benchmarks.md`](benchmarks.md) §42；不改变 NDJSON `v:1`、公开
+API、SQLite schema v1 或 `baseline.json`。

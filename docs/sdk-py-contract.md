@@ -166,3 +166,15 @@ PYTHONPATH=sdk/python TRACEKIT_BIN=/tmp/tracekit \
   覆盖 25 组过滤 × 18 条正常/异常语料对照、保守回退、助手对齐、统计/诊断/
   `limit`；`bench_read.py` 中位 `query-filtered` 166.94→71.73 ms，详见
   [`docs/benchmarks.md` §40](benchmarks.md)。
+
+## 10. T-58 复核补记：预筛选隔离基准
+
+> 2026-12-20 追加；§1–§9 的用例编号与读侧契约不变。T-58 复核确认 §9 与
+> `sdk/python/tracekit_embed/_prefilter.py`、`_read.py`、`_export.py` 及
+> `test_prefilter.py` 一致；新增
+> [`sdk/python/bench/bench_prefilter.py`](../sdk/python/bench/bench_prefilter.py)
+> 隔离测量 `HeaderPrefilter.reject` 的 11 个规范拒绝/命中/回退场景（5 轮中位
+> 0.12–3.26 µs/行），并由
+> [`sdk/python/tests/test_bench_prefilter.py`](../sdk/python/tests/test_bench_prefilter.py)
+> 固定 `--quick --json` 结构与预期判定，实测与复现命令见
+> [`docs/benchmarks.md` §42](benchmarks.md)。

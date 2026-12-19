@@ -219,3 +219,13 @@ go test . -count=1
 go test . -run 'TestEmit|TestQuery|TestSpan|TestContract' -v
 go vet ./...
 ```
+
+## 8. T-58 复核补记：Python 读侧头部预筛选
+
+> 2026-12-20 追加；不改动 §4 既有正文。§4 末句“Python 读侧仍按整行
+> `json.loads` 解码”是 T-53/T-56 时的历史备注；T-57 起 Python `_scan` 也启用
+> 保守行级头部预筛选（规范行可证明不匹配且尾部校验通过才跳过 `json.loads`，
+> 不确定/畸形输入回退 `decode_line`，输出/诊断/计数不变），契约见
+> [`sdk-py-contract.md`](../sdk-py-contract.md) §9 与
+> [`contract-matrix.md`](../contract-matrix.md) §5，端到端及隔离基准见
+> [`benchmarks.md`](../benchmarks.md) §40/§42。
