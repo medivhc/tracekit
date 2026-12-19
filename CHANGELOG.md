@@ -19,8 +19,8 @@ version and remains `1`.
   Python 读侧未使用预筛选的说明一致；补充独立微基准
   `prefilter_bench_test.go` 的 `BenchmarkRejectHeaderLine`（规范化拒绝/命中/
   转义值/折叠键/复杂 glob 回退六个子场景，均 0 B/op、0 allocs/op），实测与
-  复现命令追加到 `docs/benchmarks.md` §40（不改动既有 §39 编号），并在
-  `docs/contract-matrix.md` §4、`docs/ROADMAP.md` §4 与 `bench/README.md` 末尾
+  复现命令追加到 `docs/benchmarks.md` §41（不改动既有 §39/§40 编号），并在
+  `docs/contract-matrix.md` §6、`docs/ROADMAP.md` §5 与 `bench/README.md` 末尾
   追加 T-57 复核记录；不改变运行时、NDJSON `v:1`、公开 API、SQLite schema v1
   或 `baseline.json`。
 - 查询读侧保守行级头部预筛选（T-56）：Go 核心 `Scan`/`Query`/`Export` 在存在
