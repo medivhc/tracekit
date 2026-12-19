@@ -85,6 +85,12 @@
 > `docs/query-cli-guide.md` 此前已给出 `bridge query --format table` 示例但实现
 > 缺失，本轮关闭该缺口并同步 CLI API 参考、`docs/p5-bridge.md`、示例与契约矩阵。
 
+> **T-51 SQLite 桥统计基准与文档复核（2026-12-19）**：为 Go 固定负载与 Python
+> `bench_bridge.py` 补齐 plain/`*_with_stats` 对照场景并校验候选行/命中计数；
+> 契约矩阵 §2 补上 T-50 CLI-only `tail --format` 的可执行测试引用，保留 T-49
+> 桥统计语义与 T-50 基准文档一致性，实测见
+> [benchmarks.md](benchmarks.md) §34；不改变运行时、schema v1 或 NDJSON `v:1`。
+
 ## 2. T-27 迭代：SDK 缓存与批量导出
 
 **主题**：让读侧在**不改变 NDJSON 线格式**的前提下，对重复查询更快、对大批量

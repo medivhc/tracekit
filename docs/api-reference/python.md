@@ -264,8 +264,8 @@ with Store("./trace.db") as store:
 ingest 规则、与 CLI 的互操作及限制见
 [Python SDK：SQLite 历史桥](../python-sdk/bridge.md)；Go 侧 schema 与 CLI 见
 [SQLite 历史桥设计与 Go API](../p5-bridge.md)。基准脚本
-`bench_bridge.py` 与实测见该页 §7 与
-[性能基准](../benchmarks.md) §32。
+`bench_bridge.py`（含 `*_with_stats` 对照）与实测见该页 §7 与
+[性能基准](../benchmarks.md) §32、§34。
 
 ## 4. 编解码与解析函数
 

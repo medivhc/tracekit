@@ -3127,3 +3127,118 @@ go run ./bench/cli -dir /tmp/tracekit-bridge-bench -suite bridge -count 3 -keep
   stdout。
 - 新增基准均为趋势数据，不进入 `bench-gate.sh` 的 10% 门禁，也不更新
   `baseline.json`；复现命令见 §33.2/§33.3。
+
+## 34. T-51 SQLite 桥 `QueryWithStats` 双端基准与文档/契约矩阵复核
+
+> 日期：2026-12-19，分支 `t51-par-sdk`，基于 `origin/main@3acb2c4`；
+> 环境 Go 1.23.1 / Python 3.8.10 / Linux 5.15（i7-12700，20 逻辑核，
+> 测量时宿主 load average ≈5.9）。范围：补齐 T-49 `bridge.Store.QueryWithStats`
+> 在 Go 固定负载与 Python `bench_bridge.py` 的 stats-aware 对照基准，并复核
+> T-49/T-50 的文档与契约矩阵可执行入口。不改变运行时、SQLite schema v1、
+> NDJSON `v:1` 或 `baseline.json`。
+
+### 34.1 文档与契约矩阵复核
+
+逐页复核结果：T-49 的桥 `ScanStats` 语义已一致落在
+`docs/api-reference/cli.md`、`docs/api-reference/python.md`、
+`docs/python-sdk/bridge.md`、`docs/p5-bridge.md` 与
+`docs/contract-matrix.md` §1.2（`files`/`index_skipped`/`skipped` 恒 0、
+`lines` 为候选解码行、`bad_lines` 为坏 raw、`matched` 为交付命中）；T-50 的
+Go 固定负载、CLI `bridge` 套件与 `tail --format` 语义记录在
+§33 与 `docs/ROADMAP.md`，§1.2 桥子表也已有 Go/Python/CLI 可执行用例引用。
+
+本轮补上两个文档缺口：
+
+- `docs/contract-matrix.md` §2 的“可执行用例”此前未列出 T-50 新增的
+  CLI-only `tail --format` 契约测试；新增一行指向
+  `TestTailFormatsMatchQueryOutput`、`TestTailFormatValidationAndJSONCompatibility`、
+  `TestTailFormatProjectAttributionAndAliases`、`TestTailExplicitRawPreservesLine`
+  与 `TestTailFollowFormatTableWritesHeaderOnce`，覆盖默认 `raw`、四种格式与
+  `query` 逐字节一致、`--json` 别名/项目归属、启动前拒绝非法或冲突格式以及
+  `table` 表头只写一次。
+- 桥基准相关页面（`bench/README.md`、`docs/python-sdk/bridge.md`、
+  `docs/p5-bridge.md`、`docs/api-reference/python.md` 与 `sdk/python/README.md`）
+  同步说明 `bench_bridge.py` 新增的 `-stats` 变体与 §34 实测，并修正 Python
+  README 把“其余脚本”写成“四个脚本”的旧计数。
+
+未发现需要修改运行时语义的契约分叉；本轮只新增基准、契约断言与文档。
+
+### 34.2 Go 固定负载：plain 与 `QueryWithStats` 对照（20k 事件）
+
+在 T-50 的全量 `BenchmarkBridgeQueryWithStatsFixedWorkload` 之外，
+[`bridge/fixed_bench_test.go`](../bridge/fixed_bench_test.go) 为过滤、精确事件、
+精确 `Levels` 集合与 `limit=100` 四条路径各补一个 `...WithStats...` 基准。
+每个新基准与对应的 `Query` 基准共用同一份 20k 固定语料，并在循环内用
+`requireBridgeStats` 断言 `lines`/`matched` 与
+`files`/`index_skipped`/`bad_lines`/`skipped` 恒 0。
+
+```bash
+go test -run '^$' -bench 'BenchmarkBridgeQuery.*FixedWorkload$' \
+  -benchmem -benchtime=3x -count=3 ./bridge
+```
+
+| 路径 | plain 中位（范围） | `QueryWithStats` 中位（范围） | allocs/op（plain / stats） |
+| --- | ---: | ---: | ---: |
+| 全量 | 125.91 ms（124.37–131.09） | 127.11 ms（119.40–127.97） | 1,157,744 / 1,157,742 |
+| 过滤（`min_level=warn` + 精确 `http.request`） | 20.03 ms（19.40–43.68） | 20.94 ms（17.08–25.25） | 120,996 / 120,996 |
+| 精确事件 `http.request` | 72.90 ms（71.80–73.31） | 87.48 ms（82.00–115.81） | 728,868 / 728,870 |
+| 精确 `Levels{warn,error}` | 22.99 ms（18.82–70.41） | 15.90 ms（15.22–16.17） | 120,994 / 120,994 |
+| `limit=100` | 0.58 ms（0.58–0.98） | 0.57 ms（0.55–0.81） | 5,702 / 5,702 |
+
+- `Query` 在实现上直接调用 `QueryWithStats`，两条路径共用同一段 SQL 预过滤与
+  解码循环，新增计数只是已有循环状态的整型加法；B/op 与 allocs/op 同档
+  （全量约 64.16 MB、精确事件约 40.27 MB、过滤/级别约 6.64–6.70 MB、limit
+  约 319–322 KB）。
+- 本轮宿主负载较高，plain 的过滤/级别各出现一次约 43 ms / 70 ms 的离群样本，
+  精确事件 stats 三次落在 82.0–115.8 ms，抬高了中位数；所有对照的范围重叠或
+  处于同轮噪声量级，没有分配数增加或稳定退化。与 T-48/T-50 的旧绝对数字只做
+  趋势对照，不刷新 `baseline.json`。
+- 过滤路径的 SQL 候选行即所有 `min_level=warn` 且精确事件名命中的行；精确
+  事件/精确级别集合下推后 `lines=matched`，`limit=100` 在命中 100 后停止，
+  因此 stats 断言同时覆盖了候选裁剪与提前结束路径。
+
+### 34.3 Python `bench_bridge.py` 的 stats-aware 场景（20k / 5 轮）
+
+[`sdk/python/bench/bench_bridge.py`](../sdk/python/bench/bench_bridge.py) 为
+既有五种查询各新增一个 `-stats` 变体：
+`query-all-stats`、`query-filtered-stats`、`query-exact-stats`、
+`query-levels-stats` 与 `query-limit100-stats`。新变体直接调用
+`Store.query_with_stats(...)`，并由 `_check_stats` 校验返回的 `ScanStats`
+（`matched` 等于交付事件数、`lines` 等于预期候选行数、
+`files`/`index_skipped`/`skipped`/`bad_lines` 恒 0；`--quick` 2k 语料下
+`query-filtered-stats` 为候选 300/命中 200，`query-exact-stats` 为 1,200，
+`query-levels-stats` 为 300，`query-limit100-stats` 为 100）。JSON 顶层 schema
+与既有 case 字段保持不变，仅 `cases` 增加五个键；契约测试
+`BenchBridgeJSONContractTest` 已锁定新键、命中数与单位。
+
+```bash
+PYTHONPATH=sdk/python python3 sdk/python/bench/bench_bridge.py --runs 5
+PYTHONPATH=sdk/python python3 -m unittest \
+  sdk/python/tests/test_bench_json_contract.py -v
+```
+
+| 场景 | plain 中位（范围） | `*_with_stats` 中位（范围） | 候选行 / 命中 |
+| --- | ---: | ---: | ---: |
+| all | 240.34 ms（223.56–248.33） | 231.17 ms（224.01–243.25） | 20,000 / 20,000 |
+| filtered（`min_level=warn` + `http.*`） | 35.86 ms（33.89–36.72） | 33.53 ms（31.86–35.02） | 3,000 / 2,000 |
+| exact（`http.request`） | 129.31 ms（124.81–132.59） | 143.15 ms（142.34–146.50） | 12,000 / 12,000 |
+| levels（`["warn","error"]`） | 31.13 ms（30.56–33.86） | 31.33 ms（30.89–34.68） | 3,000 / 3,000 |
+| limit=100 | 0.88 ms（0.87–0.90） | 0.88 ms（0.87–0.90） | 100 / 100 |
+
+同一轮冷 `ingest-sync` 为 623.49 ms / 32,077 events/s，`stats` 为 4.88 ms
+（与 §32 同档，未改 ingest 或统计实现）。精确事件 stats 单轮偏高约 10%，而
+all/filtered/levels/limit 均在噪声内；两条 Python 路径同样共享 `_rows` 循环与
+SQL 下推，`query_with_stats` 还省去 `scan` 生成器的一层转发，不新增每行对象或
+额外解码。`test_bench_json_contract.py` 15 项全部通过（含桥 JSON stdout 单文档、
+进度只写 stderr、五个新 case 的 schema/命中/单位断言）。
+
+### 34.4 结论
+
+- Go `bridge.Store.QueryWithStats` 与 Python `Store.query_with_stats` 在
+  全量、过滤、精确下推与 limit 路径均有可复现的 plain/stats 对照基准；
+  计数语义由基准循环内断言与既有 Go/Python 单测双重固定，未观察到额外分配或
+  稳定时间回归。
+- `bench_bridge.py --json` 的 case 字段保持稳定，只做加法扩展五个 stats 场景；
+  不进入 10% 门禁，也不更新 `baseline.json`。
+- 契约矩阵 §2 现包含 T-50 CLI-only `tail --format` 的可执行测试引用；T-49/T-50
+  桥统计与 tail 语义无缺口，本轮不改变运行时、SQLite schema v1 或 NDJSON `v:1`。

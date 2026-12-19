@@ -359,6 +359,8 @@ class BenchBridgeJSONContractTest(unittest.TestCase):
         self.assertNotIn("| query-all", self.proc.stdout)
         self.assertIn("corpus events=", self.proc.stderr)
         self.assertIn("| query-all", self.proc.stderr)
+        self.assertIn("| query-all-stats |", self.proc.stderr)
+        self.assertIn("| query-limit100-stats |", self.proc.stderr)
         self.assertIn("bench_bridge: ok", self.proc.stderr)
         self.assertNotIn("Infinity", self.proc.stdout)
         self.assertNotIn("NaN", self.proc.stdout)
@@ -381,8 +383,10 @@ class BenchBridgeJSONContractTest(unittest.TestCase):
         self.assertEqual(len(corpus["sha256"]), 64)
         self.assertEqual(
             set(payload["cases"]),
-            {"ingest-sync", "query-all", "query-filtered", "query-exact",
-             "query-levels", "query-limit100", "stats"},
+            {"ingest-sync", "query-all", "query-all-stats",
+             "query-filtered", "query-filtered-stats", "query-exact",
+             "query-exact-stats", "query-levels", "query-levels-stats",
+             "query-limit100", "query-limit100-stats", "stats"},
         )
         expected_keys = {
             "hits", "median_ms", "min_ms", "max_ms", "throughput", "unit",
@@ -398,15 +402,22 @@ class BenchBridgeJSONContractTest(unittest.TestCase):
         cases = payload["cases"]
         self.assertEqual(cases["ingest-sync"]["hits"], payload["events"])
         self.assertEqual(cases["query-all"]["hits"], payload["events"])
+        self.assertEqual(cases["query-all-stats"]["hits"], payload["events"])
         self.assertEqual(cases["query-filtered"]["hits"], 200)
+        self.assertEqual(cases["query-filtered-stats"]["hits"], 200)
         self.assertEqual(cases["query-exact"]["hits"], 1_200)
+        self.assertEqual(cases["query-exact-stats"]["hits"], 1_200)
         self.assertEqual(cases["query-levels"]["hits"], 300)
+        self.assertEqual(cases["query-levels-stats"]["hits"], 300)
         self.assertEqual(cases["query-limit100"]["hits"], 100)
+        self.assertEqual(cases["query-limit100-stats"]["hits"], 100)
         self.assertEqual(cases["stats"]["hits"], payload["events"])
-        for name in ("ingest-sync", "query-all", "query-filtered",
-                     "query-exact", "query-levels"):
+        for name in ("ingest-sync", "query-all", "query-all-stats",
+                     "query-filtered", "query-filtered-stats", "query-exact",
+                     "query-exact-stats", "query-levels",
+                     "query-levels-stats"):
             self.assertEqual(cases[name]["unit"], "events")
-        for name in ("query-limit100", "stats"):
+        for name in ("query-limit100", "query-limit100-stats", "stats"):
             self.assertEqual(cases[name]["unit"], "queries")
 
 

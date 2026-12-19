@@ -11,18 +11,18 @@ version and remains `1`.
 
 ### Added
 
-- SQLite 历史桥查询输出格式对等（T-51）：`tracekit bridge query` 新增
-  `--format jsonl|json-array|csv|text|table|logfmt`（默认 `jsonl`），与
-  `tracekit query --format` 共用 `normalizeQueryFormat` 和格式化器/导出编码器，
-  别名 `json`/`ndjson`/`array`/`json-arr` 及大小写、首尾空白归一；同一批事件
-  输出逐字节一致，空结果同样输出 CSV/table 表头或 `[]`。`--raw` 继续原样回放
-  入库 NDJSON 行，与显式 `--format` 冲突及非法格式均在打开数据库/扫描前以退出
-  码 `1` 失败且 stdout 为空；`--stats` 在任意格式下只追加一行 stderr 计数、不改变
-  stdout。关闭 `docs/query-cli-guide.md` 已宣称支持但 CLI 未实现的文档缺口；新增
-  `TestBridgeQueryFormatsMatchQueryOutput`，同步 `bridge` usage/help、CLI API
-  参考、`docs/p5-bridge.md`、`docs/query-cli-guide.md`、`docs/query-examples.md`、
-  README、`CHANGELOG.md` 与 `docs/ROADMAP.md`；不改变 NDJSON `v:1`、SQLite
-  schema v1 或既有默认 JSONL/`--raw` 输出。
+- SQLite 历史桥 `QueryWithStats` 双端基准与文档复核（T-51）：
+  `bridge/fixed_bench_test.go` 为过滤、精确事件、精确 `Levels` 集合与
+  `limit=100` 路径补齐 plain/`QueryWithStats` 对照基准并断言候选行/命中计数；
+  `sdk/python/bench/bench_bridge.py` 新增 `query-all-stats`、
+  `query-filtered-stats`、`query-exact-stats`、`query-levels-stats` 与
+  `query-limit100-stats` 五个 `query_with_stats` 场景，校验 `lines`/`matched`
+  与零值计数，同步扩展 `test_bench_json_contract.py` 锁定 JSON case schema。
+  复核 T-49/T-50 文档与契约矩阵，在 `docs/contract-matrix.md` §2 补上 CLI-only
+  `tail --format` 可执行测试引用，并把实测记入 `docs/benchmarks.md` §34，
+  同步 `bench/README.md`、`docs/p5-bridge.md`、`docs/python-sdk/bridge.md`、
+  Python API 参考、`sdk/python/README.md` 与 `docs/ROADMAP.md`；不改变运行时、
+  SQLite schema v1、NDJSON `v:1` 或 `baseline.json`。
 - CLI `tail` 输出格式对等（T-50）：`tracekit tail` 新增
   `--format raw|jsonl|text|table|logfmt`（默认 `raw` 原样回放），其余四种格式复用
   `query` 对应输出逐字节一致（`text`/`table`/`logfmt` 直接复用查询格式化器）；`table` 在启动时
