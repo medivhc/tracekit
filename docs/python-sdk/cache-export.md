@@ -75,7 +75,8 @@ for event in scan(QueryFilter(
 
 任何无法确认的情况都回退到扫描。追加写、轮转和截断都会改变大小/时间，因此
 索引不会隐藏新事件。索引文件的默认名刻意不以 `.ndjson` 结尾，分段发现逻辑
-不会把它当成业务数据。
+不会把它当成业务数据。CLI `tracekit query --index` 与 `tracekit stats --index`
+复用同一份缓存和跳过规则（`stats` 的 `segments`/`bytes` 仍统计全部已发现分段）。
 
 ```python
 # 删除缓存后结果不变；索引只是加速。

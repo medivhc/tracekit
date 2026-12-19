@@ -72,12 +72,15 @@ PYTHONPATH=sdk/python python3 -m unittest \
 能覆盖“窗口只跳过部分分段”的索引路径。`bench/cli` 默认运行 NDJSON/CLI `query` 套件（`-suite query`）；`-suite bridge`
 在同一份确定性语料上先用 `bridge sync` 建库，再以子进程运行 `bridge query`
 的各过滤/limit/`--raw` 场景、六种 `--format` 输出（`json-array`/`csv`/`text`/
-`table`/`logfmt` 与默认 `jsonl`）及对应 `--stats` 变体（`-suite all` 两者都跑）。
-`bridge` 套件只用于趋势对照，不写入 `baseline.json`。
+`table`/`logfmt` 与默认 `jsonl`）及对应 `--stats` 变体；`-suite stats` 先构建
+段级索引，再对照 `stats` 的 `all`/`event-glob`/`by-event-json`/`recent-window`
+plain 与 `--index auto` 场景（`-suite all` 三者都跑）。`bridge` 与 `stats`
+套件只用于趋势对照，不写入 `baseline.json`。
 
 ```bash
 go run ./bench/cli -dir /tmp/tracekit-bench -count 5
 go run ./bench/cli -dir /tmp/tracekit-bridge-bench -suite bridge -count 3 -keep
+go run ./bench/cli -dir /tmp/tracekit-stats-bench -suite stats -count 3
 ```
 
 `bench_bridge.py --quick` 使用 2,000
@@ -85,7 +88,8 @@ go run ./bench/cli -dir /tmp/tracekit-bridge-bench -suite bridge -count 3 -keep
 `query_with_stats` 对照（校验候选行与命中计数）。绝对耗时仍只是趋势数据，
 不写入 `baseline.json`；CLI `bridge` 套件实测见
 [`docs/benchmarks.md`](../docs/benchmarks.md) §33，Go/Python 固定负载与
-`*_with_stats` 对照见 §34，T-52 的 `bridge query --format` 端到端对照见 §35。
+`*_with_stats` 对照见 §34，T-52 的 `bridge query --format` 端到端对照见 §35，
+T-53 的 `stats --index` 端到端对照见 §36。
 
 ## 刷新基线
 
