@@ -203,3 +203,27 @@ PYTHONPATH=sdk/python TRACEKIT_BIN=/tmp/tracekit \
 - 错误：未知格式仍抛 `QueryError`，文案扩展为
   `(want "jsonl", "json-array", "csv", "text", "table", or "logfmt")`；
   旧三格式的合法输入与错误类型不变。
+
+## 12. 写入端运行时字段预算（T-59 追加）
+
+> 2026-12-20 追加；§1–§11 的计数项、用例与读侧语义不变。Python 写入端
+> 现在在 `encode_event`/`Tracer` 路径执行与 Go ring 相同的运行时字段预算，
+> 不再只依赖发前 `FieldBudget.validate`。
+
+- 事件名最多 48 个 UTF-8 原始字节，超限截断到不超过 48 字节的最长合法
+  UTF-8 前缀并置 `trunc_name:true`（ASCII 输入与 Go 字节切片逐字节一致）。
+- 紧凑 JSON `kv` body 按插入顺序累计，最多 256 个 UTF-8 字节；第一个放不下
+  的字段整对回滚，其后字段全部丢弃，并置 `trunc_kv:true`。保留的 `kv` 仍为
+  合法对象（可能为 `{}`）；两个标记同时出现时顺序固定为 `trunc_kv`、
+  `trunc_name`，均位于 `kv` 之后。
+- `Tracer.stats()` 返回的 `Stats` 增补 `truncated`（默认 `0`），口径与 Go
+  `Stats.Truncated` 一致：只统计发生 kv 截断的已接受事件，仅事件名截断不递增
+  该计数；`emitted`/`written`/`dropped`/`rejected` 等既有计数语义不变。
+  `Event.truncated`/`Event.Truncated` 仍折叠任一标记与 legacy `trunc`。
+- 普通大小事件输出与既有 NDJSON `v:1` 字节不变；读取端、SQLite schema v1 与
+  `baseline.json` 不受影响。测试见
+  [`test_truncation.py`](../sdk/python/tests/test_truncation.py)（边界、UTF-8、
+  顺序丢弃、双标记、stats、落盘/Reader 往返）、
+  [`test_wire_alignment.py`](../sdk/python/tests/test_wire_alignment.py) 及 Go
+  [`TestPythonSDKTruncationParity`](../python_truncation_test.go)；完整线格式
+  说明见 [`sdk-wire-contract.md`](sdk-wire-contract.md) §10。

@@ -750,3 +750,20 @@ Python 写、Go 读；`TestPythonReadSDKInterop` 用 Go 写、Python 读；
 `tracekit query --format text|table|logfmt` 及 Go `EventEncoder` 逐字节一致，
 测试见 `sdk/python/tests/test_export.py`、`test_index_export.py`、
 `test_cli_contract.py` 与 `sdk/go/tracekitx/parity_test.go`。
+
+## T-59 追加：写入端字段预算截断
+
+`encode_event`/`Tracer.emit*` 现在与 Go ring 一样执行运行时字段预算：事件名
+最多 48 个 UTF-8 字节（超限截断并追加 `trunc_name:true`）；紧凑 `kv` body
+按字段顺序最多 256 字节（第一个放不下的字段整对回滚、其后字段全部丢弃并追加
+`trunc_kv:true`，保留的 `kv` 仍为合法对象，可能为 `{}`）。双标记位于 `kv`
+之后、顺序固定 `trunc_kv`、`trunc_name`；普通大小事件的字节不变。Python 对
+多字节字符回退到不超过 48 字节的最长合法 UTF-8 前缀，不产生半截 rune。
+
+导出常量 `MAX_EVENT_NAME_BYTES=48`、`MAX_KV_BYTES=256`；`Stats` 增补
+`truncated`（默认 `0`），与 Go `Stats.Truncated` 一致只统计发生 kv 截断的
+已接受事件，`emitted`/`written`/`dropped`/`rejected` 等语义不变；读取端
+`Event.truncated` 仍折叠 `trunc_kv`/`trunc_name`/legacy `trunc`。规则与复现见
+[跨语言线格式](../../docs/sdk-wire-contract.md) §10、[Python 读侧契约](../../docs/sdk-py-contract.md) §12 与 [API 参考](../../docs/api-reference/python.md)
+§11；测试见 `sdk/python/tests/test_truncation.py` 与 Go 根目录
+`TestPythonSDKTruncationParity`。

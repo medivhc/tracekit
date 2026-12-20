@@ -371,3 +371,27 @@ NDJSON 行做保守头部预筛选：只有可证明头部不匹配且尾部整�
 - 逐字节对照见 `sdk/python/tests/test_cli_contract.py`、
   `sdk/python/tests/test_export.py`、`sdk/python/tests/test_index_export.py`
   及 Go/Python parity 的 `text-all`/`table-warn`/`logfmt-http` 用例。
+
+## 11. 写入端字段预算与截断（T-59）
+
+> 2026-12-20 追加；§1–§10 的既有正文与用例编号不变。§1 常量表由本节增补
+> `MAX_EVENT_NAME_BYTES`/`MAX_KV_BYTES`，§3.3 的 `Stats` 字段列表增补
+> `truncated`，写入端在编码时执行与 Go ring 相同的字段预算截断。
+
+| 符号/字段 | 值/默认 | 说明 |
+| --- | --- | --- |
+| `MAX_EVENT_NAME_BYTES` | `48` | 事件名 UTF-8 原始字节预算；`encode_event` 对超限事件名截断并追加 `trunc_name:true` |
+| `MAX_KV_BYTES` | `256` | 紧凑 JSON `kv` 对象 body（含逗号、不含花括号）预算；超限时从第一个放不下的字段起整对丢弃并追加 `trunc_kv:true` |
+| `Stats.truncated` | `0` | 发生 kv 截断（`trunc_kv`）的已接受事件数；口径同 Go `Stats.Truncated`，仅事件名截断不递增该计数 |
+
+- `encode_event(span, level, event, fields) -> str` 签名与普通大小事件的输出
+  字节不变；事件名和 kv 同时超限时标记紧跟 `kv`，顺序固定为 `trunc_kv`、
+  `trunc_name`。UTF-8 多字节字符不会被切成非法半截 rune；Python 在 48 字节
+  边界回退到最长合法前缀（ASCII 输入与 Go 字节切片逐字节一致）。
+- `Stats.truncated` 与 `emitted`/`dropped`/`written`/`rejected` 一样是
+  `Tracer.stats()` 快照，关闭后仍可读；默认内存/关闭后的空快照为 `0`。
+  `event.truncated` 仍折叠 `trunc_kv`/`trunc_name`/legacy `trunc` 三种标记。
+- 测试与契约见 [`test_truncation.py`](../../sdk/python/tests/test_truncation.py)、
+  [`test_wire_alignment.py`](../../sdk/python/tests/test_wire_alignment.py) 与
+  [跨语言线格式](../sdk-wire-contract.md) §10；Go/Python 线行与计数由
+  [`TestPythonSDKTruncationParity`](../../python_truncation_test.go) 对照。

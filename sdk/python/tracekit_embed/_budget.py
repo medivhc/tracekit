@@ -24,7 +24,14 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple, Union
 
 from ._errors import error_value
-from ._schema import Field, Level, _jsonable, try_parse_level
+from ._schema import (
+    MAX_EVENT_NAME_BYTES,
+    MAX_KV_BYTES,
+    Field,
+    Level,
+    _jsonable,
+    try_parse_level,
+)
 
 _DEFAULT_LEVELS: Tuple[str, ...] = ("trace", "debug", "info", "warn", "error", "fatal")
 _DEFAULT_CLIP_BYTES: Dict[str, int] = {
@@ -39,8 +46,8 @@ _DEFAULT_CLIP_BYTES: Dict[str, int] = {
 class FieldBudget:
     """The catalog's ``limits`` template."""
 
-    event_name_bytes: int = 48
-    kv_bytes: int = 256
+    event_name_bytes: int = MAX_EVENT_NAME_BYTES
+    kv_bytes: int = MAX_KV_BYTES
     levels: Tuple[str, ...] = _DEFAULT_LEVELS
     clip_bytes: Dict[str, int] = field(default_factory=lambda: dict(_DEFAULT_CLIP_BYTES))
 

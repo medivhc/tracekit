@@ -1046,3 +1046,33 @@ Go/Python SDK、关闭与并发语义加固、基准与 CI。
 
 - NDJSON `v:1`、SQLite schema v1、`baseline.json`、默认导出格式 `jsonl` 与
   既有 `jsonl`/`json-array`/`csv` 字节不变；仅加法格式与常量。
+
+## T-59 Python 写入端字段预算截断（追加记录）
+
+### Added
+
+- Python `encode_event`/`Tracer` 写入端执行与 Go ring 一致的运行时预算：
+  事件名按 UTF-8 原始字节截到最多 48 并追加 `trunc_name:true`；紧凑 JSON
+  `kv` body 按字段顺序累计到最多 256 字节，第一个放不下的字段整对回滚并丢弃
+  其后字段，追加 `trunc_kv:true`；双标记顺序固定 `trunc_kv`、`trunc_name`。
+  Python 多字节边界回退到最长合法 UTF-8 前缀；正常大小事件字节不变。
+- 导出常量 `MAX_EVENT_NAME_BYTES=48`、`MAX_KV_BYTES=256`，`_budget.py`
+  默认模板复用同一常量；`Stats` 增补 `truncated`（默认 `0`），与 Go
+  `Stats.Truncated` 一致只统计 kv 截断的已接受事件。
+- 新增 `sdk/python/tests/test_truncation.py`（精确边界、UTF-8、顺序丢弃、
+  双标记、stats、落盘/Reader 往返）与 Go 根目录
+  `python_truncation_test.go::TestPythonSDKTruncationParity`（Go/Python
+  线行、标记顺序与计数对照）。
+
+### Changed
+
+- 文档追加：`docs/sdk-wire-contract.md` §10、`docs/api-reference/python.md`
+  §11、`docs/sdk-py-contract.md` §12、`docs/contract-matrix.md` §9、
+  `docs/event-catalog.md` §7、`docs/sdk/python.md` §8、
+  `sdk/python/README.md`、`docs/ROADMAP.md` §8、`docs/benchmarks.md` §44；
+  不改既有编号与正文。
+
+### Compatibility
+
+- NDJSON `v:1`、SQLite schema v1、`baseline.json`、`emitted`/`written`/
+  `dropped`/`rejected` 语义、读取端截断标记兼容与普通事件输出均不变。

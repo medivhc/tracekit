@@ -19,6 +19,12 @@ from datetime import datetime, timedelta, timezone
 from enum import IntEnum
 from typing import Any, Dict, Iterable, List, Optional, Tuple, Union
 
+# Runtime slot limits mirrored from the Go tracer's ring.go. Event names and
+# the compact JSON kv object body are capped at emit time; records over either
+# budget carry the additive trunc_name / trunc_kv markers.
+MAX_EVENT_NAME_BYTES = 48
+MAX_KV_BYTES = 256
+
 
 class Level(IntEnum):
     """Severity levels, ordered like the Go tracer."""
@@ -151,13 +157,45 @@ def _jsonable(value: Any) -> Any:
     return str(value)
 
 
-def encode_event(span: Span, level: Level, event: str, fields: Iterable[Field]) -> str:
-    """Render one event as a compact NDJSON line (without the newline)."""
+def _truncate_event_name(event: str) -> Tuple[str, bool]:
+    """Cap an event name at MAX_EVENT_NAME_BYTES without splitting UTF-8."""
+    if not isinstance(event, str):
+        return event, False
+    raw = event.encode("utf-8")
+    if len(raw) <= MAX_EVENT_NAME_BYTES:
+        return event, False
+    # Go slices by raw byte; Python drops any incomplete trailing rune so the
+    # emitted NDJSON always remains valid UTF-8.
+    return raw[:MAX_EVENT_NAME_BYTES].decode("utf-8", "ignore"), True
+
+
+def _encode_event_line(
+    span: Span, level: Level, event: str, fields: Iterable[Field]
+) -> Tuple[str, bool, bool]:
+    """Encode one event and report (kv_truncated, name_truncated)."""
     ns = now_ns()
     kv: Dict[str, Any] = {}
     for field in fields:
         kv[field.key] = _jsonable(field.value)
-    payload = {
+
+    kept: Dict[str, Any] = {}
+    used = 0
+    kv_truncated = False
+    for key, value in kv.items():
+        key_json = json.dumps(key, ensure_ascii=False, separators=(",", ":"))
+        value_json = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+        chunk = key_json + ":" + value_json
+        added = len(chunk.encode("utf-8")) + (1 if kept else 0)
+        if used + added > MAX_KV_BYTES:
+            # Fields are appended in order; roll back the field that would
+            # not fit and stop instead of splitting the pair.
+            kv_truncated = True
+            break
+        kept[key] = value
+        used += added
+
+    name, name_truncated = _truncate_event_name(event)
+    payload: Dict[str, Any] = {
         "v": 1,
         "ts": rfc3339_ns(ns),
         "ts_ns": ns,
@@ -165,10 +203,26 @@ def encode_event(span: Span, level: Level, event: str, fields: Iterable[Field]) 
         "trace": wire_id(span.trace_id),
         "span": wire_id(span.id),
         "parent": wire_id(span.parent_id),
-        "event": event,
-        "kv": kv,
+        "event": name,
+        "kv": kept,
     }
-    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    if kv_truncated:
+        payload["trunc_kv"] = True
+    if name_truncated:
+        payload["trunc_name"] = True
+    line = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    return line, kv_truncated, name_truncated
+
+
+def encode_event(span: Span, level: Level, event: str, fields: Iterable[Field]) -> str:
+    """Render one event as a compact NDJSON line (without the newline).
+
+    Event names over 48 UTF-8 bytes are clipped and marked with
+    ``trunc_name``; kv fields are appended in order up to 256 encoded bytes,
+    dropping the first overflowing field and every later field with
+    ``trunc_kv``. Clipping matches the Go writer's runtime budget.
+    """
+    return _encode_event_line(span, level, event, fields)[0]
 
 
 def decode_events(lines: Iterable[str]) -> List[Dict[str, Any]]:

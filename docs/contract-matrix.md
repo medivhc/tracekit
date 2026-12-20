@@ -276,3 +276,24 @@ API、SQLite schema v1 或 `baseline.json`。
 go test ./cmd/tracekit ./sdk/go/tracekitx -run 'TestExportDisplayFormats|TestRuntimeExportDisplayFormats|TestSDKCrossLanguageParity' -count=1
 PYTHONPATH=sdk/python python3 -m unittest sdk/python/tests/test_export.py sdk/python/tests/test_index_export.py -q
 ```
+
+## 9. T-59 写入端字段预算截断契约（追加）
+
+> 2026-12-20 追加；§1–§8 的编号与既有契约不变。§1 中“字段预算”相关的
+> 发前校验与实际写入行为由本节补全为 Go ring 与 Python writer 一致的运行时
+> 截断语义；NDJSON 仍为 `v:1`，SQLite schema v1、`baseline.json` 不变。
+
+| 维度 | Go 核心/Go SDK | Python SDK | 测试 |
+| --- | --- | --- | --- |
+| 事件名预算 48B | `ring.go` 按原始字节截到 48 并置 `trunc_name` | `encode_event` 按 UTF-8 字节截断并置 `trunc_name`；多字节边界回退到最长合法前缀 | `ring_test.go`、`sdk/python/tests/test_truncation.py` |
+| kv 预算 256B | 按字段顺序累计紧凑 JSON body；第一个超限字段回滚并停止，后续全丢，置 `trunc_kv` | 同序同预算；保留字段仍为合法对象（可能 `{}`），置 `trunc_kv` | `encode_kv_test.go`、`sdk/python/tests/test_truncation.py` |
+| 标记顺序 | `kv` 后固定 `trunc_kv`、`trunc_name` | 同左；普通事件无标记，正常大小字节不变 | `python_truncation_test.go::TestPythonSDKTruncationParity` |
+| 计数口径 | `Stats.Truncated` 只统计 kv 截断；读取后 `Event.Truncated` 折叠任一标记 | `Stats.truncated` 同口径（默认 0）；`Event.truncated` 同样折叠 | `encode_kv_test.go`、`sdk/python/tests/test_truncation.py` |
+| 读取/CLI 互操作 | Go reader 与 CLI 接受 `trunc_kv`/`trunc_name`/legacy `trunc` | Python reader 接受同一组标记并保留 `truncated` 视图 | `wire_alignment_test.go`、`sdk/python/tests/test_wire_alignment.py`、`sdk/python/tests/test_reader.py` |
+
+验证命令追加：
+
+```bash
+PATH=/usr/local/go/bin:$PATH go test . -run 'TestPythonSDKTruncationParity|TestPythonSDKNDJSONFieldAlignment' -count=1
+PYTHONPATH=sdk/python python3 -m unittest sdk/python/tests/test_truncation.py sdk/python/tests/test_wire_alignment.py sdk/python/tests/test_budget.py -q
+```

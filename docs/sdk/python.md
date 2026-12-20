@@ -351,3 +351,16 @@ PYTHONPATH=sdk/python python3 -m unittest discover \
 `tracekit query --format` 及 Go SDK 逐字节一致（含空结果 table 表头）。
 详见 [Python 缓存与导出](../python-sdk/cache-export.md) §7 与
 [Python API 参考](../api-reference/python.md) §10。
+
+## 8. T-59 追加：写入端字段预算截断
+
+`encode_event`/`Tracer` 现与 Go ring 一样在运行时执行字段预算：事件名按
+UTF-8 原始字节最多 48，超限截断并置 `trunc_name:true`；紧凑 `kv` body 按
+字段顺序最多 256 字节，第一个放不下的字段整对回滚、后续字段全丢弃并置
+`trunc_kv:true`（双标记顺序 `trunc_kv`、`trunc_name`）。Python 对多字节
+字符回退到合法 UTF-8 前缀，不产生半截 rune；ASCII 输入与 Go 逐字节一致。
+`Tracer.stats()` 增补 `truncated`，与 Go `Stats.Truncated` 一样只统计 kv 截断
+事件（仅事件名截断体现在事件标记上）；普通大小事件的 NDJSON `v:1` 字节不变。
+详见 [跨语言线格式](../sdk-wire-contract.md) §10、[Python 契约](../sdk-py-contract.md)
+§12 与 [API 参考](../api-reference/python.md) §11；测试见
+`sdk/python/tests/test_truncation.py` 与 `TestPythonSDKTruncationParity`。

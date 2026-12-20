@@ -167,3 +167,32 @@ go build ./... && go vet ./... && go test ./...
 - [query CLI 实战指南](query-cli-guide.md)：同一批分段的过滤、聚合与输出格式。
 - [SQLite 历史桥](p5-bridge.md)：需要跨天/跨机器保留时的历史查询路径。
 - [性能基准](benchmarks.md)：p21 重构前后复测与固定负载集基线。
+
+## 10. 写入端运行时字段预算截断（T-59 追加）
+
+> 2026-12-20 追加；§1–§9 的字段顺序与既有语义不变，§1 的 `trunc_kv` 说明
+> 与 §3 的加法规则由本节补全事件名与双标记细节。Go ring 与 Python 写入端
+> 共用同一运行时预算，超限事件仍写成合法、紧凑的单行 NDJSON（`v:1`）。
+
+- 事件名（`event`）：按 UTF-8 原始字节最多 48；超限时截断并追加可选加法字段
+  `trunc_name:true`。Go 按原始字节切片，ASCII 输入与 Python 逐字节一致；Python
+  若第 48 字节落在多字节字符中间，会回退到不超过 48 字节的最长合法 UTF-8
+  前缀，不产生半截 rune。
+- kv（`kv`）：按字段插入顺序把紧凑 JSON 的 `"key":value`（含相邻字段间逗号）
+  累计到最多 256 个 UTF-8 字节。第一个放不下的字段整对回滚并丢弃，其后字段
+  全部丢弃；保留字段仍是合法 `kv` 对象（可能为 `{}`），并追加 `trunc_kv:true`。
+  不会输出半截 key/value，也不会切断多字节字符。
+- 标记位置与顺序：普通事件没有这两个键；`trunc_kv` 与 `trunc_name` 都排在
+  `kv` 之后，同时触发时固定为
+  `...,"kv":{...},"trunc_kv":true,"trunc_name":true}`。
+- 计数：读取端把任一或 legacy `trunc` 标记折叠为 `Event.truncated` /
+  `Event.Truncated=true`。Go `Stats.Truncated` 与 Python `Stats.truncated`
+  与核心设计一致，只统计发生 kv 截断的事件（`trunc_kv`）；仅事件名截断可见于
+  事件标记但不递增该计数。CLI `stats` 则按读取后的 `truncated` 事件计数。
+- 兼容：正常大小事件的字节与既有输出完全相同；`trunc_kv`/`trunc_name`/
+  legacy `trunc` 均可读，未知加法字段继续忽略。
+- 测试：Python [`test_truncation.py`](../sdk/python/tests/test_truncation.py)
+  覆盖 48/256 边界、UTF-8 前缀、顺序丢弃、双标记与落盘往返；跨语言
+  [`TestPythonSDKTruncationParity`](../python_truncation_test.go) 对照 Go/Python
+  线行与计数；[`test_wire_alignment.py`](../sdk/python/tests/test_wire_alignment.py)
+  固定读取兼容。

@@ -55,7 +55,7 @@ from ._schema import (
     Level,
     Span,
     Str,
-    encode_event,
+    _encode_event_line,
     new_id,
     now_ns,
     try_parse_level,
@@ -241,6 +241,7 @@ class Stats:
     rejected: int = 0
     closed: bool = False
     last_error: Optional[BaseException] = None
+    truncated: int = 0
 
 
 class _Ring:
@@ -412,6 +413,7 @@ class Tracer:
         self._emitted = 0
         self._dropped = 0
         self._rejected = 0
+        self._truncated = 0
         self._root = Span(0, 0, 0, now_ns())
         self._ring: Optional[_Ring] = None
         self._sink: Optional[_Sink] = None
@@ -597,10 +599,14 @@ class Tracer:
                     % error_value(item.key))
             seen.add(item.key)
             prepared.append(item)
-        line = encode_event(span if not span.is_zero() else self._root,
-                            level, event, prepared)
+        line, kv_truncated, _ = _encode_event_line(
+            span if not span.is_zero() else self._root, level, event, prepared)
         with self._stats_lock:
             self._emitted += 1
+            if kv_truncated:
+                # Mirrors Go Stats.Truncated: kv payload truncation increments
+                # the counter; a name-only clip is visible on the event.
+                self._truncated += 1
         if self._ring is not None and self._ring.append(line):
             with self._stats_lock:
                 self._dropped += 1
@@ -718,12 +724,18 @@ class Tracer:
     def stats(self) -> Stats:
         if not self._enabled:
             return Stats()
+        with self._stats_lock:
+            emitted = self._emitted
+            dropped = self._dropped
+            rejected = self._rejected
+            truncated = self._truncated
         stats = Stats(
             capacity=self.config.capacity or DEFAULT_CAPACITY,
-            emitted=self._emitted,
-            dropped=self._dropped,
+            emitted=emitted,
+            dropped=dropped,
+            truncated=truncated,
             persist=bool(self._dir),
-            rejected=self._rejected,
+            rejected=rejected,
             closed=self._closed,
         )
         if self._ring is not None:

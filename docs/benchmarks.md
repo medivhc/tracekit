@@ -3920,3 +3920,29 @@ PYTHONPATH=sdk/python python3 -m unittest sdk/python/tests/test_export.py sdk/py
 
 未新增独立微基准；既有 `ExportJSONL*`/`ExportCSV*` 基线不变，因为默认三
 格式仍走原编码路径。
+
+## 44. T-59 写入端字段预算截断对齐与验证
+
+> 2026-12-20 追加；不改变 §1–§43 的编号与既有基准结果，不更新
+> `baseline.json`。
+
+T-59 让 Python 写入端在 `encode_event`/`Tracer` 路径执行与 Go ring 相同的
+48B 事件名、256B kv 运行时预算，并暴露 kv 截断计数 `Stats.truncated`：
+
+- 普通大小事件的 NDJSON `v:1` 字节不变，因此 Go emit/scan/query 基准路径
+  未改动；Python 写入端仅增加字段预算累计，未新增独立微基准或调整既有门槛。
+- 跨语言一致性由 Go 根目录
+  [`TestPythonSDKTruncationParity`](../python_truncation_test.go) 对照超限名、
+  kv 顺序丢弃、双标记顺序与 `Truncated`/`truncated` 计数；Python 边界、UTF-8
+  合法前缀、落盘与 Reader 往返见
+  [`sdk/python/tests/test_truncation.py`](../sdk/python/tests/test_truncation.py)。
+- 复现：
+
+```bash
+PATH=/usr/local/go/bin:$PATH go test . -run 'TestPythonSDKTruncationParity|TestPythonSDKNDJSONFieldAlignment' -count=1
+PYTHONPATH=sdk/python python3 -m unittest sdk/python/tests/test_truncation.py sdk/python/tests/test_wire_alignment.py sdk/python/tests/test_budget.py -q
+```
+
+`Stats.truncated` 与 Go 一样只统计 kv 截断事件；仅事件名截断只体现在事件
+`trunc_name` 标记与 `Event.truncated`。NDJSON `v:1`、SQLite schema v1、
+`baseline.json` 与公开读取 API 不变。

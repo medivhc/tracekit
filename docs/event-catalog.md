@@ -198,3 +198,17 @@ PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests \
 48 字节上限、级别枚举、kv 键格式与去重、预算值与 `ring.go` 常量一致、
 本页在 mkdocs 导航与首页可达。SDK 侧另有 `TestDefaultFieldBudgetMatchesCatalog`
 与 `test_default_budget_matches_catalog` 固定 Go/Python 预算模板与目录一致。
+
+## 7. T-59 运行时截断对齐补记（2026-12-20 追加）
+
+> §1–§6 的预算值与目录契约不变。Python 写入端现与 Go ring 一样在
+> `encode_event`/`Tracer` 运行时执行本节 §2 的 48B 名称与 256B kv 预算，
+> 不再只能靠发前 `FieldBudget.validate` 发现超限：
+
+- 超限事件名截断并置 `trunc_name:true`；kv 按字段顺序保留前缀，从第一个
+  放不下的字段起整对丢弃并置 `trunc_kv:true`，正常事件无标记。
+- Go/Python 的 `Stats.Truncated`/`Stats.truncated` 只统计 kv 截断事件；
+  CLI `stats` 的 `truncated` 按读取后的事件标记计数，事件名截断也会计入。
+- Python 多字节名称截断保持合法 UTF-8；普通大小事件字节、NDJSON `v:1` 与
+  `baseline.json` 不变。详见 [`sdk-wire-contract.md`](sdk-wire-contract.md) §10
+  与 [`test_truncation.py`](../sdk/python/tests/test_truncation.py)。

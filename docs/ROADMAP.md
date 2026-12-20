@@ -457,3 +457,42 @@ NDJSON `v:1`、公开 API、输出/统计语义与 `baseline.json` 不变。
 - 不新增 CLI 格式、不改变 `tail` 可用格式集合、不更改 `--raw` 语义。
 - 不把 SDK 导出改为物化结果集，不改变现有三格式字节与错误类型。
 - 不为展示格式重写基准阈值，不更新 `baseline.json`。
+
+## 8. T-59 迭代：Python 写入端字段预算截断对齐（2026-12-20 追加）
+
+**目标版本**：v0.5.x（写入端行为对齐加法，不改变正常事件字节与既有读侧 API）。
+
+### 8.1 交付物
+
+- Python `_schema.py` 实现与 Go ring 一致的运行时预算：事件名超 48 UTF-8
+  字节截断并置 `trunc_name`；紧凑 kv body 超 256 字节时按字段顺序保留前缀、
+  从第一个放不下的字段起整对丢弃并置 `trunc_kv`；双标记固定顺序
+  `trunc_kv`、`trunc_name`，普通事件无标记。
+- 导出 `MAX_EVENT_NAME_BYTES=48`、`MAX_KV_BYTES=256`（`_budget.py` 默认模板
+  复用同一常量）；Python `Stats` 增补 `truncated`，仅统计 kv 截断事件，与 Go
+  `Stats.Truncated` 口径一致；`emitted`/`written`/`dropped`/`rejected` 不变。
+- 测试：`sdk/python/tests/test_truncation.py` 覆盖 48/256 精确边界、ASCII 与
+  多字节 UTF-8 前缀、顺序丢弃/后续字段全丢、双标记顺序、stats 计数、落盘与
+  Reader 往返；Go 根目录 `python_truncation_test.go` 的
+  `TestPythonSDKTruncationParity` 对照 Go/Python 线行、标记顺序与计数。
+- 文档：追加 `docs/sdk-wire-contract.md` §10、`docs/api-reference/python.md`
+  §11、`docs/sdk-py-contract.md` §12、`docs/contract-matrix.md` §9、
+  `docs/event-catalog.md` §7、`docs/sdk/python.md` §8、
+  `sdk/python/README.md`、本页 §8、`docs/benchmarks.md` §44 与
+  `CHANGELOG.md` 追加记录。
+
+### 8.2 验收标准
+
+- 兼容性：正常大小事件的 NDJSON `v:1` 字节、默认 API、SQLite schema v1 与
+  `baseline.json` 不变；Python 多字节事件名截断始终产生合法 UTF-8。
+- 一致性：Go/Python 对 ASCII 超限名、kv 溢出及双标记输出字段顺序、丢弃结果
+  与 kv 截断计数一致；读取端仍接受 `trunc_kv`/`trunc_name`/legacy `trunc`。
+- 回归：`go build ./...`、`go vet ./...`、`go test ./... -count=1`、
+  Python `unittest discover` 与 `./scripts/verify-docs.sh` 全绿。
+
+### 8.3 非目标
+
+- 不改变 Go ring/CLI 的预算值、截断算法或 stats 语义，不改写 CLI 展示格式。
+- 不扩展 `Event` dataclass 的公开字段，不改变 `Event.to_dict()` 对截断标记的
+  既有渲染，也不把 `FieldBudget.validate` 改为运行时强校验。
+- 不新增独立微基准或更新 `baseline.json`。
