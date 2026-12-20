@@ -206,3 +206,46 @@ go test ./sdk/go/tracekitx -run 'TestInit|TestRuntime|TestMiddleware' -v
 输出与 `tracekit query --format` 及 Python `export` 逐字节一致
 （`sdk/go/tracekitx/export_display_test.go`、跨语言 parity 的 `text-all`/
 `table-warn`/`logfmt-http` 用例）。
+
+## 9. T-66 追加：追加章节索引与聚合/导出示例
+
+> 2026-12-21 追加；基线 `origin/main@a974949`。§1–§8 的签名与说明不变。
+
+| 章节 | 主题 | 关联 |
+| --- | --- | --- |
+| §8 | 六格式导出常量与 `Runtime.Export`/`ExportFile` 行为（T-58） | [核心包 §9](core.md)、[Python 参考 §10](python.md) |
+| §9 | 本节索引与示例（T-66） | [benchmarks §52](../benchmarks.md)、[ROADMAP §16](../ROADMAP.md) |
+
+示例：服务关闭前按事件分组求 `p95`，并把命中事件以 `table` 格式原子导出；
+两者都复用 `Runtime` 的分段目录与 `QueryFilter`：
+
+```go
+rows, err := rt.AggregateGroups(
+	tracekit.QueryFilter{Event: "http.*"},
+	tracekitx.AggCount, "", "event", 5,
+)
+if err != nil {
+	return err
+}
+for _, row := range rows {
+	log.Printf("event=%s events=%d value=%v", row.Group, row.Events, row.Value)
+}
+
+stats, err := rt.ExportFile("./http.table", tracekit.QueryFilter{Event: "http.*"},
+	tracekitx.ExportOptions{Format: tracekitx.ExportTable, Overwrite: true})
+if err != nil {
+	return err
+}
+log.Printf("matched=%d written=%d bytes=%d", stats.Matched, stats.Written, stats.Bytes)
+```
+
+`AggregateGroups` 的行序为 `value` 降序、组名升序，`top=0` 表示全部；空
+`groupBy` 是参数错误，单行结果用 `Aggregate`。导出格式与 Python/CLI 的逐字节
+对照见 §8 与 [核心包 §9](core.md)。
+
+验证命令追加：
+
+```bash
+go test ./sdk/go/tracekitx -run 'TestRuntimeExportDisplayFormats|TestAggregateGroups' -count=1 -v
+go test ./sdk/go/tracekitx -run 'TestAggregateGroupsFixedWorkloadOracle' -count=1 -v
+```

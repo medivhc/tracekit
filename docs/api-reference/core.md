@@ -292,3 +292,51 @@ go test ./sdk/go/tracekitx -run '^$' -bench '^BenchmarkSDKAggregateGroups' \
   组数，组数不符即 `b.Fatal`，避免「少分组所以更快」的假加速。
 - 实测与跨端对照见 [`docs/benchmarks.md`](../benchmarks.md) §50，
   契约覆盖见 [`docs/contract-matrix.md`](../contract-matrix.md) §15。
+
+## 12. T-66 追加：追加章节索引与导出/索引示例
+
+> 2026-12-21 追加；基线 `origin/main@a974949`。§1–§11 的 API 表与正文不变，
+> 本节只汇总本页追加章节，并给出 §4.1/§4.2 与 §9 的复制入口。
+
+| 章节 | 主题 | 关联 |
+| --- | --- | --- |
+| §8 | Python 读侧头部预筛选复核（T-57/T-58） | [sdk-py-contract §9](../sdk-py-contract.md)、[benchmarks §42](../benchmarks.md) |
+| §9 | 导出展示格式 `ExportText`/`ExportTable`/`ExportLogfmt`（T-58） | [benchmarks §43](../benchmarks.md)、[contract-matrix §10](../contract-matrix.md) |
+| §10 | 六格式导出隔离基准复核（T-60） | [benchmarks §45](../benchmarks.md) |
+| §11 | `AggregateGroups` 读侧基准与固定语料 oracle（T-61） | [benchmarks §50](../benchmarks.md)、[contract-matrix §15](../contract-matrix.md) |
+| §12 | 本节索引与示例（T-66） | [benchmarks §52](../benchmarks.md)、[ROADMAP §16](../ROADMAP.md) |
+
+示例：给 `QueryFilter` 附加段级索引并以 `table` 格式原子导出，输出与
+`tracekit query --dir ./traces --event 'http.*' --format table` 逐字节一致：
+
+```go
+f := tracekit.QueryFilter{Dir: "./traces", Event: "http.*"}
+idx, err := tracekit.BuildSegmentIndex(f)
+if err != nil {
+	return err
+}
+if err := idx.Save(tracekit.DefaultSegmentIndexPath("./traces")); err != nil {
+	return err
+}
+f.Index = idx
+
+stats, err := tracekit.ExportFile("./http.table", f, tracekit.ExportOptions{
+	Format:    tracekit.ExportTable,
+	Overwrite: true,
+})
+if err != nil {
+	return err
+}
+log.Printf("matched=%d written=%d bytes=%d", stats.Matched, stats.Written, stats.Bytes)
+```
+
+索引缺失/过期时删除缓存或重建即可，查询结果不依赖缓存；健康检查用
+`idx.Check(f)`（见 §4.1）。更完整的 Go SDK 示例见
+[go-sdk §9](go-sdk.md)，CLI 等价命令见 [cli §14](cli.md)。
+
+验证命令追加：
+
+```bash
+go test . -run 'TestDocsAPIReferenceSurfaces|TestDocsLinkIntegrity' -count=1 -v
+go test . -run '^$' -bench '^BenchmarkEventEncoderFormats$' -benchmem -benchtime=200ms -count=3
+```

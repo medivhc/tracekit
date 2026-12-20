@@ -856,3 +856,55 @@ WHERE source NOT IN (SELECT DISTINCT source FROM events)
 - 不改变 schema、不新增索引、不做后台自动保留任务。
 - 不改变 T-64 的严格时间边界、source 校验、offset 保留与 `VACUUM` 时机。
 - 不扩展按事件名/级别/`kv` 删除，也不修改 NDJSON 分段本身。
+
+## 16. T-66 迭代：文档索引与示例同步（2026-12-21 追加）
+
+**主题**：以 `origin/main@a974949`（T-65 合入后）为基线，补齐 ROADMAP、
+API 参考与性能基准的**导航索引和可复制示例**；纯文档追加，不改运行时、
+公开 API、NDJSON `v:1`、SQLite schema v1、`baseline.json` 或既有章节编号。
+
+### 16.1 背景与范围
+
+截至 `a974949`，主线已在 `docs/api-reference/{core,go-sdk,python,cli}.md`
+末尾累积了 T-58–T-65 多个追加章节，在 `docs/benchmarks.md` 累积到 §51，
+在 `docs/ROADMAP.md` 累积到 §15。各节正文完整，但缺少跨页的追加章节索引、
+按任务聚合的示例入口，以及基准节号的导航；读者需要逐页翻找 T-61 `stats --by`、
+T-63 桥聚合、T-64/T-65 `bridge prune` 等能力对应的命令与守卫。
+
+T-66 只做文档层收口：
+
+- 在 `docs/api-reference.md` 追加“参考页章节索引与示例入口”，按公开面列出
+  各分页的追加章节、覆盖能力和对应基准/契约页。
+- 在各分页末尾按 main 最大编号顺延追加索引与示例：
+  - `docs/api-reference/core.md` §12
+  - `docs/api-reference/go-sdk.md` §9
+  - `docs/api-reference/python.md` §17
+  - `docs/api-reference/cli.md` §14
+  每个分页保留原有 §1 起正文不变，新增内容只做索引、命令/代码示例与验证入口。
+- 在 `docs/benchmarks.md` 追加 §52：按主题索引 §1–§51，并给出可直接复制的
+  基线、桥聚合/保留与读侧基准复现命令；不新增测量数字、不刷新 `baseline.json`。
+- 新增验收记录 `docs/acceptance/t66-par-docs.md`，记录基线提交、文件清单、
+  真实执行的构建/测试/文档检查结果；并在 `docs/index.md` 与 `mkdocs.yml` 加入口，
+  保持文档站可达性与导航检查通过。
+- `CHANGELOG.md` 追加 T-66 文档索引条目。
+
+### 16.2 验收标准
+
+- 编号基于 `origin/main@a974949` 的最大号顺延：ROADMAP 15→16、
+  benchmarks 51→52、core 11→12、go-sdk 8→9、python 16→17、cli 13→14；
+  未改写既有章节编号或默认行为描述。
+- 新增链接全部可解析；`docs/acceptance/t66-par-docs.md` 可从 `docs/index.md`
+  到达且进入 `mkdocs.yml` 导航；`go test . -run 'TestDocs|TestMkdocs' -count=1`
+  与 `./scripts/verify-docs.sh` 全绿。
+- 示例命令/代码只用已有 CLI 参数、Go/Python 公开 API 与已有测试名；不含猜测的
+  新 flag、虚构测试或硬编码的测试输出。
+- `go build ./... && go vet ./... && go test ./... -count=1` 全绿；验收记录只写
+  本次实际执行的结果。
+- 文档与代码变更均为加法；生产代码、测试逻辑、`baseline.json` 与发布元数据
+  不改动。
+
+### 16.3 非目标
+
+- 不新增运行时功能、不修 bug、不改 CLI/Go/Python 的行为或错误文案。
+- 不重跑或改写 §1–§51 的历史基准数字，不新增性能门槛，不更新 `baseline.json`。
+- 不合并、不改写或重新编号既有章节；不触碰发布流程与 tag。

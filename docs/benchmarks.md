@@ -4423,3 +4423,47 @@ go test . -run 'TestPrune|TestT65Prune' -count=1 -v
 PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -t sdk/python -p 'test_bridge_prune.py' -v
 go test ./bridge -run '^$' -bench 'BenchmarkPruneDryRun' -benchtime=10x -count=3
 ```
+
+## 52. T-66 基准索引与复现示例（文档追加）
+
+> 2026-12-21 追加；基线 `origin/main@a974949`（T-65 合入后）。本节只做
+> §1–§51 的导航索引与复现入口，不新增测量数字、不重跑历史基线、不改
+> `baseline.json`，也不改变各节既有结论。
+
+### 52.1 全节索引
+
+| 节号 | 主题 | 对应迭代/用途 |
+| --- | --- | --- |
+| §1–§8 | Go ring 写入、查询 QPS、Python SDK、SDK 稳定性、query CLI、SQLite 桥、复现说明与历史对比 | T-05/T-09/T-14 基线 |
+| §9–§19 | P17 固定负载、P21 sink 复测、P25 聚合导出、P30 热路径预算、P42 Python 轻量基准、回归门禁、P44/P44-B/P44-C/P32 复测 | 固定负载与 10% 门槛 |
+| §20–§30 | T-30/T-31/T-32/T-33 段索引与批量导出、T-34/T-36/T-37 稳定性与真实链路、T-40 文档站体积、T-43 双 SDK、P47/深化-11 采样开销 | v0.5.0 前后基准 |
+| §31–§42 | T-46 Python `--json` 契约、T-48/T-50/T-51/T-52 桥过滤/查询/格式、T-53/T-54 延迟解码、T-54/T-55 tail 指纹、T-56/T-57/T-58 头部预筛选与隔离微基准 | 读侧优化与脚本契约 |
+| §43–§51 | T-58 六格式导出、T-59 写入端截断、T-60 导出隔离、T-61/T-62 分组与 `stats --by`、T-63 桥聚合、T-64/T-65 桥保留与组合 dry-run 计数 | 当前读侧/桥路径 |
+
+### 52.2 复现示例
+
+以下命令复用各节定义的固定语料与基准名，只做趋势对照；CI 门槛仍是 §14 的
+`scripts/bench-gate.sh`，不把这些命令串成新的失败条件。
+
+```bash
+# 热路径与查询（§1/§2）
+go test -run '^$' -bench 'Benchmark(Emit|EmitSpan|EmitParallel|EmitAfterClose)$' \
+  -benchmem -benchtime=1s -count=5 .
+go test -run '^$' -bench 'Benchmark(Scan|ScanFiltered|Query|QueryLimit100)$' \
+  -benchmem -benchtime=1s -count=10 .
+
+# 桥聚合与桥保留固定负载（§47–§49、§51）
+go test ./bridge -run 'TestBridgeAggregateBenchWorkloadMatchesQuery' -count=1 -v
+go test ./bridge -run 'TestPruneBenchWorkload' -count=1 -v
+go test ./bridge -run '^$' -bench 'BenchmarkPrune(DryRun|Delete|DeleteVacuum)?$' \
+  -benchmem -benchtime=10x -count=3
+
+# 分组聚合固定语料 oracle 与 Python 基准契约（§50）
+go test ./sdk/go/tracekitx -run 'TestAggregateGroupsFixedWorkloadOracle' -count=1 -v
+PYTHONPATH=sdk/python python3 -m unittest sdk/python/tests/test_bench_agg_groups.py -q
+```
+
+读表约定与 §7 一致：跨机只比较同轮同机相对值，历史区间保留在各节原文；
+基准结果不是 CI 失败门槛，除非 §14 的回归脚本显式声明。路线图与验收记录见
+[`docs/ROADMAP.md`](ROADMAP.md) §16 与
+[`docs/acceptance/t66-par-docs.md`](acceptance/t66-par-docs.md)。

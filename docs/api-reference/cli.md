@@ -480,3 +480,51 @@ go test ./cmd/tracekit -run 'TestBridgePrune' -count=1 -v
 go test ./bridge -run 'TestPruneDropEmptySourcesCombinedWithEventDelete' -count=1 -v
 go test . -run 'TestT65PruneDropEmptyCombinedGoPythonParity' -count=1 -v
 ```
+
+## 14. T-66 追加：追加章节索引与检索/清理示例
+
+> 2026-12-21 追加；基线 `origin/main@a974949`。§1–§13 的参数表、输出形状与
+> 默认行为不变，本节只按任务汇总追加章节与可直接复制的命令。
+
+| 章节 | 命令面 | 关键能力 | 关联 |
+| --- | --- | --- | --- |
+| §9 | `stats --by` | 维度扩到 `level/event/span/trace/parent/kv:KEY/none`，键与 `query --agg --group-by` 一致 | [benchmarks §46](../benchmarks.md)、[contract-matrix §12](../contract-matrix.md) |
+| §10 | `bridge stats --by` | 桥侧复用同一维度集合与键渲染 | [benchmarks §47](../benchmarks.md)、[contract-matrix §14](../contract-matrix.md) |
+| §11 | `bridge query --agg` | `count/sum/avg/p50/p90/p95/p99`、分组、`top` 与六格式输出 | [benchmarks §48](../benchmarks.md)、[contract-matrix §13](../contract-matrix.md) |
+| §12 | `bridge prune` | `--before`/`--keep`、`--source`、`--dry-run`、`--vacuum` | [benchmarks §49](../benchmarks.md)、[contract-matrix §14](../contract-matrix.md) |
+| §13 | `bridge prune --drop-empty-sources` | 同一 pass 删事件并清 source 时 dry-run 与实际计数一致 | [benchmarks §51](../benchmarks.md)、[contract-matrix §16](../contract-matrix.md) |
+| §14 | 本节索引与示例（T-66） | 按任务串联 T-61–T-65 命令 | [benchmarks §52](../benchmarks.md)、[ROADMAP §16](../ROADMAP.md) |
+
+按任务复制（示例路径按需替换 `./traces`、`./trace.db`）：
+
+```bash
+# T-61：NDJSON 分组统计与聚合分组使用同一维度/键
+tracekit stats --dir ./traces --by kv:queue --top 5
+tracekit query --dir ./traces --agg count --group-by kv:queue --top 5
+
+# T-62：SQLite 桥上的同名维度
+tracekit bridge stats --db ./trace.db --by parent --top 10
+
+# T-63：桥侧聚合，行形状/格式与 query --agg 相同
+tracekit bridge query --db ./trace.db --event 'http.*' \
+  --agg p95 --agg-field dur --group-by event --format csv
+
+# T-64/T-65：先 dry-run 看预测计数，再真实执行；--drop-empty-sources
+# 与 --keep 同用时，本次刚清空的 source 也计入 deleted/remaining。
+tracekit bridge prune --db ./trace.db --keep 720h \
+  --drop-empty-sources --dry-run --json
+tracekit bridge prune --db ./trace.db --keep 720h \
+  --drop-empty-sources --vacuum
+```
+
+`--raw` 与 `--agg` 互斥；非法模式/维度/负 `--top`/未知 source 都在打开数据库或
+扫描前失败（退出码 `1`、stdout 为空）。六种输出格式、`--stats` 与
+`--dry-run` 的逐字节/逐字段契约见 §9–§13 与
+[契约矩阵](../contract-matrix.md)。
+
+验证命令追加：
+
+```bash
+go test ./cmd/tracekit -run 'TestStatsBy|TestBridgeStatsBy|TestBridgeQueryAggregate|TestBridgePrune' -count=1 -v
+go test . -run 'TestDocsAPIReferenceSurfaces|TestDocsLinkIntegrity' -count=1 -v
+```

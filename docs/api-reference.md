@@ -52,3 +52,36 @@ go test . -run 'TestReleaseMetadata' -v
 # 文档链接、索引覆盖与查询示例索引
 go test . -run 'TestDocs' -v
 ```
+
+## T-66 追加：参考页章节索引与示例入口
+
+> 2026-12-21 追加；基线 `origin/main@a974949`（T-65 合入后）。上方入口、
+> 版本与兼容承诺不变，四个分页的 §1 起正文与编号也不变；本节只按公开面汇总
+> 各页末尾的追加章节和示例入口，不引入新 API。
+
+### 追加章节索引
+
+| 公开面 | 分页与追加章节 | 覆盖能力 | 关联基准/契约 |
+| --- | --- | --- | --- |
+| 核心 Go 包 | [core.md §8–§11](api-reference/core.md)、[§12](api-reference/core.md) | Python 预筛选复核、六格式导出、导出隔离基准、T-61 分组聚合基准与本节索引 | [benchmarks §45](benchmarks.md)、[§50](benchmarks.md)、[§52](benchmarks.md) |
+| Go embed SDK | [go-sdk.md §8](api-reference/go-sdk.md)、[§9](api-reference/go-sdk.md) | `ExportText/Table/Logfmt` 常量、六格式导出、T-66 索引与示例 | [benchmarks §43](benchmarks.md)、[§52](benchmarks.md) |
+| Python SDK | [python.md §8–§15](api-reference/python.md)、[§16](api-reference/python.md)、[§17](api-reference/python.md) | 读侧预筛选、六格式导出、字段截断、桥聚合/保留、T-65 组合计数与 T-66 索引 | [benchmarks §40](benchmarks.md)–[§51](benchmarks.md)、[§52](benchmarks.md) |
+| CLI | [cli.md §9–§13](api-reference/cli.md)、[§14](api-reference/cli.md) | `stats --by`、`bridge stats --by`、`bridge query --agg`、`bridge prune` 与 `--drop-empty-sources` 组合计数、T-66 示例索引 | [benchmarks §46](benchmarks.md)–[§52](benchmarks.md) |
+
+### 按任务找示例
+
+| 任务 | 参考页入口 | 可复制示例 |
+| --- | --- | --- |
+| 对比 NDJSON `stats --by` 与 `query --agg --group-by` | [CLI 参考 §9](api-reference/cli.md)、[§14](api-reference/cli.md) | `tracekit stats --dir ./traces --by kv:queue --top 5` |
+| 在 SQLite 历史库上分组统计与求 p95 | [CLI 参考 §10–§11](api-reference/cli.md)、[Python 参考 §13](api-reference/python.md) | `tracekit bridge query --db ./trace.db --agg p95 --agg-field dur --group-by event --format csv` |
+| 先 dry-run 再清理历史并回收磁盘 | [CLI 参考 §12–§13](api-reference/cli.md)、[Python 参考 §14/§16](api-reference/python.md) | `tracekit bridge prune --db ./trace.db --keep 720h --drop-empty-sources --dry-run --json` |
+| 用 Python 写 NDJSON、落 SQLite 再聚合 | [Python 参考 §17](api-reference/python.md)、[SQLite 历史桥](python-sdk/bridge.md) | `sdk/python/examples/bridge_demo.py`；§17 的 `Store.aggregate_groups`/`Store.prune` 片段 |
+| 选择导出格式或段级索引缓存 | [核心包 §4.1–§4.2](api-reference/core.md)、[Go SDK §3.5/§8](api-reference/go-sdk.md)、[Python 参考 §10](api-reference/python.md) | `tracekit query --dir ./traces --event 'http.*' --format table`；见 [缓存与导出](sdk-cache-export.md) |
+| 查基准节号与复现命令 | [benchmarks §52](benchmarks.md) | §52.1 全节索引与 §52.2 命令；路线图见 [ROADMAP §16](ROADMAP.md) |
+
+### 验证
+
+```bash
+go test . -run 'TestDocsAPIReferenceSurfaces|TestDocsLinkIntegrity|TestDocsIndexCoversAllDocs|TestMkdocsSiteConfig' -count=1 -v
+./scripts/verify-docs.sh
+```

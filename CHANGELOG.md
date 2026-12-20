@@ -11,6 +11,17 @@ version and remains `1`.
 
 ### Added
 
+- 文档索引与示例同步（T-66）：以 `origin/main@a974949` 为基线，只追加文档层
+  导航与示例，不改运行时、公开 API、NDJSON `v:1`、SQLite schema v1 或
+  `baseline.json`。`docs/ROADMAP.md` 追加 §16 记录本轮范围与验收标准；
+  `docs/benchmarks.md` 追加 §52 给出 §1–§51 主题索引与基线/桥聚合/桥保留/分组
+  聚合复现命令（不新增测量数字）；`docs/api-reference.md` 追加参考页章节索引
+  （T-58–T-65）与按任务找示例入口，四个分页末尾顺延编号追加索引与可复制示例：
+  `core.md` §12（段索引 + `ExportFile` table 导出）、`go-sdk.md` §9
+  （`AggregateGroups` + 导出）、`python.md` §17（写入 → `Store.sync_dir` →
+  `aggregate_groups` → `prune` dry-run）与 `cli.md` §14（T-61–T-65 命令）。
+  新增验收记录 `docs/acceptance/t66-par-docs.md` 并在 `docs/index.md` /
+  `mkdocs.yml` 加入口，记录本分支实际执行的构建、vet、全量测试与文档检查结果。
 - 桥保留组合计数修复（T-65）：T-64 的 `Store.Prune`/`Store.prune`/`bridge prune`
   在同一个 pass 同时按时间界或 `--source` 删除事件并带
   `DropEmptySources`/`--drop-empty-sources` 时，`SourcesDeleted` 在事件

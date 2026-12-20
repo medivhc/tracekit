@@ -542,3 +542,61 @@ PYTHONPATH=sdk/python python3 -m unittest \
 PYTHONPATH=sdk/python python3 -m unittest sdk/python/tests/test_bridge_prune.py -q
 go test . -run 'TestPruneDryRunCountersAreSharedAcrossLanguages|TestT65PruneDropEmptyCombinedGoPythonParity' -count=1 -v
 ```
+
+## 17. T-66 追加：追加章节索引与端到端示例
+
+> 2026-12-21 追加；基线 `origin/main@a974949`。§1–§16 的 API 说明与契约不变，
+> 本节只汇总本页追加章节，并给出写入 → 桥聚合 → 组合 dry-run 的复制入口。
+
+| 章节 | 主题 | 关联 |
+| --- | --- | --- |
+| §8 | 读侧保守头部预筛选（T-57） | [sdk-py-contract §9](../sdk-py-contract.md)、[benchmarks §40](../benchmarks.md) |
+| §9 | 预筛选隔离基准复核（T-58） | [benchmarks §42](../benchmarks.md) |
+| §10 | 六格式流式导出（T-58） | [benchmarks §43](../benchmarks.md)、[核心包 §9](core.md) |
+| §11 | 写入端字段预算与截断（T-59） | [sdk-wire-contract §10](../sdk-wire-contract.md)、[benchmarks §44](../benchmarks.md) |
+| §12 | 六格式导出隔离基准复核（T-60） | [benchmarks §45](../benchmarks.md) |
+| §13 | 桥聚合 `Store.aggregate`/`aggregate_groups`（T-63） | [benchmarks §48](../benchmarks.md)、[contract-matrix §13](../contract-matrix.md) |
+| §14 | 桥保留与清理 `Store.prune`（T-64） | [benchmarks §49](../benchmarks.md)、[contract-matrix §14](../contract-matrix.md) |
+| §15 | 分组聚合读侧基准复核（T-61） | [benchmarks §50](../benchmarks.md)、[contract-matrix §15](../contract-matrix.md) |
+| §16 | 桥保留组合计数修正（T-65） | [benchmarks §51](../benchmarks.md)、[contract-matrix §16](../contract-matrix.md) |
+| §17 | 本节索引与端到端示例（T-66） | [benchmarks §52](../benchmarks.md)、[ROADMAP §16](../ROADMAP.md) |
+
+端到端示例：写两个 `http.request` 事件并落盘，增量 sync 到 SQLite 后按事件
+求 `p95`，再用 `before_ns=0` + `drop_empty_sources=True` 做只读 dry-run
+（显式纪元界不会误删仍有事件的 source）：
+
+```python
+from tracekit_embed import Config, Tracer, Str, Dur, Level
+from tracekit_embed.bridge import Store
+
+tracer = Tracer(Config(dir="./out", service="demo"))
+try:
+    tracer.emit(Level.INFO, "http.request",
+                Str("path", "/a"), Dur("dur", 0.012))
+    tracer.emit(Level.WARN, "http.request",
+                Str("path", "/b"), Dur("dur", 0.090))
+finally:
+    tracer.close()
+
+with Store("./trace.db") as store:
+    store.sync_dir("./out")
+    rows, stats = store.aggregate_groups(
+        event="http.*", mode="p95", field="dur", group_by="event", top=5)
+    print([(row.group, row.value) for row in rows], stats.matched)
+
+    plan = store.prune(before_ns=0, drop_empty_sources=True, dry_run=True)
+    print(plan.to_dict())
+    # dry_run=True 不修改数据库；去掉 dry_run 才真正执行并回填计数。
+```
+
+固定语料与命令行对照见 [CLI §14](cli.md)、[Python 桥 §12](../python-sdk/bridge.md)
+与 `sdk/python/examples/bridge_demo.py`。
+
+验证命令追加：
+
+```bash
+PYTHONPATH=sdk/python python3 -m unittest \
+  sdk/python/tests/test_bridge_prune.py sdk/python/tests/test_bridge_aggregate.py \
+  sdk/python/tests/test_py_contract.py -q
+go test . -run 'TestDocsAPIReferenceSurfaces|TestDocsLinkIntegrity' -count=1 -v
+```
