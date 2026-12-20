@@ -316,3 +316,26 @@ PYTHONPATH=sdk/python python3 -m unittest sdk/python/tests/test_truncation.py sd
 同步追加于 [`sdk-py-contract.md`](sdk-py-contract.md) §13 与
 [`api-reference/python.md`](api-reference/python.md) §12，Go 侧见
 [`api-reference/core.md`](api-reference/core.md) §10。
+
+## 11. T-61 `stats --by` 维度对齐（追加）
+
+> 2026-12-20 追加；§1–§10 的编号与既有契约不变。§1.2 中 CLI 列的 `stats`
+> 分组能力由本节补全为与 `query --agg --group-by` 相同的维度集合。
+
+| 契约 | `tracekit stats --by` | `tracekit query --agg --group-by` | 共享用例 / 备注 |
+| --- | --- | --- | --- |
+| 内置维度 | `level`、`event`、`span`、`trace`、`parent` | 同五项 | `parent` 为 T-61 新增；两项共用 `internal/agg.GroupKey` |
+| 任意 kv 维度 | `kv:KEY`，缺键归入 `(missing)` | 同 | 值渲染走 `agg.FormatValue`（标量裸写、歧义加引号、复合值紧凑 JSON） |
+| 仅总量 | `none` 或省略 `--by` | N/A（`--agg` 必有维度或全局行） | `stats` 默认仍输出 `segments`/`events`/`bytes`/`range`/`truncated`/`level`/`event` |
+| id 键渲染 | `0x` 规范化，零 id 为 `0` | 同 | `TestStatsByGroupKeysMatchAggGroupBy` 逐键比较两侧计数 |
+| 非法维度 | 扫描前报错，stdout 为空，文案列出 `level\|event\|span\|trace\|parent\|kv:KEY\|none` | 扫描前报错，文案列出 `level\|event\|trace\|span\|parent\|kv:KEY` | 两者都在读分段前失败 |
+| `--top` 语义 | 分组行与 `event` 行共用，`0` 为全部；`level` 行不截断 | `--top 0` 为全部组 | `stats` 默认 `10`，聚合默认 `0` |
+| JSON 形状 | `by` 为规范化维度拼写，`groups` 为 `键 -> 计数` | 每行 `group_by`/`group`/`events` | `TestStatsByJSONGroupShape` 固定键集与计数 |
+| 默认输出 | 行标签序列与 T-61 前逐字节一致 | 不变 | `TestStatsDefaultDimensionsUnchanged` |
+
+验证命令追加：
+
+```bash
+go test ./cmd/tracekit -run 'TestStatsBy|TestStatsDefaultDimensionsUnchanged' -count=1 -v
+go test ./cmd/tracekit -run XXX -bench BenchmarkStatsGroupKey -count=3
+```

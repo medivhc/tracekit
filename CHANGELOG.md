@@ -1047,6 +1047,40 @@ Go/Python SDK、关闭与并发语义加固、基准与 CI。
 - NDJSON `v:1`、SQLite schema v1、`baseline.json`、默认导出格式 `jsonl` 与
   既有 `jsonl`/`json-array`/`csv` 字节不变；仅加法格式与常量。
 
+## T-61 `stats --by` 维度对齐（追加记录）
+
+### Added
+
+- CLI `stats --by` 新增 `parent` 与 `kv:KEY` 两个维度，取值集合从
+  `level|event|span|trace|none` 扩展为
+  `level|event|span|trace|parent|kv:KEY|none`，与
+  `query --agg --group-by` 完全对齐。两侧共用 `internal/agg.GroupKey` 的
+  键渲染（`0x` 规范化 id、`agg.FormatValue` 的 kv 文本、缺键 `(missing)`），
+  因此同一批事件在两种汇总下的分组键与计数一致；`--json` 的 `by` 字段是
+  规范化后的维度拼写。
+- 新增 `cmd/tracekit/stats_by_test.go`：新维度分组行、`stats --by` 与
+  `query --agg --group-by` 的逐键计数 parity、非法维度扫描前失败、
+  `--json` 分组形状与默认行标签不变。
+- 新增 `cmd/tracekit/stats_bench_test.go` 的 `BenchmarkStatsGroupKey`：
+  9 个维度的单次分组键渲染（`level`/`event`/字符串 `kv` 命中与缺键均
+  `0 B/op`、`0 allocs/op`）。
+
+### Changed
+
+- `cmd/tracekit/main.go` 的 usage 与 `docs/api-reference/cli.md` §3 的
+  `--by` 取值同步；非法维度仍在扫描前失败且 stdout 为空。
+- 文档追加：`docs/api-reference/cli.md` §9、
+  `docs/query-stats-tail-agg.md` §7（含两条由
+  `TestDocsQueryCommandExamples` 实际执行的示例）、
+  `docs/contract-matrix.md` §11、`docs/ROADMAP.md` §10、
+  `docs/benchmarks.md` §46；不改既有编号与正文。
+
+### Compatibility
+
+- 不带 `--by` 时 `stats` 的行标签、顺序与计数逐字节不变；NDJSON `v:1`、
+  SQLite schema v1、Go/Python SDK 公开 API、`query --agg` 输出与
+  `baseline.json` 均不变。
+
 ## T-59 Python 写入端字段预算截断（追加记录）
 
 ### Added

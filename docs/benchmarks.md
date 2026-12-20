@@ -4026,3 +4026,50 @@ PYTHONPATH=sdk/python python3 -m unittest sdk/python/tests/test_bench_export.py 
   不调整门槛，也不更新 `baseline.json`。
 - Go `table`/`text` 与 Python `table`/`logfmt` 的绝对耗时只反映各自语言
   渲染成本；跨语言正确性仍由 Go/Python parity 与 CLI 逐字节用例守卫。
+
+## 46. T-61 `stats --by` 维度对齐与分组键基准
+
+### 46.1 变更与验证
+
+`stats --by` 原先只接受 `level|event|span|trace|none`，而
+`query --agg --group-by` 早已接受 `parent` 与 `kv:KEY`。T-61 把前者扩展到同一
+维度集合，并让两侧共用 `internal/agg.GroupKey` 的键渲染，因此同一批事件在两种
+汇总下的分组键与计数一致。默认输出（不带 `--by`）的行标签、顺序与计数不变。
+
+守卫用例：
+
+- `TestStatsByParentAndKVGroupKeys`：`--by parent` 的 `0=4` 与
+  `--by kv:queue` 的 `inbound=2 (missing)=1 retry=1`。
+- `TestStatsByGroupKeysMatchAggGroupBy`：对 `parent`/`kv:queue`/`kv:reason`
+  逐键比较 `stats` 与 `query --agg count --group-by` 的计数。
+- `TestStatsByRejectsUnknownDimensions`、`TestStatsByJSONGroupShape`、
+  `TestStatsDefaultDimensionsUnchanged`。
+
+### 46.2 `BenchmarkStatsGroupKey`
+
+`cmd/tracekit/stats_bench_test.go` 用同一条 `warn` 事件（含 `queue`/`reason`/
+`len` 三个 kv）测量 9 个维度的单次分组键渲染，`-count=3` 三次中位：
+
+| 维度 | ns/op（中位） | B/op | allocs/op |
+| --- | --- | --- | --- |
+| `level` | 8.58 | 0 | 0 |
+| `event` | 3.85 | 0 | 0 |
+| `trace` | 64.38 | 40 | 2 |
+| `span` | 50.25 | 40 | 2 |
+| `parent` | 55.50 | 40 | 2 |
+| `kv:queue`（字符串命中） | 37.62 | 0 | 0 |
+| `kv:reason`（字符串命中） | 28.54 | 0 | 0 |
+| `kv:len`（整数命中） | 27.33 | 4 | 1 |
+| `kv:absent`（缺键） | 15.07 | 0 | 0 |
+
+id 维度的 2 allocs 来自 `tkwire.FormatID` 的 `0x` 十六进制渲染（与
+`query --agg --group-by` 完全相同，因为走同一个 `GroupKey`）；字符串 kv 命中
+与缺键都是 0 alloc，整数 kv 的 4 B/1 alloc 来自 `strconv.FormatInt`。基准只做
+趋势对照，不纳入热路径门槛，也不更新 `baseline.json`。
+
+### 46.3 复现
+
+```bash
+go test ./cmd/tracekit -run 'TestStatsBy|TestStatsDefaultDimensionsUnchanged' -count=1 -v
+go test ./cmd/tracekit -run XXX -bench BenchmarkStatsGroupKey -count=3
+```

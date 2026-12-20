@@ -257,3 +257,29 @@ tail -f /var/log/tracekit/*.ndjson \
 | `stdin ("-") must be the only source` | 不要同时给 `-` 和 `--dir`/其它文件 |
 | `stdin:1: ...` / `file:line: ...` | 坏 JSON；修复数据或用 `--skip-bad` |
 | 查询结果为空但路径存在 | 用 `stats` 确认事件名/级别，放宽时间窗 |
+
+## 9. `stats --by` 维度对齐（T-61 追加）
+
+> 2026-12-20 追加；§1–§8 的编号、正文与默认输出不变。§3 的 `--by` 取值由
+> 本节扩展到与 `query --agg --group-by` 相同的维度集合。
+
+| 维度 | 分组行 | 与 `query --agg --group-by` 的关系 |
+| --- | --- | --- |
+| `level` | `level` 行，严重度升序 | 同维度；计数与 `--agg count --group-by level` 一致 |
+| `event` | `event` 行，按次数降序、同次数按名称升序，受 `--top` 截断 | 同维度；`--top 0` 时键集与计数一致 |
+| `trace` / `span` / `parent` | `<dim>` 行，键为 `0x` 规范化 id（`0` 表示零 id） | 新增 `parent`；三者键格式与聚合分组键逐字节相同 |
+| `kv:KEY` | `kv:KEY` 行，键为 kv 值的文本渲染，缺键归入 `(missing)` | 新增；渲染规则同 `agg.FormatValue`（标量裸写、歧义加引号、复合值紧凑 JSON） |
+| `none` / 省略 | 只输出 `segments`/`events`/`bytes`/`range`/`truncated`/`level`/`event` | 默认行为完全不变 |
+| 其它取值 | 扫描前报错 `unknown --by "X" (want level\|event\|span\|trace\|parent\|kv:KEY\|none)`，stdout 为空 | 与 `query` 的 `--group-by` 错误风格一致 |
+
+`stats --by parent` 与 `--by kv:KEY` 复用 `query --agg --group-by` 的
+`normalizeGroupBy`/`groupKey`（`internal/agg`），因此同一批事件在两种汇总下
+的键与计数一致；`--json` 时 `by` 字段是规范化后的维度拼写（例如 `kv:queue`），
+`groups` 是 `键 -> 计数` 对象。`--top` 对分组行与 `event` 行同时生效（默认 10，
+`0` 表示全部），`level` 行仍不截断。
+
+验证命令追加：
+
+```bash
+go test ./cmd/tracekit -run 'TestStatsBy|TestStatsDefaultDimensionsUnchanged' -count=1 -v
+```

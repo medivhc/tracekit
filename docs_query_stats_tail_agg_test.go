@@ -58,6 +58,31 @@ func commandExamples() []commandExample {
 			},
 		},
 		{
+			name: "stats-by-parent",
+			line: "./bin/tracekit stats --dir ./traces --by parent --top 5",
+			check: func(t *testing.T, out string) {
+				t.Helper()
+				if !strings.Contains(out, "parent\t0=") {
+					t.Fatalf("stats --by parent has no parent row:\n%s", out)
+				}
+			},
+		},
+		{
+			name: "stats-by-kv-queue",
+			line: "./bin/tracekit stats --dir ./traces --by kv:queue --top 5",
+			check: func(t *testing.T, out string) {
+				t.Helper()
+				for _, want := range []string{
+					"events\t2000\n",
+					"kv:queue\t(missing)=1415 inbound=220 outbound=189 retry=176\n",
+				} {
+					if !strings.Contains(out, want) {
+						t.Fatalf("stats --by kv:queue missing %q:\n%s", want, out)
+					}
+				}
+			},
+		},
+		{
 			name: "tail-warn-snapshot",
 			line: "./bin/tracekit tail --dir ./traces -f=false -n 5 --level warn --json",
 			check: func(t *testing.T, out string) {

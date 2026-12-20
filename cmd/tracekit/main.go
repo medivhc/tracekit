@@ -116,7 +116,7 @@ Query flags:
   Run 'tracekit query --help' for the filter grammar and examples.
 
 Stats flags:
-  --by GROUP         group by level|event|span|trace|none
+  --by GROUP         group by level|event|span|trace|parent|kv:KEY|none
   --top N            limit event/group rows (0 = all, default 10)
   --json             emit one JSON object
 

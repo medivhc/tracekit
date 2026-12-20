@@ -533,3 +533,43 @@ NDJSON `v:1`、公开 API、输出/统计语义与 `baseline.json` 不变。
 
 - 不改变导出/截断运行时语义，不新增 CLI 格式，不更新 `baseline.json`。
 - 不把隔离基准纳入热路径门槛，不重写既有基准阈值。
+
+## 10. T-61 迭代：`stats --by` 维度对齐 `query --agg --group-by`（2026-12-20 追加）
+
+**目标版本**：v0.5.x（CLI 加法，不改变运行时与既有输出）。
+
+### 10.1 交付物
+
+- `cmd/tracekit/stats.go` 新增 `normalizeStatsBy`/`statsGroupDimension`：
+  `stats --by` 从 `level|event|span|trace|none` 扩展到
+  `level|event|span|trace|parent|kv:KEY|none`，分组键复用
+  `query --agg --group-by` 的 `normalizeGroupBy`/`groupKey`
+  （`internal/agg.GroupKey`），两侧键与计数逐字节一致。
+- `cmd/tracekit/main.go` 的 usage 与 `docs/api-reference/cli.md` §3 的
+  `--by` 取值同步；非法维度仍在扫描前失败、stdout 为空。
+- 新增 `cmd/tracekit/stats_by_test.go`：新维度分组行、`--by` 与
+  `--agg --group-by` 的键/计数 parity、非法维度错误、`--json` 形状与
+  默认行标签不变。
+- 新增 `cmd/tracekit/stats_bench_test.go` 的 `BenchmarkStatsGroupKey`：
+  9 个维度单次分组键渲染（`level`/`event`/`kv:命中` 为 0 alloc）。
+- 文档：`docs/api-reference/cli.md` §9、`docs/query-stats-tail-agg.md` §7、
+  `docs/contract-matrix.md` §11、`docs/benchmarks.md` §46、本页 §10 与
+  `CHANGELOG.md` 追加记录；`docs_query_stats_tail_agg_test.go` 新增两条
+  可执行示例。
+
+### 10.2 验收标准
+
+- 兼容性：不带 `--by` 时 `stats` 的行标签、顺序与计数逐字节不变；
+  NDJSON `v:1`、SQLite schema v1、Go/Python SDK 公开 API 与
+  `baseline.json` 不变。
+- 一致性：同一批事件在 `stats --by DIM` 与
+  `query --agg count --group-by DIM` 下的键集与计数一致（`DIM` 取
+  `parent`/`kv:queue`/`kv:reason`）；`--json` 的 `by` 为规范化拼写。
+- 回归：`go build ./...`、`go vet ./...`、`go test ./... -count=1`、
+  `./scripts/verify-docs.sh` 全绿。
+
+### 10.3 非目标
+
+- 不改变 `query --agg` 的输出、分组排序或 `--top` 默认值。
+- 不把 `stats` 的 `--by` 扩展为任意表达式，不新增 CLI 子命令。
+- 不改 Python/Go SDK 的聚合入口，不更新 `baseline.json`。

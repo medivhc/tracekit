@@ -237,3 +237,42 @@ scripts/verify-docs.sh
 - [查询输出稳定性](query-output-stability.md)：排序、并列与重复运行验证。
 - [CLI API 参考](api-reference/cli.md)：`stats`/`tail`/`query` 全部参数。
 - [性能基准](benchmarks.md)：查询、聚合与 CLI 端到端数据。
+
+## 7. T-61 追加：`stats --by parent` / `--by kv:KEY`
+
+> 2026-12-20 追加；§1–§6 的命令、输出与编号不变。§1 开头的 `--by` 取值列表
+> 由本节扩展。
+
+`stats` 的分组维度现在与 `query --agg --group-by` 完全对齐：除既有的
+`level|event|span|trace` 外，新增 `parent` 与 `kv:KEY`，`none` 仍是只输出总量。
+同一批事件在两个命令下的分组键与计数一致，因为两者共用
+`internal/agg.GroupKey` 的渲染规则。
+
+按父 span 看扇出（根事件的 parent 为 `0`）：
+
+```bash
+./bin/tracekit stats --dir ./traces --by parent --top 5
+```
+
+按业务字段看分布，缺键的事件归入 `(missing)`：
+
+```bash
+./bin/tracekit stats --dir ./traces --by kv:queue --top 5
+```
+
+```text
+segments	3
+events	2000
+bytes	553041
+range	2026-... .. 2026-...
+truncated	0
+kv:queue	(missing)=1415 inbound=220 outbound=189 retry=176
+```
+
+排查顺序上的用法：`stats --by kv:queue` 先确认哪个队列占比最高，再用
+`query --kv queue=inbound --agg p95 --agg-field dur` 看该队列的延迟，两者
+`--top` 语义一致（默认 10，`0` 表示全部）。分组行与 `event` 行共用 `--top`；
+`level` 行仍不截断，`--json` 的 `by` 字段是规范化维度拼写。
+
+维度拼错（例如只写 `--by kv:` 而不给字段名）时在扫描前失败、stdout 为空，
+stderr 为 `tracekit stats: unknown --by "kv:" (want level|event|span|trace|parent|kv:KEY|none)`。

@@ -7,10 +7,10 @@ import (
 	"io"
 	"os"
 	"sort"
+	"strings"
 	"time"
 
 	"medivhc/tracekit"
-	"medivhc/tracekit/internal/tkwire"
 )
 
 type statsResult struct {
@@ -33,7 +33,7 @@ func runStats(args []string, stdout, stderr io.Writer) error {
 	addSourceFlags(fs, &o)
 	addFilterFlags(fs, &o)
 	fs.StringVar(&o.index, "index", "", `segment index path ("auto" = <dir>/.tracekit-index.json)`)
-	by := fs.String("by", "", "group by level|event|span|trace|none")
+	by := fs.String("by", "", "group by level|event|span|trace|parent|kv:KEY|none")
 	top := fs.Int("top", 10, "limit event/group rows (0 = all)")
 	asJSON := fs.Bool("json", false, "emit one JSON object")
 	if stop, err := parseSubcommand(fs, args); err != nil {
@@ -42,6 +42,11 @@ func runStats(args []string, stdout, stderr io.Writer) error {
 		return nil
 	}
 	o.files = append(o.files, fs.Args()...)
+
+	groupBy, err := normalizeStatsBy(*by)
+	if err != nil {
+		return err
+	}
 
 	f, err := o.queryFilter()
 	if err != nil {
@@ -52,11 +57,6 @@ func runStats(args []string, stdout, stderr io.Writer) error {
 	}
 	if err := validateQuerySources(f); err != nil {
 		return err
-	}
-	switch *by {
-	case "", "level", "event", "span", "trace", "none":
-	default:
-		return fmt.Errorf("unknown --by %s (want level|event|span|trace|none)", quoteDiag(*by))
 	}
 
 	files, err := tracekit.Files(f)
@@ -94,19 +94,18 @@ func runStats(args []string, stdout, stderr io.Writer) error {
 				res.ToNS = ev.TimeNS
 			}
 		}
-		switch *by {
-		case "span":
-			groups[tkwire.FormatID(ev.SpanID)]++
-		case "trace":
-			groups[tkwire.FormatID(ev.TraceID)]++
+		if statsGroupDimension(groupBy) {
+			// Same renderer as `query --agg --group-by`, so id/kv group keys
+			// stay byte-identical between the two summaries.
+			groups[groupKey(ev, groupBy)]++
 		}
 		return nil
 	})
 	if err != nil {
 		return err
 	}
-	if *by == "span" || *by == "trace" {
-		res.By = *by
+	if statsGroupDimension(groupBy) {
+		res.By = groupBy
 		res.Groups = topGroups(groups, *top)
 	}
 	res.EventsByName = topGroups(res.EventsByName, *top)
@@ -115,7 +114,37 @@ func runStats(args []string, stdout, stderr io.Writer) error {
 		enc := json.NewEncoder(stdout)
 		return enc.Encode(&res)
 	}
-	return printStats(stdout, &res, *by, *top)
+	return printStats(stdout, &res, groupBy, *top)
+}
+
+// normalizeStatsBy validates the `stats --by` dimension and returns its
+// canonical spelling. Built-in dimensions keep their historical names; the
+// id and kv dimensions accepted by `query --agg --group-by` (parent, kv:KEY)
+// are also valid here so the two summaries cannot drift apart.
+func normalizeStatsBy(by string) (string, error) {
+	by = strings.TrimSpace(by)
+	switch by {
+	case "", "level", "event", "span", "trace", "parent", "none":
+		return by, nil
+	}
+	if strings.HasPrefix(by, "kv:") {
+		key := strings.TrimSpace(strings.TrimPrefix(by, "kv:"))
+		if key == "" {
+			return "", fmt.Errorf("unknown --by %s (want level|event|span|trace|parent|kv:KEY|none)", quoteDiag(by))
+		}
+		return "kv:" + key, nil
+	}
+	return "", fmt.Errorf("unknown --by %s (want level|event|span|trace|parent|kv:KEY|none)", quoteDiag(by))
+}
+
+// statsGroupDimension reports whether by selects an extra group row beyond the
+// level/event distributions. level, event and none keep their existing rows.
+func statsGroupDimension(by string) bool {
+	switch by {
+	case "span", "trace", "parent":
+		return true
+	}
+	return strings.HasPrefix(by, "kv:")
 }
 
 func printStats(w io.Writer, res *statsResult, by string, top int) error {
