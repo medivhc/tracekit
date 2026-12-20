@@ -621,3 +621,58 @@ NDJSON `v:1`、公开 API、输出/统计语义与 `baseline.json` 不变。
 - 不改变 `bridge stats` 的 `db`/`sources`/`events`/`bytes`/`range` 行，
   不改 `Stats` 结构或 `bridge query` 输出。
 - 不新增 CLI 子命令，不更新 `baseline.json`。
+
+## 12. T-63 迭代：`bridge query --agg` 聚合对齐 `query --agg`（2026-12-20 追加）
+
+**目标版本**：v0.5.x（CLI/SDK 加法，不改变运行时、schema 与既有输出）。
+
+### 12.1 交付物
+
+- `bridge/agg.go` 新增 `AggModes`/`NormalizeAggMode`/`NormalizeAggGroupBy`/
+  `AggResult`/`Store.Aggregate`/`Store.AggregateGroups`：SQLite 桥的聚合模式从
+  无扩展到 `count|sum|avg|p50|p90|p95|p99`，与 `query --agg` 同一集合。
+  实现直接复用 `QueryWithStats` 的行路径（SQL 下推时间窗/级别/精确事件名/id/
+  `levels`，`kv` 与 glob 走 `tracekit.MatchEvent`），所以过滤、`limit` 与
+  `ScanStats` 语义不需要第二套实现；分组键复用 `internal/agg` 的
+  `GroupKey`/`KVGroupKey`/`NumericValue`/`NearestRank`。
+- `cmd/tracekit/bridge.go` 的 `bridge query` 接受 `--agg`/`--agg-field`/
+  `--group-by`/`--top`，依赖校验与 `query` 一致（`--raw` 与 `--agg` 互斥，
+  非法模式/空字段/空或未知维度/负 `--top` 在打开数据库前失败），输出复用
+  `writeAggResults` 的六个格式化器，与 `query --agg` 逐字节一致。
+- Python `sdk/python/tracekit_embed/bridge.py` 新增
+  `Store.aggregate`/`Store.aggregate_groups`/`AGG_MODES`/
+  `normalize_aggregate_mode`/`normalize_aggregate_group_by`，复用
+  `_read` 的 `AggResult`、`_group_key`、`_parse_kv_number`、`_nearest_rank`，
+  `__all__` 同步导出。
+- 测试：`bridge/agg_test.go`（七种模式固定期望、过滤/limit、五维度分组与排序、
+  参数校验）、`cmd/tracekit/bridge_agg_test.go`（与 `query --agg` 11 组 stdout
+  逐字节 parity、六格式、`--stats`、参数错误）、`t63_agg_parity_test.go`
+  （Go 固定期望 + 与 NDJSON 独立聚合实现逐行 parity）、
+  `t63_py_agg_parity_test.go`（Python 子进程逐行 parity，已用变异验证）、
+  `sdk/python/tests/test_bridge_aggregate.py`。
+- 基准：`bridge/agg_bench_test.go` 的 `BenchmarkBridgeAggregate`（四种模式）与
+  `BenchmarkBridgeAggregateGroups`（六个维度），并加
+  `TestBridgeAggregateBenchWorkloadMatchesQuery` 保证基准语料的分组总和与行路径
+  交付数一致。
+- 文档：`docs/api-reference/cli.md` §11、`docs/p5-bridge.md` §12、
+  `docs/python-sdk/bridge.md` §10、`docs/api-reference/python.md` §13、
+  `docs/contract-matrix.md` §13、`docs/benchmarks.md` §48、本页 §12 与
+  `CHANGELOG.md` 追加记录。
+
+### 12.2 验收标准
+
+- 兼容性：`bridge query` 默认 JSONL、`--raw`、`--format`、`--stats`、
+  `bridge stats`、`bridge info`、`stats`、`query` 全部不变；NDJSON `v:1`、
+  SQLite schema v1 与 `baseline.json` 不变。
+- 一致性：同一批事件下 `bridge query --agg ...` 与 `query --agg ...` 的
+  stdout 逐字节一致（含 `--group-by kv:KEY` 与 `--top`）；Go 与 Python 的
+  `Aggregate`/`aggregate` 对同一库逐行一致，kv 语料含布尔/浮点/带空格字符串。
+- 回归：`go build ./...`、`go vet ./...`、`go test ./... -count=1`、
+  Python `unittest discover` 与 `./scripts/verify-docs.sh` 全绿。
+
+### 12.3 非目标
+
+- 不把 `kv` 过滤或分组下推为 SQLite JSON1 表达式，不改 schema，不加新索引。
+- 不改变 `bridge stats` 的计数入口与默认 `--by event` 输出，不合并
+  `stats`/`query --agg` 两个子命令。
+- 不新增 CLI 子命令，不更新 `baseline.json`，不改热路径。

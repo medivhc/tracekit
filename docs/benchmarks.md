@@ -4132,3 +4132,65 @@ go test ./bridge -run XXX -bench BenchmarkGroupCounts -benchtime 5x -count=3
 go test . -run 'TestBridgeGroupCountsGoMatchesExpected|TestPythonBridgeGroupCountsParity' -count=1 -v
 (cd sdk/python && PYTHONPATH=. python3 -m unittest tests.test_bridge_group_counts -v)
 ```
+
+## 48. T-63 `bridge query --agg` 聚合与桥聚合基准
+
+### 48.1 变更与验证
+
+T-62 之后桥侧只能出分组计数；T-63 把聚合下推到 SQLite 桥，模式集合
+（`count|sum|avg|p50|p90|p95|p99`）、`AggResult` 行形状与分组键都与
+`query --agg` 共享。实现上 `Store.Aggregate`/`AggregateGroups` 直接复用
+`QueryWithStats` 的行路径（SQL 下推 + `tracekit.MatchEvent`），因此过滤、
+`limit` 与 `ScanStats` 语义不需要第二套实现；CLI `bridge query --agg` 复用
+`query --agg` 的六个格式化器，输出逐字节一致。
+
+守卫用例：
+
+- `bridge/agg_test.go`：七种模式的固定期望、字段缺失计入 `skipped`、
+  过滤/`limit`、五个分组维度的键与排序、`--top` 截断、参数校验。
+- `cmd/tracekit/bridge_agg_test.go`：`bridge query --agg` 与 `query --agg` 的
+  11 组 stdout 逐字节 parity、六种格式、`--stats` 计数、参数错误在扫描前失败。
+- `t63_agg_parity_test.go`：Go 固定期望 + 与 NDJSON 聚合（`internal/agg`，
+  独立实现）逐行 parity，覆盖七个分组维度。
+- `t63_py_agg_parity_test.go`：Python 子进程对 Go 建的库逐行 parity；kv 语料含
+  布尔/浮点/带空格字符串，`str()` 直接渲染会失败（已用变异验证）。
+- `sdk/python/tests/test_bridge_aggregate.py`：Python 五条用例，含与
+  `aggregate`/`aggregate_groups`（NDJSON）的逐行对照。
+
+### 48.2 `BenchmarkBridgeAggregate` / `BenchmarkBridgeAggregateGroups`
+
+`bridge/agg_bench_test.go` 用共享确定性语料（20,000 事件、8 MiB 分段）冷灌
+一个 SQLite 库，再跑一次完整聚合，`-benchtime 1x -count=1` 单次采样（本机
+12th Gen i7-12700，仅作趋势）：
+
+| 用例 | ns/op | 行数/分组数 | B/op | allocs/op |
+| --- | --- | --- | --- | --- |
+| `count` | 130 ms | 20,000 events | 63.5 MB | 1,157,744 |
+| `sum`/`dur` | 121 ms | 20,000 events | 63.5 MB | 1,157,745 |
+| `avg`/`dur` | 126 ms | 20,000 events | 63.5 MB | 1,157,743 |
+| `p95`/`dur` | 126 ms | 20,000 events | 64.2 MB | 1,157,765 |
+| 分组 `level` | 126 ms | 4 groups | 64.2 MB | 1,157,753 |
+| 分组 `event` | 115 ms | 3 groups | 64.2 MB | 1,157,752 |
+| 分组 `trace` | 126 ms | 5,000 groups | 66.2 MB | 1,202,889 |
+| 分组 `span` | 148 ms | 20,000 groups | 71.0 MB | 1,218,356 |
+| 分组 `parent` | 140 ms | 15,001 groups | 69.8 MB | 1,203,316 |
+| 分组 `kv:queue` | 117 ms | 3 groups | 64.2 MB | 1,157,751 |
+
+所有用例的主成本相同：桥必须逐行读出 `raw` 并完整解码（`DecodeLine`），这与
+`bridge query` 的行路径一致；模式之间的差异只在归约算术，可以忽略。分组用例
+的额外分配来自每个新键一次 map 插入，`span`（20k 组）最明显。`kv:queue` 不比
+`event` 慢，因为分组键渲染发生在解码之后，解码成本已经占满。
+
+基准只做趋势对照，不纳入热路径门槛，也不更新 `baseline.json`。
+`TestBridgeAggregateBenchWorkloadMatchesQuery` 保证基准语料上不分组的 `count`
+等于行路径交付数，且按 `event` 分组的总和与之一致，避免测量一条坏路径。
+
+### 48.3 复现
+
+```bash
+go test ./bridge -run 'TestAggregate|TestBridgeAggregateBenchWorkloadMatchesQuery' -count=1 -v
+go test ./cmd/tracekit -run 'TestBridgeQueryAggregate' -count=1 -v
+go test . -run 'TestBridgeAggregate|TestPythonBridgeAggregateParity' -count=1 -v
+go test ./bridge -run xxx -bench 'BenchmarkBridgeAggregate' -benchtime 1x -count=1
+PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -t sdk/python -p 'test_bridge_aggregate.py' -v
+```

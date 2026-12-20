@@ -248,3 +248,53 @@ with Store("./trace.db") as store:
 PYTHONPATH=sdk/python python3 -m unittest tests.test_bridge_group_counts -v
 go test . -run 'TestPythonBridgeGroupCountsParity|TestBridgeGroupCountsGoMatchesExpected' -count=1 -v
 ```
+
+## 10. 聚合（T-63 追加）
+
+> 2026-12-20 追加；§1–§9 的编号与正文不变。§4 的查询入口与 §9 的分组计数
+> 由本节补充聚合方法。
+
+T-62 让 Python 桥的 `group_counts` 与 Go/CLI 对齐，但桥侧只能出计数。T-63 补
+两条聚合入口，模式和字段语义与 `tracekit_embed.aggregate`/
+`aggregate_groups`、`query --agg` 以及 Go `bridge.Store` 一致：
+
+```python
+from tracekit_embed.bridge import Store
+
+with Store("./trace.db") as store:
+    # 不分组：sum/avg/p50/p90/p95/p99/count
+    total, stats = store.aggregate(event="http.*", mode="sum", field="dur")
+    print(total.value, total.events, total.samples, total.skipped)
+    print(stats.lines, stats.matched)     # files/index_skipped 恒为 0
+
+    # 分组：level/event/trace/span/parent/kv:KEY
+    rows, stats = store.aggregate_groups(mode="p95", field="dur",
+                                         group_by="kv:queue", top=5)
+    for row in rows:
+        print(row.group, row.value, row.events)
+```
+
+| 入口 | 返回 | 说明 |
+| --- | --- | --- |
+| `Store.aggregate(f=None, mode="count", field="dur", **filters)` | `(AggResult, ScanStats)` | 不分组的单行汇总 |
+| `Store.aggregate_groups(f=None, mode="count", field="dur", group_by="event", top=0, **filters)` | `(List[AggResult], ScanStats)` | 分组汇总，value 降序、组名升序 |
+| `AGG_MODES` | `"count|sum|avg|p50|p90|p95|p99"` | 与 Go `bridge.AggModes` 同一集合 |
+| `normalize_aggregate_mode(mode)` / `normalize_aggregate_group_by(dim)` | 规范化拼写 | 非法值抛 `BridgeError` |
+
+过滤参数与 `Store.rows`/`query` 相同（`event`、`level`、`since`/`until`、
+`trace`/`span`/`parent`、`kv`、`limit`），因此桥侧聚合与 NDJSON
+`aggregate` 对同一批事件给出同一行。`AggResult` 直接复用
+`tracekit_embed._read.AggResult`，`to_dict()`/`to_json()` 与 CLI 的
+`query --agg` 行同形；`count` 模式把 `field` 留空。
+
+分组键与 §9 的 `group_counts` 使用同一个 `_group_key` 渲染器：id 走
+`_wire_id`，`kv:KEY` 走 `_format_kv_value`（缺键 `(missing)`，数字字面量保留），
+所以 `aggregate_groups(..., group_by="kv:queue")` 的键与
+`group_counts("kv:queue")`、`query --agg --group-by kv:queue` 逐字节一致。
+
+验证命令：
+
+```bash
+PYTHONPATH=sdk/python python3 -m unittest tests.test_bridge_aggregate -v
+go test . -run 'TestPythonBridgeAggregateParity|TestBridgeAggregateGoMatchesExpected' -count=1 -v
+```

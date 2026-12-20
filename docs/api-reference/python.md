@@ -420,3 +420,33 @@ PYTHONPATH=sdk/python python3 -m unittest \
 
 - 实测与跨端对照见 [`docs/benchmarks.md`](../benchmarks.md) §45，
   契约覆盖见 [`docs/contract-matrix.md`](../contract-matrix.md) §10。
+
+## 13. 桥聚合（T-63 追加）
+
+> 2026-12-20 追加；§1–§12 的编号与正文不变。§3 的桥入口表由本节补充
+> `aggregate`/`aggregate_groups`。
+
+`tracekit_embed.bridge.Store` 在 T-63 增加两条聚合入口，模式与行形状同
+`tracekit_embed.aggregate`/`aggregate_groups` 与 CLI `query --agg`：
+
+| 符号 | 签名 | 说明 |
+| --- | --- | --- |
+| `Store.aggregate` | `(f=None, mode="count", field="dur", **kw) -> (AggResult, ScanStats)` | 不分组汇总；`count` 忽略 `field` |
+| `Store.aggregate_groups` | `(f=None, mode="count", field="dur", group_by="event", top=0, **kw) -> (List[AggResult], ScanStats)` | 分组汇总；value 降序、组名升序 |
+| `AGG_MODES` | `"count\|sum\|avg\|p50\|p90\|p95\|p99"` | 与 Go `bridge.AggModes` 同集合 |
+| `normalize_aggregate_mode` / `normalize_aggregate_group_by` | `(str) -> str` | 规范化拼写；非法值抛 `BridgeError` |
+
+过滤关键字与 `Store.rows` 相同（`event`、`level`、`since`/`until`、
+`trace`/`span`/`parent`、`kv`、`limit`），所以同一批事件在桥与 NDJSON 两条
+路径上的汇总行一致。分组键复用 §9 的 `_group_key`，与 `group_counts`、
+`query --agg --group-by` 逐字节一致。
+
+```python
+with Store("./trace.db") as store:
+    total, stats = store.aggregate(event="http.*", mode="sum", field="dur")
+    rows, stats = store.aggregate_groups(mode="p95", field="dur",
+                                         group_by="kv:queue", top=5)
+```
+
+细节与验收见 [Python SDK：SQLite 历史桥](../python-sdk/bridge.md) §10 与
+[契约矩阵 §13](../contract-matrix.md)。

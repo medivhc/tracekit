@@ -317,3 +317,55 @@ T-61 把 NDJSON `stats --by` 扩到 `level|event|span|trace|parent|kv:KEY|none`�
 go test ./cmd/tracekit -run 'TestBridgeStatsBy|TestBridgeStatsRejectsUnknownBy' -count=1 -v
 go test ./bridge -run 'TestGroupCounts|TestNormalizeGroupDimension' -count=1 -v
 ```
+
+## 11. `bridge query --agg` 聚合（T-63 追加）
+
+> 2026-12-20 追加；§1–§10 的编号、正文与默认输出不变。§5 的 `bridge query`
+> 参数表由本节补充聚合标志。
+
+T-62 之后，桥侧的分组维度已经与 NDJSON 对齐，但 `bridge query` 仍只能逐行
+输出事件：想在同一批历史上算 `sum dur` 或按事件分组求 `p95`，必须先把库导出
+再喂给 `query --agg`。T-63 把聚合下推到桥查询，模式和行形状与
+`query --agg` 完全相同：
+
+| 参数 | 取值 | 说明 |
+| --- | --- | --- |
+| `--agg MODE` | `count`、`sum`、`avg`、`p50`、`p90`、`p95`、`p99` | 只输出汇总行；`count` 忽略字段 |
+| `--agg-field KEY` | 字段名，默认 `dur` | `sum`/`avg`/`p50`/`p90`/`p95`/`p99` 要求非空数值字段 |
+| `--group-by DIM` | `level`、`event`、`trace`、`span`、`parent`、`kv:KEY` | 分组维度，键渲染同 `query --agg --group-by` |
+| `--top N` | 整数 | 分组按 value 降序、组名升序后截断；`0` 表示全部 |
+
+依赖规则与 `query` 一致：`--agg-field`/`--group-by`/`--top` 需要 `--agg`，
+`--top` 还需要 `--group-by`；`--raw` 与 `--agg` 互斥。以上校验都在打开数据库
+之前完成，失败时退出码 `1`、stdout 为空。
+
+```bash
+# 历史库上的 p95，按事件分组，导出 CSV
+tracekit bridge query --db ./trace.db --event 'http.*' \
+  --agg p95 --agg-field dur --group-by event --format csv > p95.csv
+
+# 同一批事件的计数，按队列分组（缺键归入 (missing)）
+tracekit bridge query --db ./trace.db --agg count --group-by kv:queue --top 0
+
+# 聚合仍可附带扫描计数：stdout 是汇总行，stderr 一行 JSON
+tracekit bridge query --db ./trace.db --agg sum --agg-field dur --stats
+```
+
+输出格式复用 `query --agg` 的六个格式化器：`jsonl` 每行一个 `aggResult`，
+`json-array` 是一个数组，`csv` 表头固定为
+`agg,field,group_by,group,value,events,samples,skipped`，`text`/`table`/`logfmt`
+与 `query --agg` 逐字节一致。空结果仍输出表头或 `[]`。
+
+`events`/`samples`/`skipped` 的语义与 §2.2 相同：`events` 是过滤命中数（含字段
+缺失），`samples` 是参与计算的数值数，`skipped` 是字段缺失或非数值的事件数，
+不会被当作 0。`--stats` 写出的 `files`/`index_skipped` 恒为 `0`，`lines` 是 SQL
+候选行解码数，`matched` 是交给聚合的行数，与 `bridge query` 的行路径同一组
+计数。
+
+验证命令追加：
+
+```bash
+go test ./cmd/tracekit -run 'TestBridgeQueryAggregate' -count=1 -v
+go test ./bridge -run 'TestAggregate' -count=1 -v
+go test . -run 'TestBridgeAggregate|TestPythonBridgeAggregateParity' -count=1 -v
+```

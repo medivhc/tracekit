@@ -32,6 +32,7 @@ func runBridgeContext(ctx context.Context, args []string, stdout, stderr io.Writ
 Usage:
   tracekit bridge sync  --db FILE --dir DIR [--file SEG] [--from start|end] [--watch]
   tracekit bridge query --db FILE [filter flags] [--limit N] [--format FORMAT] [--raw] [--stats]
+  tracekit bridge query --db FILE [filter flags] [--agg MODE] [--agg-field KEY] [--group-by DIM] [--top N]
   tracekit bridge stats --db FILE [--by level|event|span|trace|parent|kv:KEY|none] [--top N] [--json]
   tracekit bridge info  --db FILE [--json]`)
 	}
@@ -50,6 +51,7 @@ Usage:
 
   tracekit bridge sync  --db FILE --dir DIR [--file SEG] [--from start|end] [--watch]
   tracekit bridge query --db FILE [filter flags] [--limit N] [--format FORMAT] [--raw] [--stats]
+  tracekit bridge query --db FILE [filter flags] [--agg MODE] [--agg-field KEY] [--group-by DIM] [--top N]
   tracekit bridge stats --db FILE [--by level|event|span|trace|parent|kv:KEY|none] [--top N] [--json]
   tracekit bridge info  --db FILE [--json]
 
@@ -59,6 +61,9 @@ segments are tracked separately; a shrunk file is re-ingested from zero.
 query prints normalized JSONL by default; --format selects the same six formats
 as "tracekit query" (json-array/csv are bounded), while --raw preserves the
 original NDJSON line and cannot be combined with --format.
+query --agg reduces the stored rows with the same modes, group keys and row
+shape as "tracekit query --agg" (count|sum|avg|p50|p90|p95|p99); --raw cannot be
+combined with --agg.
 `)
 		return err
 	default:
@@ -227,6 +232,10 @@ func runBridgeQuery(args []string, stdout, stderr io.Writer) error {
 	formatFlag := fs.String("format", "jsonl", "output format: jsonl|json-array|csv|text|table|logfmt")
 	raw := fs.Bool("raw", false, "print the original NDJSON line instead of formatted events")
 	scanStats := fs.Bool("stats", false, "write bridge scan counters as one JSON line to stderr")
+	agg := fs.String("agg", "", "aggregate: "+bridge.AggModes)
+	aggField := fs.String("agg-field", "dur", "numeric kv field for --agg (ignored by count)")
+	groupBy := fs.String("group-by", "", "group aggregates by level|event|trace|span|parent|kv:KEY")
+	top := fs.Int("top", 0, "keep the top N aggregate groups (0 = all)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -234,9 +243,13 @@ func runBridgeQuery(args []string, stdout, stderr io.Writer) error {
 		return errors.New("bridge query: --db is required")
 	}
 	formatSet := false
+	aggFieldSet := false
 	fs.Visit(func(fl *flag.Flag) {
-		if fl.Name == "format" {
+		switch fl.Name {
+		case "format":
 			formatSet = true
+		case "agg-field":
+			aggFieldSet = true
 		}
 	})
 	format, err := normalizeQueryFormat(*formatFlag)
@@ -245,6 +258,40 @@ func runBridgeQuery(args []string, stdout, stderr io.Writer) error {
 	}
 	if *raw && formatSet {
 		return fmt.Errorf("bridge query: --raw cannot be combined with --format %s", quoteDiag(*formatFlag))
+	}
+	// Aggregate flags follow `query --agg` exactly: the dependent flags are
+	// rejected before the database is opened, so a typo never scans rows.
+	aggMode := strings.TrimSpace(*agg)
+	aggGroup := ""
+	if aggMode == "" {
+		if aggFieldSet {
+			return errors.New("bridge query: --agg-field requires --agg")
+		}
+		if *groupBy != "" {
+			return errors.New("bridge query: --group-by requires --agg")
+		}
+		if *top != 0 {
+			return errors.New("bridge query: --top requires --agg")
+		}
+	} else {
+		if *raw {
+			return errors.New("bridge query: --raw cannot be combined with --agg")
+		}
+		if err := validateAgg(aggMode); err != nil {
+			return fmt.Errorf("bridge query: %w", err)
+		}
+		if *top < 0 {
+			return errors.New("bridge query: --top: must be >= 0 (0 = all groups)")
+		}
+		if *top != 0 && strings.TrimSpace(*groupBy) == "" {
+			return errors.New("bridge query: --top requires --group-by")
+		}
+		if aggGroup, err = normalizeGroupBy(*groupBy); err != nil {
+			return fmt.Errorf("bridge query: %w", err)
+		}
+		if aggMode != "count" && strings.TrimSpace(*aggField) == "" {
+			return errors.New("bridge query: --agg-field: field name must not be empty")
+		}
 	}
 	if err := requireBridgeDB("query", *db); err != nil {
 		return err
@@ -260,6 +307,10 @@ func runBridgeQuery(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	defer store.Close()
+
+	if aggMode != "" {
+		return runBridgeAggregate(store, f, aggMode, *aggField, aggGroup, *top, format, *scanStats, stdout, stderr)
+	}
 
 	w := bufio.NewWriterSize(stdout, 64<<10)
 	defer w.Flush()
@@ -293,6 +344,52 @@ func runBridgeQuery(args []string, stdout, stderr io.Writer) error {
 	}
 	if queryErr != nil {
 		return queryErr
+	}
+	return w.Flush()
+}
+
+// runBridgeAggregate reduces the stored rows selected by f with the same modes,
+// grouping keys and row shape as `tracekit query --agg`, so a bridge summary and
+// an NDJSON summary over the same events are comparable field by field. The
+// output goes through writeAggResults, keeping every CLI format identical.
+func runBridgeAggregate(store *bridge.Store, f tracekit.QueryFilter, mode, field,
+	groupBy string, top int, format string, scanStats bool, stdout, stderr io.Writer) error {
+	var (
+		results []bridge.AggResult
+		stats   tracekit.ScanStats
+		err     error
+	)
+	if groupBy == "" {
+		var one bridge.AggResult
+		one, stats, err = store.Aggregate(f, mode, field)
+		results = []bridge.AggResult{one}
+	} else {
+		results, stats, err = store.AggregateGroups(f, mode, field, groupBy, top)
+	}
+	if scanStats {
+		if writeErr := writeQueryScanStats(stderr, stats); writeErr != nil && err == nil {
+			err = writeErr
+		}
+	}
+	if err != nil {
+		return err
+	}
+	rows := make([]aggResult, len(results))
+	for i, res := range results {
+		rows[i] = aggResult{
+			Agg:     res.Agg,
+			Field:   res.Field,
+			GroupBy: res.GroupBy,
+			Group:   res.Group,
+			Events:  res.Events,
+			Samples: res.Samples,
+			Skipped: res.Skipped,
+			Value:   res.Value,
+		}
+	}
+	w := bufio.NewWriterSize(stdout, 64<<10)
+	if err := writeAggResults(w, rows, format, groupBy != ""); err != nil {
+		return err
 	}
 	return w.Flush()
 }

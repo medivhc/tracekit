@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import glob as _glob
 import json
+import math
 import os
 import sqlite3
 import time
@@ -34,14 +35,25 @@ from typing import Any, BinaryIO, Dict, Iterator, List, Optional, Sequence, Tupl
 from ._errors import BridgeError, QueryError
 from ._read import (
     MAX_LINE_BYTES,
+    AggResult,
     Event,
     QueryFilter,
     ScanStats,
+    _AGG_MODES,
+    _AGG_PERCENTILES,
     _coerce_filter,
     _format_kv_value,
+    _group_key,
+    _nearest_rank,
+    _normalize_group_by,
+    _parse_kv_number,
     decode_line,
 )
 from ._schema import wire_id
+
+# AGG_MODES documents the accepted ``Store.aggregate`` modes; it matches
+# ``tracekit query --agg`` and the Go ``bridge.AggModes`` set.
+AGG_MODES = "|".join(_AGG_MODES)
 
 # SchemaVersion is stored in PRAGMA user_version and shared with Go.
 SCHEMA_VERSION = 1
@@ -801,6 +813,74 @@ class Store:
         events = [row.event for row in self._rows(f, filter_kwargs, stats)]
         return events, stats
 
+    def aggregate(
+        self,
+        f: "Union[QueryFilter, str, os.PathLike[str], Sequence[Any], None]" = None,
+        mode: str = "count",
+        field: str = "dur",
+        **filter_kwargs: Any,
+    ) -> "Tuple[AggResult, ScanStats]":
+        """Aggregate the stored rows matching *f*, mirroring Go ``Store.Aggregate``.
+
+        ``mode`` accepts ``count``, ``sum``, ``avg``, ``p50``, ``p90``, ``p95``
+        and ``p99``; ``count`` ignores ``field``. Filters and ``limit`` follow
+        :meth:`rows`, so the reduced set matches ``bridge query`` and the NDJSON
+        path. The returned ``ScanStats`` describes the same pass (``files`` and
+        ``index_skipped`` stay ``0``).
+        """
+        mode, field = _normalize_aggregate(mode, field)
+        result = AggResult(agg=mode, field=field)
+        sums: Dict[str, float] = {"": 0.0}
+        values: Dict[str, List[float]] = {"": []}
+        rows, stats = self.rows_with_stats(f, **filter_kwargs)
+        for row in rows:
+            _fold_aggregate(result, mode, field, sums, values, row.event)
+        _finish_aggregate(result, mode, sums, values)
+        return result, stats
+
+    def aggregate_groups(
+        self,
+        f: "Union[QueryFilter, str, os.PathLike[str], Sequence[Any], None]" = None,
+        mode: str = "count",
+        field: str = "dur",
+        group_by: str = "event",
+        top: int = 0,
+        **filter_kwargs: Any,
+    ) -> "Tuple[List[AggResult], ScanStats]":
+        """Aggregate per group, mirroring Go ``Store.AggregateGroups``.
+
+        ``group_by`` accepts ``level``, ``event``, ``trace``, ``span``,
+        ``parent`` or ``kv:KEY``; keys come from the shared ``_group_key``
+        renderer, so they match ``query --agg --group-by`` and
+        ``group_counts``. Rows sort by value descending then group key ascending
+        and ``top`` > 0 keeps the leading rows.
+        """
+        mode, field = _normalize_aggregate(mode, field)
+        group_by = normalize_aggregate_group_by(group_by)
+        if top < 0:
+            raise BridgeError("top must be >= 0 (0 means all groups)")
+        groups: Dict[str, AggResult] = {}
+        sums: Dict[str, float] = {}
+        values: Dict[str, List[float]] = {}
+        rows, stats = self.rows_with_stats(f, **filter_kwargs)
+        for row in rows:
+            key = _group_key(row.event, group_by)
+            result = groups.get(key)
+            if result is None:
+                result = AggResult(agg=mode, field=field, group_by=group_by,
+                                   group=key)
+                groups[key] = result
+                sums[key] = 0.0
+                values[key] = []
+            _fold_aggregate(result, mode, field, sums, values, row.event)
+        results = list(groups.values())
+        for result in results:
+            _finish_aggregate(result, mode, sums, values)
+        results.sort(key=lambda r: (-r.value, r.group))
+        if top > 0:
+            results = results[:top]
+        return results, stats
+
     def sources(self) -> List[SourceInfo]:
         """Return persisted ingest state for every known segment."""
         conn = self._require_open()
@@ -907,6 +987,78 @@ class Store:
 GROUP_DIMENSIONS = "level|event|span|trace|parent|kv:KEY|none"
 
 
+def _agg_mode_list() -> str:
+    return ", ".join('"%s"' % mode for mode in _AGG_MODES)
+
+
+def normalize_aggregate_mode(mode: str) -> str:
+    """Validate an aggregate mode, mirroring Go ``bridge.NormalizeAggMode``."""
+    mode = (mode or "").strip()
+    if mode in _AGG_MODES:
+        return mode
+    raise BridgeError(
+        "unknown agg %s (want %s)" % (json.dumps(mode), _agg_mode_list()))
+
+
+def normalize_aggregate_group_by(group_by: str) -> str:
+    """Validate an aggregate group dimension.
+
+    Mirrors Go ``bridge.NormalizeAggGroupBy``: an empty dimension is an error
+    because ungrouped aggregates use :meth:`Store.aggregate`.
+    """
+    try:
+        return _normalize_group_by(group_by)
+    except QueryError as exc:
+        raise BridgeError(str(exc)) from exc
+
+
+def _normalize_aggregate(mode: str, field: str) -> "Tuple[str, str]":
+    mode = normalize_aggregate_mode(mode)
+    if mode == "count":
+        return mode, ""
+    field = (field or "").strip()
+    if not field:
+        raise BridgeError(
+            'field must not be empty (for durations use field="dur")')
+    return mode, field
+
+
+def _fold_aggregate(result: AggResult, mode: str, field: str,
+                    sums: Dict[str, float], values: Dict[str, List[float]],
+                    event: Event) -> None:
+    """Fold one event into ``result``; shared by ungrouped/grouped paths."""
+    result.events += 1
+    if mode == "count":
+        result.samples += 1
+        return
+    if field not in event.kv:
+        result.skipped += 1
+        return
+    number = _parse_kv_number(event.kv[field])
+    if number is None or not math.isfinite(number):
+        result.skipped += 1
+        return
+    result.samples += 1
+    sums[result.group] += number
+    if mode in _AGG_PERCENTILES:
+        values[result.group].append(number)
+
+
+def _finish_aggregate(result: AggResult, mode: str,
+                      sums: Dict[str, float],
+                      values: Dict[str, List[float]]) -> None:
+    if mode == "count":
+        result.value = float(result.events)
+    elif mode == "sum":
+        result.value = sums[result.group]
+    elif mode == "avg":
+        result.value = (sums[result.group] / result.samples
+                        if result.samples else 0.0)
+    else:
+        result.value = _nearest_rank(values[result.group],
+                                     _AGG_PERCENTILES[mode])
+
+
 def normalize_group_dimension(dim: str) -> str:
     """Validate a bridge grouping dimension and return its canonical spelling."""
     dim = (dim or "").strip()
@@ -928,11 +1080,14 @@ __all__ = [
     "BridgeError",
     "BridgeStats",
     "DEFAULT_BATCH_SIZE",
+    "AGG_MODES",
     "GROUP_DIMENSIONS",
     "Row",
     "SCHEMA_VERSION",
     "SourceInfo",
     "Store",
     "SyncResult",
+    "normalize_aggregate_group_by",
+    "normalize_aggregate_mode",
     "normalize_group_dimension",
 ]

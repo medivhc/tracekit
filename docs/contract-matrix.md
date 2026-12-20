@@ -366,3 +366,37 @@ go test ./cmd/tracekit -run 'TestBridgeStatsBy|TestBridgeStatsRejectsUnknownBy' 
 go test ./bridge -run 'TestGroupCounts|TestNormalizeGroupDimension' -count=1 -v
 go test . -run 'TestBridgeGroupCountsGoMatchesExpected|TestPythonBridgeGroupCountsParity' -count=1 -v
 ```
+
+## 13. T-63 `bridge query --agg` 聚合契约（追加）
+
+> 2026-12-20 追加；§1–§12 的编号、正文与既有契约不变。§1.2 的桥扫描计数与
+> §12 的桥分组维度由本节补充聚合入口。
+
+T-62 把桥侧分组维度对齐到 NDJSON，但桥只能出计数。T-63 让桥具备与
+`query --agg` 相同的聚合能力，模式集合、行形状与分组键都在两端共享：
+
+| 契约 | Go `bridge.Store` | Python `bridge.Store` | CLI `bridge query` | 共享用例 / 备注 |
+| --- | --- | --- | --- | --- |
+| 模式集合 | `AggModes` = `count\|sum\|avg\|p50\|p90\|p95\|p99` | `AGG_MODES` 同字符串 | `--agg MODE` 同集合 | 与 `query --agg`、Go/Python SDK 聚合入口同一集合 |
+| 不分组聚合 | `Aggregate(f, mode, field)` → `(AggResult, ScanStats, error)` | `aggregate(f=None, mode="count", field="dur", **filters)` → `(AggResult, ScanStats)` | `bridge query --agg MODE` | 空结果仍输出一行（`count` 为 0），与 `query --agg` 一致 |
+| 分组聚合 | `AggregateGroups(f, mode, field, groupBy, top)` → `([]AggResult, ScanStats, error)` | `aggregate_groups(...)` → `(List[AggResult], ScanStats)` | `--group-by DIM --top N` | 排序：value 降序、组名升序；`top` > 0 截断 |
+| 分组维度 | `level`/`event`/`trace`/`span`/`parent`/`kv:KEY` | 同六项 | 同六项 | 与 §12、`stats --by`、`query --agg --group-by` 同一渲染器（`internal/agg` / `_group_key`） |
+| 行形状 | `AggResult` 八字段，`count` 时 `Field` 为空 | 复用 `_read.AggResult`，`to_dict()` 同形 | 六个格式化器输出同一行 | `jsonl`/`json-array`/`csv`/`text`/`table`/`logfmt` 与 `query --agg` 逐字节一致 |
+| 过滤与 limit | 复用 `QueryWithStats`：SQL 下推时间窗/级别/精确事件名/id/`levels`，`kv` 与 glob 走 `MatchEvent` | 复用 `_rows`：同一套下推与 `QueryFilter.match` | 过滤标志同 `query`（§1） | `f.Limit` 达到命中上限即停止，聚合只看已交付行 |
+| 计数语义 | `events` 命中数（含字段缺失）、`samples` 参与计算数、`skipped` 缺失/非数值 | 同 | 同 | `skipped` 不计为 0 样本；空样本 `value=0` |
+| 扫描计数 | `ScanStats`：`files`/`index_skipped` 为 0，`lines` 候选行解码数，`bad_lines` 解码失败数，`matched` 交付行数 | 同 | `--stats` 写 stderr 一行同 schema JSON | 与 §1.2 桥行路径同一组计数 |
+| 参数校验 | 未知模式/空字段/空或未知分组维度/`kv:` 缺键/负 `top` 返回错误 | 抛 `BridgeError`，同文案 | 打开数据库前失败，stdout 为空；`--raw` 与 `--agg` 互斥 | `--agg-field`/`--group-by`/`--top` 需要 `--agg`，`--top` 还需 `--group-by` |
+| 与 NDJSON 一致 | `bridge query --agg` 对同一批事件与 `query --agg` 逐字节一致 | `aggregate` vs `aggregate_groups`（NDJSON）同形 | 同 | `TestBridgeQueryAggregateMatchesNDJSONQuery`、`TestBridgeAggregateMatchesNDJSONAggregate`、`TestPythonBridgeAggregateParity` |
+
+`bridge stats --by DIM` 仍是纯计数入口，`bridge query --agg` 是汇总入口；
+两者不互相替代，也不改变 `bridge stats` 的默认输出。NDJSON `v:1`、SQLite
+schema v1、`bridge query` 的默认 JSONL 输出与 `baseline.json` 均不变。
+
+验证命令追加：
+
+```bash
+go test ./bridge -run 'TestAggregate' -count=1 -v
+go test ./cmd/tracekit -run 'TestBridgeQueryAggregate' -count=1 -v
+go test . -run 'TestBridgeAggregate|TestPythonBridgeAggregateParity' -count=1 -v
+PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -t sdk/python -p 'test_bridge_aggregate.py' -v
+```

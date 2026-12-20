@@ -11,6 +11,35 @@ version and remains `1`.
 
 ### Added
 
+- 桥聚合对齐（T-63）：`bridge query` 原先只能逐行输出事件，算 `sum dur` 或按
+  事件分组求 `p95` 必须先导出再交给 `query --agg`。新增 `bridge/agg.go` 的
+  `AggModes`/`NormalizeAggMode`/`NormalizeAggGroupBy`/`AggResult`/
+  `Store.Aggregate`/`Store.AggregateGroups`：模式集合
+  `count|sum|avg|p50|p90|p95|p99` 与 `query --agg` 相同，实现直接复用
+  `QueryWithStats` 的行路径（SQL 下推 + `tracekit.MatchEvent`），因此过滤、
+  `limit` 与 `ScanStats` 语义不需要第二套实现；分组键复用 `internal/agg` 的
+  `GroupKey`/`KVGroupKey`/`NumericValue`/`NearestRank`，与 `stats --by`、
+  `query --agg --group-by` 逐字节一致。CLI `bridge query` 接受
+  `--agg`/`--agg-field`/`--group-by`/`--top`，依赖校验同 `query`（`--raw` 与
+  `--agg` 互斥，非法模式/空字段/空或未知维度/负 `--top` 在打开数据库前失败），
+  输出复用 `writeAggResults` 的六个格式化器，与 `query --agg` 逐字节一致。
+  Python `tracekit_embed.bridge.Store` 新增
+  `aggregate`/`aggregate_groups`/`AGG_MODES`/
+  `normalize_aggregate_mode`/`normalize_aggregate_group_by`，复用 `_read` 的
+  `AggResult`、`_group_key`、`_parse_kv_number`、`_nearest_rank`，`__all__`
+  同步导出。新增 `bridge/agg_test.go`、`cmd/tracekit/bridge_agg_test.go`
+  （11 组与 `query --agg` 的 stdout parity）、`t63_agg_parity_test.go`
+  （Go 固定期望 + 与 NDJSON 独立聚合逐行 parity）、
+  `t63_py_agg_parity_test.go`（Python 子进程逐行 parity，kv 语料含布尔/浮点/
+  带空格字符串，已用变异验证）、`sdk/python/tests/test_bridge_aggregate.py`，
+  以及 `bridge/agg_bench_test.go` 的 `BenchmarkBridgeAggregate`（20k 事件，
+  `count` 130 ms / `sum` 121 ms / `avg` 126 ms / `p95` 126 ms）与
+  `BenchmarkBridgeAggregateGroups`（六维度 115–148 ms，见
+  `docs/benchmarks.md` §48）。文档追加 `docs/api-reference/cli.md` §11、
+  `docs/p5-bridge.md` §12、`docs/python-sdk/bridge.md` §10、
+  `docs/api-reference/python.md` §13、`docs/contract-matrix.md` §13、
+  `docs/ROADMAP.md` §12；不改变 NDJSON `v:1`、SQLite schema v1、既有查询/
+  导出语义或 `baseline.json`。
 - 桥接分组维度对齐（T-62）：`bridge stats --by` 原先只接受
   `level|event|none`，而 NDJSON 侧 `stats --by` 在 T-61 已扩展到
   `level|event|span|trace|parent|kv:KEY|none`。新增 `bridge/group.go` 的

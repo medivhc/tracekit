@@ -317,3 +317,53 @@ go test ./bridge -run 'TestGroupCounts|TestNormalizeGroupDimension' -count=1 -v
 go test . -run 'TestBridgeGroupCountsGoMatchesExpected|TestPythonBridgeGroupCountsParity' -count=1 -v
 (cd sdk/python && python3 -m unittest tests.test_bridge_group_counts -v)
 ```
+
+## 12. 聚合（T-63 追加）
+
+> 2026-12-20 追加；§1–§11 的编号与正文不变。§6 的查询语义与 §11 的分组维度
+> 由本节补充聚合入口。
+
+T-62 让 `bridge stats --by` 与 NDJSON `stats --by` 对齐，但桥侧只能出计数。
+要算 `sum dur`、`avg` 或 `p95`，调用方原先必须先导出再交给
+`tracekit query --agg`。T-63 在 Go/Python 桥和 CLI 上补同一套聚合：
+
+| 入口 | 形态 | 说明 |
+| --- | --- | --- |
+| Go `Store.Aggregate(f, mode, field)` | `(AggResult, ScanStats, error)` | 不分组的单行汇总 |
+| Go `Store.AggregateGroups(f, mode, field, groupBy, top)` | `([]AggResult, ScanStats, error)` | 分组汇总，value 降序、组名升序 |
+| Python `Store.aggregate(f=None, mode="count", field="dur", **filters)` | `(AggResult, ScanStats)` | 与 Go 同模式、同字段语义 |
+| Python `Store.aggregate_groups(...)` | `(List[AggResult], ScanStats)` | 与 Go 同分组维度与排序 |
+| CLI `bridge query --agg ...` | stdout 汇总行 | 复用 `query --agg` 的六个格式化器 |
+
+模式集合固定为 `count|sum|avg|p50|p90|p95|p99`（`bridge.AggModes`、
+Python `AGG_MODES`），与 `query --agg`、Go/Python SDK 的聚合入口一致。
+`AggResult` 的 JSON 形状与 `query --agg` 的行相同：
+`agg`/`field`/`group_by`/`group`/`events`/`samples`/`skipped`/`value`；
+`count` 模式把 `field` 留空。
+
+聚合走与 `bridge query` 完全相同的行路径：SQL 侧仍只下推时间窗、级别、
+精确事件名与 id/`levels`，`kv` 过滤与 glob 在解码后由 `tracekit.MatchEvent`
+判定，`f.Limit` 在命中数达到上限时停止。因此同一批事件的
+`bridge query --agg` 与 `query --agg` 的汇总行逐字节一致，桥侧不需要另一套
+匹配实现。
+
+分组键复用 `internal/agg`：`level`/`event`/`trace`/`span`/`parent` 由事件字段
+渲染（id 走 `tkwire.FormatID`），`kv:KEY` 走 `agg.KVGroupKey`（缺键
+`(missing)`，数字保留字面量）。这与 `stats --by`、`query --agg --group-by`
+是同一个渲染器，所以三方键逐字节一致。Python 侧对应 `_group_key`，同一套规则。
+
+非法参数在打开数据库之前失败：未知模式、空字段、空/未知分组维度、
+`kv:` 缺键、负 `--top` 均报错且 stdout 为空；Python 抛 `BridgeError`。
+
+聚合的 `ScanStats` 与行路径同义：`files`/`index_skipped` 恒为 `0`（桥不扫描
+分段），`lines` 是 SQL 候选行解码数，`bad_lines` 是库内无法解码的 raw 行，
+`matched` 是交给聚合的行数。
+
+验证命令：
+
+```bash
+go test ./bridge -run 'TestAggregate' -count=1 -v
+go test ./cmd/tracekit -run 'TestBridgeQueryAggregate' -count=1 -v
+go test . -run 'TestBridgeAggregate|TestPythonBridgeAggregateParity' -count=1 -v
+(cd sdk/python && python3 -m unittest tests.test_bridge_aggregate -v)
+```
