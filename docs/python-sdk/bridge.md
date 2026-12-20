@@ -298,3 +298,68 @@ with Store("./trace.db") as store:
 PYTHONPATH=sdk/python python3 -m unittest tests.test_bridge_aggregate -v
 go test . -run 'TestPythonBridgeAggregateParity|TestBridgeAggregateGoMatchesExpected' -count=1 -v
 ```
+
+## 11. 保留与清理（T-64 追加）
+
+> 2026-12-20 追加；§1–§10 的编号与正文不变。§3 的写入入口与 §10 的聚合由
+> 本节补一条写路径：保留策略。
+
+T-63 之前 Python 侧要执行保留策略只能 `store.conn.execute("DELETE ...")`
+再 `VACUUM`，或者绕到 `sqlite3` 命令行。T-64 增加 `Store.prune`，谓词、计数与
+`ingest_state` 策略与 Go `bridge.Store.Prune`、CLI `tracekit bridge prune`
+完全一致：
+
+```python
+from tracekit_embed.bridge import Store
+
+with Store("./trace.db") as store:
+    # 先预演：计数与真实执行一致，数据库不变
+    plan = store.prune(before="2026-11-20", dry_run=True)
+    print(plan.events_deleted, plan.events_before, plan.events_after)
+
+    # 保留最近 30 天并回收磁盘
+    result = store.prune(before_ns=now_ns - 30 * 86400 * 10**9, vacuum=True)
+    print(result.to_dict())
+
+    # 只清某个已删除分段的历史，并清掉它的 ingest_state 行
+    store.prune(sources=["/var/log/tracekit/old.ndjson"],
+                drop_empty_sources=True)
+```
+
+| 参数 | 类型 | 说明 |
+| --- | --- | --- |
+| `before_ns` | `Optional[int]`，默认 `None` | 删除 `ts_ns < before_ns` 的事件（纳秒，严格小于）；`None` 表示未设置，`0` 是真实的纪元边界 |
+| `before` | 任意 `parse_time` 接受的值 | `before_ns` 的便捷形式：RFC3339/date/unix/`datetime`/相对时长 |
+| `sources` | `Sequence[str]` | 只删这些 source 的事件；未知或空串抛 `BridgeError` |
+| `drop_empty_sources` | `bool` | 顺带删除已无事件的 `ingest_state` 行 |
+| `vacuum` | `bool` | 删除提交后执行 `VACUUM` |
+| `dry_run` | `bool` | 只计数，不改数据 |
+
+返回 `PruneResult`，字段为 `events_deleted`/`events_before`/`events_after`/
+`sources_deleted`/`sources_before`/`sources_after`/`vacuumed`/`dry_run`，
+`to_dict()` 用同名 snake_case 键。
+
+语义与 Go 侧逐条对应：
+
+- **时间界严格小于**：`ts_ns == before_ns` 的事件保留。
+- **默认保留 `ingest_state`**：offset 不变，所以下一次 `sync` 不会重读保留的
+  历史，也不会把删掉的行重新灌回来。
+- **`drop_empty_sources` 才清 source 行**：只删已经没有事件的 source。
+- **`vacuum` 在 `COMMIT` 之后执行**：`VACUUM` 不能在事务里跑；失败会抛
+  `BridgeError`，但删除已经提交。
+- **`before_ns` 与 `before` 互斥**：同时给抛 `BridgeError`。
+- **`before_ns=None` 才是“无时间界”**：`before_ns=0` 会删掉纪元之前的事件（即
+  0 行），不会退化成“不设界”。旧写法若用 `0` 当默认值，
+  `prune(before_ns=0, sources=[...])` 会删掉整个分段。
+- **三者全空抛 `BridgeError`**：破坏性操作不接受“什么都不指定”。
+- **走写路径**：内部用 `BEGIN IMMEDIATE`，仍受“同一数据库只跑一个写者”约束。
+
+验证命令追加：
+
+```bash
+PYTHONPATH=sdk/python python3 -m unittest tests.test_bridge_prune -v
+go test . -run 'TestPrune' -count=1 -v
+```
+
+细节、CLI 与基准见 [SQLite 桥 §13](../p5-bridge.md) 与
+[CLI 参考 §12](../api-reference/cli.md)。

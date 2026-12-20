@@ -676,3 +676,62 @@ NDJSON `v:1`、公开 API、输出/统计语义与 `baseline.json` 不变。
 - 不改变 `bridge stats` 的计数入口与默认 `--by event` 输出，不合并
   `stats`/`query --agg` 两个子命令。
 - 不新增 CLI 子命令，不更新 `baseline.json`，不改热路径。
+
+## 13. T-64 迭代：`bridge prune` 保留与清理（2026-12-20 追加）
+
+**目标版本**：v0.5.x（CLI/SDK 加法，不改变运行时、schema 与既有输出）。
+
+### 13.1 交付物
+
+- `bridge/prune.go` 新增 `PruneOptions`/`PruneResult`/`Store.Prune`：时间界
+  （`ts_ns < BeforeNS`，严格小于）、按 `Sources` 限制、`DropEmptySources`、
+  `Vacuum`、`DryRun` 五个维度；谓词由 `pruneWhere` 统一生成，`COUNT` 与
+  `DELETE` 共用，因此 dry-run 与真实执行不可能对“哪些行命中”产生分歧。
+  `resolvePruneSources` 把拼错的 source 变成错误而不是“删 0 行”。
+  `PruneOptions.HasBefore`（Python `before_ns` 默认 `None`）把“未设时间界”与
+  “时间界是 1970-01-01”分开，否则 `--before 1970-01-01T00:00:00Z --source SEG`
+  会把“删 0 行”误读成“不设界”并删掉整段。
+- `cmd/tracekit/bridge_prune.go` 新增 `bridge prune` 子命令：`--db`、`--before
+  TIME`、`--keep D`、`--source SEG`、`--drop-empty-sources`、`--vacuum`、
+  `--dry-run`、`--json`；所有参数在 `bridge.Open` 之前校验，缺库/非法时间/
+  未知 source 退出码 `1` 且 stdout 为空。`--keep` 复用 `parseAgo`，`--before`
+  复用 `parseCLITime`，与 `query --last`/`--since` 同一套时间解析。
+- Python `sdk/python/tracekit_embed/bridge.py` 新增 `PruneResult` 与
+  `Store.prune`，`_prune_where`/`_prune_sources`/`_prune_before_ns` 与 Go
+  同谓词、同计数、同 `ingest_state` 策略；写路径用 `BEGIN IMMEDIATE`，
+  `__all__` 同步导出。
+- 顶层 usage 与 `bridge` 子命令列表补上 `prune`（此前 `tracekit help` 仍只写
+  `sync|query|stats|info`）。
+- 测试：`bridge/prune_test.go`（严格边界、显式纪元界删 0 行、dry-run 与真实
+  计数一致、source 过滤、offset 保留后重 sync 不回灌、清空 source + VACUUM、
+  空/负参数）、
+  `cmd/tracekit/bridge_prune_test.go`（CLI 计数、`--dry-run`/`--json`、
+  source/清空/VACUUM、开库前校验、未知 source 不改数据、帮助与 usage 文本）、
+  `t64_prune_parity_test.go`（Go 与 Python 对同一库的 dry-run 计数与真实保留
+  行一致）、`sdk/python/tests/test_bridge_prune.py`（12 例，含纪元界 4 例）。
+- 基准：`bridge/prune_bench_test.go` 的 `BenchmarkPruneDryRun`、
+  `BenchmarkPruneDelete`、`BenchmarkPruneDeleteVacuum`（4 source × 5000 事件、
+  删最旧一半），并用 `TestPruneBenchWorkloadDeletesHalf` 钉住语料。
+- 文档：`docs/api-reference/cli.md` §12、`docs/p5-bridge.md` §13（并给 §7 的
+  两条手工 SQL 加上指向）、`docs/python-sdk/bridge.md` §11、
+  `docs/api-reference/python.md` §14、`docs/contract-matrix.md` §14、
+  `docs/benchmarks.md` §49、本页 §13 与 `CHANGELOG.md` 追加记录。
+
+### 13.2 验收标准
+
+- 兼容性：`bridge query/stats/info`、`sync`、`stats`、`query`、`tail` 输出
+  全部不变；NDJSON `v:1`、SQLite schema v1 与 `baseline.json` 不变。
+- 一致性：同一库同一参数下 Go `Prune` 与 Python `prune` 的 dry-run 计数逐项
+  相同，真实执行的保留行逐条相同；`--dry-run` 与真实执行的 `before`/`deleted`
+  计数相同。
+- 安全性：未知/空白 source、负时间界、无任何删除条件均报错；参数错误不创建
+  数据库；默认不删 `ingest_state`，重 sync 不回灌已删事件。
+- 回归：`go build ./...`、`go vet ./...`、`go test ./... -count=1`、
+  Python `unittest discover` 与 `./scripts/verify-docs.sh` 全绿。
+
+### 13.3 非目标
+
+- 不改变 schema（仍 v1）、不加新索引、不做后台自动保留任务。
+- 不提供按事件名/级别/`kv` 删除：保留策略只按时间与 source 表达。
+- 不改 NDJSON 分段本身：`prune` 只动 SQLite 历史。
+- 不合并 `bridge prune` 与 `bridge sync`，也不让 `sync` 隐式执行保留。

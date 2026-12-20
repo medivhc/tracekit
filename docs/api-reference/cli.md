@@ -10,7 +10,7 @@ tracekit query   [flags] [segment.ndjson ...]
 tracekit index   [flags]
 tracekit stats   [flags]
 tracekit tail    [flags]
-tracekit bridge  sync|query|stats|info [flags]
+tracekit bridge  sync|query|stats|prune|info [flags]
 tracekit version
 ```
 
@@ -182,6 +182,7 @@ SQLite 历史库路径：NDJSON 增量落入 SQLite，过滤语法与 NDJSON 查
 | `bridge sync` | `--db FILE`、`--dir DIR`/`--file SEG`、`--from start\|end`、`--watch`、`--interval D`、`--batch N`、`--json`、`--quiet` |
 | `bridge query` | `--db FILE`、选择参数（§1）、`--limit N`、`--format FORMAT`、`--raw`、`--stats`；默认 JSONL，支持与 `query` 相同的六种格式，`--raw` 原样输出入库 NDJSON 行 |
 | `bridge stats` | `--db FILE`、`--by level\|event\|none`、`--top N`、`--json` |
+| `bridge prune` | `--db FILE`、`--before TIME`/`--keep D`、`--source SEG`、`--drop-empty-sources`、`--vacuum`、`--dry-run`、`--json` |
 | `bridge info` | `--db FILE`、`--json`（每个源文件的 offset、插入数、截断标记） |
 
 `bridge query --format` 接受与 `query --format` 相同的六种格式和别名
@@ -368,4 +369,76 @@ tracekit bridge query --db ./trace.db --agg sum --agg-field dur --stats
 go test ./cmd/tracekit -run 'TestBridgeQueryAggregate' -count=1 -v
 go test ./bridge -run 'TestAggregate' -count=1 -v
 go test . -run 'TestBridgeAggregate|TestPythonBridgeAggregateParity' -count=1 -v
+```
+
+## 12. `bridge prune` 保留与清理（T-64 追加）
+
+> 2026-12-20 追加；§1–§11 的编号、正文与默认输出不变。§5 的子命令表已补
+> `bridge prune` 一行，本节给出完整参数与语义。
+
+§5 之前只描述 `sync`/`query`/`stats`/`info` 四个子命令；保留策略写在
+[SQLite 桥 §7](../p5-bridge.md) 里，形式是手写 `DELETE` + `VACUUM` SQL。T-64 把它
+做成子命令，参数与 Go `bridge.PruneOptions`、Python `Store.prune` 一一对应。
+
+| 参数 | 取值 | 说明 |
+| --- | --- | --- |
+| `--db FILE` | 路径 | 必填；数据库必须已存在（只有 `sync` 会创建） |
+| `--before TIME` | RFC3339、`2006-01-02`、Unix 秒/纳秒、相对时长 | 删除 `ts_ns < TIME` 的事件，边界那一刻保留；显式 `1970-01-01T00:00:00Z` 是真实边界（删 0 行） |
+| `--keep D` | 时长（`720h`、`30m`） | `--before now-D` 的简写，读一次时钟 |
+| `--source SEG` | 已入库的分段路径，可重复/逗号分隔 | 只删这些 source 的事件；未知路径报错 |
+| `--drop-empty-sources` | 布尔 | 顺带删除已无事件的 `ingest_state` 行 |
+| `--vacuum` | 布尔 | 删除提交后执行 `VACUUM`，把空闲页还给文件系统 |
+| `--dry-run` | 布尔 | 只计数，不改数据 |
+| `--json` | 布尔 | 输出一个 JSON 对象 |
+
+`--before` 与 `--keep` 互斥；两者都不给时必须给 `--source` 或
+`--drop-empty-sources`，否则报“没有可做的事”。所有参数校验都在打开数据库之前
+完成：缺 `--db`、非法时间、未知 `--source` 都以退出码 `1` 失败且 stdout 为空，
+不会顺手创建一个空库。
+
+```bash
+# 保留最近 30 天并回收磁盘
+tracekit bridge prune --db ./trace.db --keep 720h --vacuum
+
+# 先预演：stdout 与真实执行同样的计数，数据库不变
+tracekit bridge prune --db ./trace.db --before 2026-11-20 --dry-run
+
+# 只清某个已删除分段的历史，再清掉它的 ingest_state 行
+tracekit bridge prune --db ./trace.db --source /var/log/tracekit/old.ndjson --drop-empty-sources
+```
+
+文本输出逐行 `键\t值`：
+
+```text
+db	./trace.db
+before	2026-11-20T00:00:00Z
+events	deleted 1 of 3 (remaining 2)
+ingest_state	deleted 1 of 2 (remaining 1)
+vacuum	done
+```
+
+`--dry-run` 把 `deleted` 换成 `would delete` 并追加 `dry_run\ttrue`；`--vacuum`
+成功才输出 `vacuum\tdone`；没给 `--drop-empty-sources` 时不输出 `ingest_state`
+行。`--json` 输出 `EventsDeleted`/`EventsBefore`/`EventsAfter`/`SourcesDeleted`/
+`SourcesBefore`/`SourcesAfter`/`Vacuumed`/`DryRun` 与 `before_ns`，与
+`bridge stats --json` 的字段名风格一致。
+
+语义要点（完整说明见 [SQLite 桥 §13](../p5-bridge.md)）：
+
+- **默认不动 `ingest_state`**：offset 保留，下一次 `sync` 既不重读保留的历史，
+  也不会把删掉的行重新灌回来。
+- **`--drop-empty-sources` 才清 source 行**：只删已经没有事件的 source。
+- **`--vacuum` 在事务提交后执行**：`VACUUM` 不能在事务里跑；失败会报错，但删除
+  已持久化。
+- **`--dry-run` 与真实执行的 `before`/`deleted` 计数相同**，`remaining` 是预测值。
+- **显式纪元界不会被当成“没给界”**：`--before 1970-01-01T00:00:00Z` 删 0 行，
+  即使同时给了 `--source`；省略 `--before` 且只给 `--source` 才表示“删该分段
+  全部事件”。
+
+验证命令追加：
+
+```bash
+go test ./cmd/tracekit -run 'TestBridgePrune|TestTopLevelUsageListsPrune' -count=1 -v
+go test ./bridge -run 'TestPrune' -count=1 -v
+go test . -run 'TestPrune' -count=1 -v
 ```

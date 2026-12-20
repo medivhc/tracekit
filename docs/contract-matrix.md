@@ -400,3 +400,46 @@ go test ./cmd/tracekit -run 'TestBridgeQueryAggregate' -count=1 -v
 go test . -run 'TestBridgeAggregate|TestPythonBridgeAggregateParity' -count=1 -v
 PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -t sdk/python -p 'test_bridge_aggregate.py' -v
 ```
+
+## 14. T-64 `bridge prune` 保留契约（追加）
+
+> 2026-12-20 追加；§1–§13 的编号与既有契约不变。§1.2 的桥扫描计数、§12 的
+> 分组维度与 §13 的聚合入口都不受影响；本节补保留/清理这一条写路径。
+
+T-63 之前，保留策略只存在于 `docs/p5-bridge.md` §7 的手写 SQL 里：时间换算靠
+调用方，dry-run 靠手工 `SELECT COUNT(*)`，而 `DELETE FROM ingest_state` 与
+`DELETE FROM events` 两条语句的顺序/范围全靠人记。T-64 把两条语句收敛为一份
+共享实现，Go 桥、Python 桥与 CLI 用同一谓词、同一计数、同一 `ingest_state`
+策略。
+
+| 契约 | Go `bridge.Store.Prune` | Python `Store.prune` | CLI `bridge prune` | 共享用例 / 备注 |
+| --- | --- | --- | --- | --- |
+| 时间界 | `PruneOptions.BeforeNS` + `HasBefore`，`ts_ns < BeforeNS` 删除 | `before_ns=`（纳秒；`None` 才是未设置）或 `before=`（绝对时间） | `--before TIME` / `--keep D` | 严格小于：边界那一刻保留，与 `--since` 的闭区间互补 |
+| 显式纪元界 | `BeforeNS: 0, HasBefore: true` 删 0 行 | `before_ns=0` 删 0 行 | `--before 1970-01-01T00:00:00Z` 删 0 行 | 显式 0 不得退化成“无时间界”，否则配合 source 会删整段 |
+| 时间解析 | 调用方给纳秒 | `before` 走 `_read.parse_time`（RFC3339/date/unix/相对时长） | `--before` 走 `parseCLITime`，`--keep` 走 `parseAgo` | 非法时间在打开数据库前失败 |
+| source 过滤 | `Sources []string`，空表示全部 | `sources=`，空表示全部 | `--source SEG`（可重复/逗号分隔） | 未知或空 source 报错，避免“删 0 行但以为成功” |
+| 清空 source | `DropEmptySources bool` | `drop_empty_sources=` | `--drop-empty-sources` | 只删已无事件的 `ingest_state` 行，等价 §7 第二条 SQL |
+| VACUUM | `Vacuum bool`，事务提交后执行 | `vacuum=`，`COMMIT` 后执行 | `--vacuum` | `VACUUM` 不能在事务内；失败报错但删除已持久化 |
+| dry-run | `DryRun bool`，只计数 | `dry_run=`，只计数 | `--dry-run` | `before`/`deleted` 与真实执行相同，`after` 是预测值 |
+| 计数 | `PruneResult`：`EventsBefore/After/Deleted`、`SourcesBefore/After/Deleted`、`Vacuumed`、`DryRun` | 同八字段，`to_dict()` snake_case | 文本 `键\t值`；`--json` PascalCase + `before_ns` | 跨语言按语义对齐，不按 JSON 键名对齐 |
+| 空参数 | 零值 `PruneOptions` 返回错误 | 无 `before_ns`/`sources`/`drop_empty_sources` 抛 `BridgeError` | 无任何删除条件时退出码 `1` | 破坏性操作不接受“什么都不指定” |
+| 负时间界 | `BeforeNS < 0` 返回错误 | `before_ns < 0` 抛 `BridgeError` | 由时间解析保证非负 | 避免误用负偏移 |
+| `ingest_state` 策略 | 默认保留；`DropEmptySources` 才删 | 同 | 同 | offset 保留 ⇒ 重新 sync 不回灌已删行 |
+| 单写者 | 走写路径，与 `sync` 同样串行 | 同（`BEGIN IMMEDIATE`） | 同 | 多 `query` 仍可并行 |
+| schema 与输出 | 不改 schema、不加索引 | 同 | `bridge query/stats/info` 输出不变 | NDJSON `v:1`、SQLite schema v1、`baseline.json` 不变 |
+
+`bridge prune` 是**破坏性**子命令，因此与其它子命令的两点差异是有意的：
+
+1. 只有 `sync` 会创建数据库；`prune` 与 `query`/`stats`/`info` 一样要求文件已
+   存在，拼错路径不会留下一个空库。
+2. 参数校验全部在 `bridge.Open` 之前完成，失败时 stdout 为空、退出码 `1`，
+   与 §0 的退出码契约一致。
+
+验证命令追加：
+
+```bash
+go test ./bridge -run 'TestPrune' -count=1 -v
+go test ./cmd/tracekit -run 'TestBridgePrune|TestTopLevelUsageListsPrune' -count=1 -v
+go test . -run 'TestPrune' -count=1 -v
+PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -t sdk/python -p 'test_bridge_prune.py' -v
+```

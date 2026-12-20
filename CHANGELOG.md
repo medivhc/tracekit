@@ -11,6 +11,42 @@ version and remains `1`.
 
 ### Added
 
+- 桥保留与清理（T-64）：保留策略此前只存在于 `docs/p5-bridge.md` §7 的手写
+  `DELETE FROM events ...` + `VACUUM` 与 `DELETE FROM ingest_state ...` 两条
+  SQL 里，dry-run 要自己 `SELECT COUNT(*)` 预演，`ingest_state` 删错会让历史
+  分段被重新灌回。新增 `bridge/prune.go` 的 `PruneOptions`/`PruneResult`/
+  `Store.Prune`：时间界（`ts_ns < BeforeNS`，严格小于，边界那一刻保留）、
+  按 `Sources` 限制、`DropEmptySources`、`Vacuum`、`DryRun` 五个维度，谓词由
+  `pruneWhere` 统一生成并被 `COUNT`/`DELETE` 共用，所以 dry-run 与真实执行
+  不可能对命中行产生分歧；`resolvePruneSources` 把拼错的 source 变成错误而
+  不是“删 0 行”。CLI 新增 `bridge prune --db FILE [--before TIME | --keep D]
+  [--source SEG] [--drop-empty-sources] [--vacuum] [--dry-run] [--json]`，参数
+  全部在 `bridge.Open` 之前校验（缺库、非法时间、未知 source 退出码 `1` 且
+  stdout 为空，不会顺手建库），`--keep` 复用 `parseAgo`、`--before` 复用
+  `parseCLITime`，与 `query --last`/`--since` 同一套时间解析；顶层 usage 与
+  `bridge` 子命令列表补上 `prune`（此前 `tracekit help` 仍写
+  `sync|query|stats|info`）。Python
+  `tracekit_embed.bridge.Store.prune(before_ns=…, before=…, sources=…,
+  drop_empty_sources=…, vacuum=…, dry_run=…)` 返回 `PruneResult`，用
+  `BEGIN IMMEDIATE` 走写路径，与 Go 同谓词、同计数、同 `ingest_state` 策略，
+  `__all__` 同步导出。默认只删事件、保留 `ingest_state` offset，因此重 sync
+  既不重读保留的历史也不会把删掉的行灌回来；只有 `--drop-empty-sources`/
+  `drop_empty_sources` 才清 source 行。`PruneOptions.HasBefore`（Python
+  `before_ns` 默认改为 `None`）把“未设时间界”与“时间界是 1970-01-01”分开：
+  此前 `--before 1970-01-01T00:00:00Z --source SEG` 会因 `BeforeNS == 0` 被当成
+  “不设界”而删掉整个分段，现在删 0 行。新增 `bridge/prune_test.go`、
+  `cmd/tracekit/bridge_prune_test.go`、`t64_prune_parity_test.go`（Go 与
+  Python 对同一库的 6 组 dry-run 计数逐项相同、真实执行保留行逐条相同）、
+  `sdk/python/tests/test_bridge_prune.py`（12 例，含纪元界 4 例），以及
+  `bridge/prune_bench_test.go`
+  的 `BenchmarkPruneDryRun`（0.41–0.75 ms）、`BenchmarkPruneDelete`（删
+  10000 行 59–127 ms）、`BenchmarkPruneDeleteVacuum`（71–145 ms），
+  并用 `TestPruneBenchWorkloadDeletesHalf` 钉住 20000 行删一半的语料（见
+  `docs/benchmarks.md` §49）。文档追加 `docs/api-reference/cli.md` §12、
+  `docs/p5-bridge.md` §13（§7 两条手工 SQL 加指向）、
+  `docs/python-sdk/bridge.md` §11、`docs/api-reference/python.md` §14、
+  `docs/contract-matrix.md` §14、`docs/ROADMAP.md` §13；不改变 NDJSON
+  `v:1`、SQLite schema v1、既有查询/导出/聚合语义或 `baseline.json`。
 - 桥聚合对齐（T-63）：`bridge query` 原先只能逐行输出事件，算 `sum dur` 或按
   事件分组求 `p95` 必须先导出再交给 `query --agg`。新增 `bridge/agg.go` 的
   `AggModes`/`NormalizeAggMode`/`NormalizeAggGroupBy`/`AggResult`/

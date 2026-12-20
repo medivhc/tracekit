@@ -231,11 +231,17 @@ Python `tracekit_embed.bridge.Store`（T-47）复用同一 schema、offset 与�
   ```
 
   只增不删时，磁盘约 **557 B/事件**（含 raw、kv 副本与 5 个索引）。
+  T-64 起同样的策略有内建入口，不必再手写 SQL：
+  `tracekit bridge prune --db ./trace.db --keep 720h --vacuum`，或 SDK 的
+  `Store.Prune`/`Store.prune`。见 [§13 保留与清理](#13-保留与清理t-64-追加)。
 - **清理已删除分段**：`info` 会保留历史 source 行；可手工清理：
 
   ```sql
   DELETE FROM ingest_state WHERE source NOT IN (SELECT DISTINCT source FROM events);
   ```
+
+  T-64 起用 `tracekit bridge prune --db ./trace.db --drop-empty-sources` 完成
+  同一件事（只删已无事件的 source 行，仍有事件的分段 offset 保留）。
 
 - **并发**：同一数据库只跑一个 `sync` 进程；多个 `query/stats` 可并行。
   SQLite 不适合 NFS/网络盘，桥目录应放本地盘。
@@ -269,6 +275,14 @@ batch 调优与磁盘占用见 [`docs/benchmarks.md`](benchmarks.md) §6 与 §3
 | `TestBridgeQueryFormatsMatchQueryOutput` | CLI `bridge query --format` 六种格式/空结果与 `query` 逐字节一致、别名与默认值、`--raw` 保留原始行、冲突校验与格式化 `--stats` |
 | `TestBridgeWatchFollowsAppends` | `--watch` 跟随追加并可取消 |
 | `TestBridgeRequiresFlags` | 缺参数/未知子命令报错 |
+| `TestPruneBeforeBoundIsStrict` / `TestPruneDryRunChangesNothing` | 严格时间边界、dry-run 与真实执行计数一致且不改数据 |
+| `TestPruneSourceFilterAndUnknownSource` | 按 source 限制删除；未知/空 source 报错 |
+| `TestPruneKeepsOffsetsSoResyncDoesNotResurrect` | 保留 `ingest_state`，重新 sync 不回灌已删行 |
+| `TestPruneDropEmptySourcesAndVacuum` / `TestPruneRejectsEmptyAndNegativeOptions` | 清理空 source、VACUUM、拒绝空/负参数 |
+| `TestBridgePruneDeletesOldEvents` / `TestBridgePruneDryRunAndJSON` | CLI `bridge prune` 计数、`--dry-run`、`--json` |
+| `TestBridgePruneSourceDropEmptyAndVacuum` / `TestBridgePruneValidationFailsBeforeOpening` / `TestBridgePruneHelpListsSubcommand` | CLI source/清空/VACUUM、参数在开库前失败、帮助文本 |
+| `TestPruneDryRunCountersAreSharedAcrossLanguages` / `TestPruneRealRunAgreesWithPython` | Go 与 Python 对同一库的 dry-run 计数与真实保留行一致 |
+| `test_bridge_prune.py`（Python 8 例） | `Store.prune` 边界、dry-run、绝对时间、source、offset、清空+VACUUM、参数校验、JSON 字段名 |
 | `TestPythonBridgeInterop`（根目录 `python_bridge_test.go`） | Go/Python 双向建库、查询、续 sync 与 stats/sources 一致性 |
 
 ## 10. 限制与后续
@@ -367,3 +381,102 @@ go test ./cmd/tracekit -run 'TestBridgeQueryAggregate' -count=1 -v
 go test . -run 'TestBridgeAggregate|TestPythonBridgeAggregateParity' -count=1 -v
 (cd sdk/python && python3 -m unittest tests.test_bridge_aggregate -v)
 ```
+
+## 13. 保留与清理（T-64 追加）
+
+> 2026-12-20 追加；§1–§12 的编号与正文不变。§7 的“保留策略/清理已删除分段”
+> 两条手工 SQL 由本节补上等价的内建入口。
+
+§7 一直把保留策略写成手写 SQL（`DELETE FROM events WHERE ts_ns < …` + `VACUUM`）
+和 `DELETE FROM ingest_state WHERE source NOT IN (…)`。这在运维里有两个问题：
+时间换算要自己算，且 dry-run 只能靠 `SELECT COUNT(*)` 手工预演，容易把
+`ingest_state` 一起删掉导致历史分段被重新灌回。T-64 把两条语句收敛为一份共享
+实现，Go 桥、Python 桥与 CLI 用同一谓词与同一计数。
+
+| 入口 | 形态 | 说明 |
+| --- | --- | --- |
+| Go `Store.Prune(PruneOptions)` | `(PruneResult, error)` | 时间界（`BeforeNS` + `HasBefore`）+ source 过滤 + 清空 source + VACUUM + dry-run |
+| Python `Store.prune(before_ns=None, before=None, sources=…, drop_empty_sources=…, vacuum=…, dry_run=…)` | `PruneResult` | 与 Go 同谓词、同计数、同 `ingest_state` 策略；`before_ns=None` 才是“无时间界” |
+| CLI `tracekit bridge prune` | stdout 计数行 / `--json` | `--before TIME`、`--keep D`、`--source SEG`、`--drop-empty-sources`、`--vacuum`、`--dry-run` |
+
+### 13.1 语义
+
+- **时间界是严格小于**：`ts_ns < before_ns` 被删除，`ts_ns == before_ns` 保留。
+  这与 `--since`/`--until` 的闭区间语义互补：用 `--keep 720h` 保留“最近 720
+  小时”，边界那一刻的事件仍在库里。
+- **显式 0 是真实边界**：`PruneOptions.HasBefore`（Python：`before_ns=None`
+  表示未设置，`before_ns=0` 表示纪元）把“没给时间界”和“时间界就是 1970-01-01”
+  分开。否则 `--before 1970-01-01T00:00:00Z --source SEG` 会把“删 0 行”误读成
+  “不设时间界”，进而删掉整个分段。`HasBefore` 忘记设置只会删得更少，不会删得
+  更多。
+- **默认只删事件，不动 `ingest_state`**：offset 保留，所以下一次 `sync` 既不会
+  重读保留的历史，也不会把删掉的行重新灌回来。这与“文件被删了”是两件事。
+- **`--drop-empty-sources` 才清理 source 行**：只删已经没有事件的 source，
+  仍有事件的分段 offset 原样保留。这正是 §7 第二条手工 SQL 的等价操作。
+- **`--vacuum` 在删除事务提交后单独执行**：`VACUUM` 不能在事务里跑；删除已经
+  持久化，VACUUM 失败会报错但不会回滚删除。
+- **`--dry-run` 只计数**：`events_before`/`sources_before` 与真实执行相同，
+  `events_after` 是“假如执行后”的预测值，数据库不变。
+- **source 必须是已入库的**：拼错或从未 sync 过的路径直接报错，避免“删了 0 行
+  但以为成功”。`bridge info` 可列出合法 source。
+- **参数在打开数据库前校验**：缺 `--db`、无任何删除条件、`--before` 与
+  `--keep` 同用、非法时间、未知 source 都在建库前失败，退出码 `1`、stdout 为空。
+  与 `bridge query/stats` 的“先校验后开库”一致，所以 typo 不会顺手创建一个空库。
+
+### 13.2 用法
+
+```bash
+# 保留最近 30 天，并回收磁盘
+tracekit bridge prune --db ./trace.db --keep 720h --vacuum
+
+# 先看会删多少
+tracekit bridge prune --db ./trace.db --before 2026-11-20 --dry-run --json
+
+# 只清某个已删除分段的历史，然后清掉它的 ingest_state 行
+tracekit bridge prune --db ./trace.db --source /var/log/tracekit/old.ndjson --drop-empty-sources
+```
+
+`--json` 输出一个对象，字段为 `EventsDeleted`/`EventsBefore`/`EventsAfter`/
+`SourcesDeleted`/`SourcesBefore`/`SourcesAfter`/`Vacuumed`/`DryRun`，外加
+`before_ns`。前八个沿用 `bridge stats --json`/`bridge info --json` 的 Go 字段名
+风格（PascalCase），只有 `before_ns` 用小写下划线，与 `--since` 等时间参数的
+单位约定一致；Python `PruneResult.to_dict()` 则全部是 snake_case。两种拼写
+描述同一组计数，跨语言比较时按语义而非键名对齐（见
+`TestPruneDryRunCountersAreSharedAcrossLanguages`）。
+
+### 13.3 性能
+
+`bridge/prune_bench_test.go` 用 4 个 source × 5000 条（共 20000 行、删除最旧
+一半）固定语料，`TestPruneBenchWorkloadDeletesHalf` 先钉住语料，基准不会退化成
+空操作：
+
+| 场景 | 区间 | 分配 |
+| --- | --- | --- |
+| `BenchmarkPruneDryRun`（只计数） | 约 0.41–0.75 ms | 1.35 KB / 43 allocs |
+| `BenchmarkPruneDelete`（删 10000 行） | 约 59–127 ms | 1.9–2.1 KB / 57 allocs |
+| `BenchmarkPruneDeleteVacuum`（同上 + VACUUM） | 约 71–145 ms | 2.0–2.2 KB / 61 allocs |
+
+删除本身是 O(删除行数) 的索引维护，`VACUUM` 是整库重写（20k 行约 6.6 MiB），
+所以同样删一半行时 `VACUUM` 仍会明显抬高耗时。长期保留策略建议先 `--dry-run`
+评估，再按批（例如每 30 天一次）执行 `--vacuum`，不要每次小删都 VACUUM。该
+基准对磁盘余量敏感：磁盘写满时同一份代码会测出高得多的数字，甚至让建库报
+`disk I/O error`，所以复现前先确认 `/tmp` 有足够空间。完整表格与读法见
+[`docs/benchmarks.md`](benchmarks.md) §49。
+
+### 13.4 验证命令
+
+```bash
+go test ./bridge -run 'TestPrune' -count=1 -v
+go test ./cmd/tracekit -run 'TestBridgePrune' -count=1 -v
+go test . -run 'TestPrune' -count=1 -v
+(cd sdk/python && python3 -m unittest tests.test_bridge_prune -v)
+go test ./bridge -run '^$' -bench 'BenchmarkPrune' -benchtime=10x
+```
+
+### 13.5 非目标
+
+- 不改变 schema（仍 v1）、不加新索引、不改 `bridge query/stats/agg` 输出。
+- 不做后台自动保留任务：何时删、删多少仍由调用方的 cron/systemd timer 决定。
+- 不提供“按事件名/级别删除”：保留策略按时间与 source 表达，其余条件请先
+  查询确认再自行处理。
+- 不改 NDJSON 分段本身：`prune` 只动 SQLite 历史，原始分段仍在磁盘上。

@@ -73,7 +73,7 @@ Usage:
   tracekit index   [flags]
   tracekit stats   [flags]
   tracekit tail    [flags]
-  tracekit bridge sync|query|stats|info [flags]
+  tracekit bridge sync|query|stats|prune|info [flags]
   tracekit version
 
 Selection flags (query/stats/tail):

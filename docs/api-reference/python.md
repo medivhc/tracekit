@@ -450,3 +450,41 @@ with Store("./trace.db") as store:
 
 细节与验收见 [Python SDK：SQLite 历史桥](../python-sdk/bridge.md) §10 与
 [契约矩阵 §13](../contract-matrix.md)。
+
+## 14. 桥保留与清理（T-64 追加）
+
+> 2026-12-20 追加；§1–§13 的编号与正文不变。§3 的桥入口表与 §13 的聚合入口
+> 由本节补充 `prune`。
+
+`tracekit_embed.bridge.Store` 在 T-64 增加一条写入口，把 `docs/p5-bridge.md` §7
+原先的手写 `DELETE` + `VACUUM` 收进 SDK：
+
+| 符号 | 签名 | 说明 |
+| --- | --- | --- |
+| `Store.prune` | `(*, before_ns=None, before=None, sources=(), drop_empty_sources=False, vacuum=False, dry_run=False) -> PruneResult` | 删除 `ts_ns < before_ns` 的事件，可选按 source 限制、清空 source、VACUUM、dry-run |
+| `PruneResult` | dataclass | `events_deleted`/`events_before`/`events_after`/`sources_deleted`/`sources_before`/`sources_after`/`vacuumed`/`dry_run`，`to_dict()` 同形 |
+
+`before` 接受 `parse_time` 的所有形式（RFC3339、`2006-01-02`、Unix 秒/纳秒、
+`datetime`、`10m` 这类相对时长），与 `before_ns` 互斥；两者都不给时必须给
+`sources` 或 `drop_empty_sources`，否则抛 `BridgeError`。`before_ns` 的默认值是
+`None`（未设置），所以显式 `before_ns=0` 表示“删除纪元之前的事件”（即 0 行），
+不会被误读成“不设时间界”。未知或空白 source 同样抛 `BridgeError`，避免拼错
+路径后“删了 0 行但以为成功”。
+
+```python
+with Store("./trace.db") as store:
+    plan = store.prune(before="2026-11-20", dry_run=True)
+    print(plan.events_deleted, plan.events_before)
+
+    result = store.prune(before="2026-11-20", vacuum=True)
+    print(result.to_dict()["events_deleted"], result.vacuumed)
+```
+
+`ingest_state` 默认保留，因此 `sync` 不会把已删事件重新灌回；只有
+`drop_empty_sources=True` 才删除已经没有事件的 source 行。谓词、计数与
+`ingest_state` 策略与 Go `bridge.Store.Prune`、CLI `tracekit bridge prune`
+逐条一致，跨语言 parity 由 `TestPruneDryRunCountersAreSharedAcrossLanguages`
+与 `TestPruneRealRunAgreesWithPython` 固定。
+
+细节见 [Python SDK：SQLite 历史桥](../python-sdk/bridge.md) §11、
+[SQLite 桥](../p5-bridge.md) §13 与 [契约矩阵 §14](../contract-matrix.md)。

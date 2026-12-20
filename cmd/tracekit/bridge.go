@@ -27,13 +27,14 @@ func runBridge(args []string, stdout, stderr io.Writer) error {
 
 func runBridgeContext(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
-		return errors.New(`bridge: missing subcommand (sync|query|stats|info)
+		return errors.New(`bridge: missing subcommand (sync|query|stats|prune|info)
 
 Usage:
   tracekit bridge sync  --db FILE --dir DIR [--file SEG] [--from start|end] [--watch]
   tracekit bridge query --db FILE [filter flags] [--limit N] [--format FORMAT] [--raw] [--stats]
   tracekit bridge query --db FILE [filter flags] [--agg MODE] [--agg-field KEY] [--group-by DIM] [--top N]
   tracekit bridge stats --db FILE [--by level|event|span|trace|parent|kv:KEY|none] [--top N] [--json]
+  tracekit bridge prune --db FILE --before TIME [--source SEG] [--drop-empty-sources] [--vacuum] [--dry-run] [--json]
   tracekit bridge info  --db FILE [--json]`)
 	}
 	sub, rest := args[0], args[1:]
@@ -44,6 +45,8 @@ Usage:
 		return runBridgeQuery(rest, stdout, stderr)
 	case "stats":
 		return runBridgeStats(rest, stdout, stderr)
+	case "prune":
+		return runBridgePrune(rest, stdout, stderr)
 	case "info":
 		return runBridgeInfo(rest, stdout, stderr)
 	case "-h", "--help", "help":
@@ -53,6 +56,7 @@ Usage:
   tracekit bridge query --db FILE [filter flags] [--limit N] [--format FORMAT] [--raw] [--stats]
   tracekit bridge query --db FILE [filter flags] [--agg MODE] [--agg-field KEY] [--group-by DIM] [--top N]
   tracekit bridge stats --db FILE [--by level|event|span|trace|parent|kv:KEY|none] [--top N] [--json]
+  tracekit bridge prune --db FILE --before TIME [--source SEG] [--drop-empty-sources] [--vacuum] [--dry-run] [--json]
   tracekit bridge info  --db FILE [--json]
 
 sync reads complete lines only and persists per-file offsets in the same
@@ -64,6 +68,10 @@ original NDJSON line and cannot be combined with --format.
 query --agg reduces the stored rows with the same modes, group keys and row
 shape as "tracekit query --agg" (count|sum|avg|p50|p90|p95|p99); --raw cannot be
 combined with --agg.
+prune applies the documented retention policy: it deletes events older than
+--before (or --keep D), optionally limited to --source segments, can drop the
+ingest_state rows of segments that no longer have events, and can --vacuum.
+--dry-run reports the same counts without changing anything.
 `)
 		return err
 	default:

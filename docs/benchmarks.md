@@ -4194,3 +4194,77 @@ go test . -run 'TestBridgeAggregate|TestPythonBridgeAggregateParity' -count=1 -v
 go test ./bridge -run xxx -bench 'BenchmarkBridgeAggregate' -benchtime 1x -count=1
 PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -t sdk/python -p 'test_bridge_aggregate.py' -v
 ```
+
+## 49. T-64 `bridge prune` 保留与清理基准
+
+### 49.1 变更与验证
+
+T-64 把 `docs/p5-bridge.md` §7 的手写 `DELETE` + `VACUUM` 收敛为共享实现：
+Go `bridge.Store.Prune`、Python `Store.prune` 与 CLI `tracekit bridge prune`
+使用同一谓词（`pruneWhere`/`_prune_where`）、同一计数与同一 `ingest_state`
+策略。保留策略的性能特征是两段式——计数便宜、删除随命中行数增长、`VACUUM`
+是整库重写——因此用三个独立基准分别测量，避免一个数字掩盖另一个。
+
+守卫用例：
+
+- `bridge/prune_test.go`：严格时间边界（`ts_ns == before` 保留）、dry-run 与
+  真实执行计数一致且不改数据、source 过滤、未知/空白 source 报错、offset
+  保留后重 sync 不回灌、`DropEmptySources` + `Vacuum`、空/负参数拒绝。
+- `cmd/tracekit/bridge_prune_test.go`：CLI 文本/`--json` 计数、`--dry-run`
+  非破坏性、source/清空/VACUUM、参数在开库前失败且不建库、未知 source 不改
+  数据、`bridge` 与顶层 usage 都列出 `prune`。
+- `t64_prune_parity_test.go`：Go 与 Python 对同一库的 6 组 dry-run 计数逐项
+  相同；真实执行后保留的事件名逐条相同。
+- `sdk/python/tests/test_bridge_prune.py`：Python 8 例，含 `to_dict()` 字段名
+  与 Go `PruneResult` 语义对齐。
+- `TestPruneBenchWorkloadDeletesHalf` 钉住基准语料（20000 行里删 10000 行），
+  防止基准退化成空操作。
+
+### 49.2 基准语料与结果
+
+`bridge/prune_bench_test.go` 用确定性语料：4 个 source × 5000 事件（共
+20000 行），`ts_ns` 单调递增，删除界取中位（删最旧 10000 行）。语料通过
+schema 直接插入（与 `sync` 写入同样的列与时间分布），使 setup 不进入计时。
+`BenchmarkPruneDelete`/`BenchmarkPruneDeleteVacuum` 每次迭代在临时目录新建
+数据库并在计时外 `PRAGMA wal_checkpoint(TRUNCATE)` + 关闭 autocheckpoint，
+否则 seed 的 WAL 检查点会落进测量窗口，把 ns/op 抬高一个量级（初版就踩了
+这个坑）。
+
+本机 12th Gen i7-12700（20 逻辑核），`-benchtime=15x -count=5`。测量期间主机
+负载约 9–13（其它进程占满部分核），因此给出区间而不是单点，仅作趋势对照：
+
+| 用例 | ns/op | B/op | allocs/op |
+| --- | --- | --- | --- |
+| `BenchmarkPruneDryRun`（只计数） | 约 0.41–0.75 ms | 1.35 KB | 43 |
+| `BenchmarkPruneDelete`（删 10000 行） | 约 59–127 ms | 1.9–2.1 KB | 57 |
+| `BenchmarkPruneDeleteVacuum`（同上 + VACUUM） | 约 71–145 ms | 2.0–2.2 KB | 61 |
+
+区间宽度主要来自宿主机争抢而非代码路径差异：`B/op` 与 `allocs/op` 在五轮里
+几乎不动（±5%），只有时间随调度抖动。需要稳定数字时应在空载机器上复跑。
+
+读法：
+
+- **计数与删除差两个数量级**：dry-run 只做一次 `COUNT(*)`（`ts_ns` 有索引，
+  走索引区间）加两次全表 `COUNT(*)`；删除要为每行维护 5 个索引，成本随命中
+  行数线性增长。空载时这一差距更明显（0.4 ms 对 55 ms）。
+- **`VACUUM` 是整库重写**：20k 行的库约 6.6 MiB（1686 页 × 4 KiB），重写耗时与
+  库大小成正比，与删多少行关系不大。因此“每次小删都 VACUUM”是最差的用法，应按
+  批（如每 30 天）执行。
+- **基准对磁盘余量敏感**：磁盘接近写满时同一份代码会测出高得多的 `VACUUM`
+  数字，极端情况下 `Open` 直接报 `PRAGMA journal_mode=WAL: disk I/O error`。
+  本轮就在 100% 占用时遇到过一次失败采样；复现前先确认 `/tmp` 有足够空间
+  （每次迭代建库约 6.6 MiB，`VACUUM` 期间需要约两倍峰值）。
+- **分配几乎与数据量无关**：删除走一条 `DELETE ... WHERE`，内存里只有语句与
+  少量参数，所以 B/op 与 allocs/op 在三种场景里几乎一样。
+
+基准只做趋势对照，不纳入热路径门槛，也不更新 `baseline.json`。
+
+### 49.3 复现
+
+```bash
+go test ./bridge -run 'TestPrune|TestPruneBenchWorkloadDeletesHalf' -count=1 -v
+go test ./cmd/tracekit -run 'TestBridgePrune|TestTopLevelUsageListsPrune' -count=1 -v
+go test . -run 'TestPrune' -count=1 -v
+PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -t sdk/python -p 'test_bridge_prune.py' -v
+go test ./bridge -run '^$' -bench 'BenchmarkPrune' -benchtime=15x -count=5
+```

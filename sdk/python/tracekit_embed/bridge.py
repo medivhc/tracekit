@@ -185,6 +185,37 @@ class BridgeStats:
         }
 
 
+@dataclass
+class PruneResult:
+    """Counters for one :meth:`Store.prune` pass, mirroring Go ``PruneResult``.
+
+    ``events_before``/``events_after`` and ``sources_before``/``sources_after``
+    describe the whole database, so a dry run and a real run over the same state
+    agree on every "before" number and differ only in "after".
+    """
+
+    events_deleted: int = 0
+    sources_deleted: int = 0
+    events_before: int = 0
+    events_after: int = 0
+    sources_before: int = 0
+    sources_after: int = 0
+    vacuumed: bool = False
+    dry_run: bool = False
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "events_deleted": self.events_deleted,
+            "sources_deleted": self.sources_deleted,
+            "events_before": self.events_before,
+            "events_after": self.events_after,
+            "sources_before": self.sources_before,
+            "sources_after": self.sources_after,
+            "vacuumed": self.vacuumed,
+            "dry_run": self.dry_run,
+        }
+
+
 class _RecordReader:
     """Read complete newline-terminated records with Go bridge byte rules.
 
@@ -982,6 +1013,166 @@ class Store:
             raise BridgeError("bridge: group by %s: %s" % (dim, exc)) from exc
 
 
+    def prune(
+        self,
+        *,
+        before_ns: Optional[int] = None,
+        before: Any = None,
+        sources: "Sequence[str]" = (),
+        drop_empty_sources: bool = False,
+        vacuum: bool = False,
+        dry_run: bool = False,
+    ) -> PruneResult:
+        """Apply the documented retention policy without hand-written SQL.
+
+        Deletes events whose ``ts_ns`` is below ``before_ns`` (or ``before``,
+        an absolute timestamp accepted by :func:`parse_time`), optionally
+        restricted to ``sources``. ``drop_empty_sources`` also removes
+        ``ingest_state`` rows whose source no longer has events — the documented
+        cleanup for deleted segments. ``vacuum`` rewrites the file afterwards so
+        freed pages return to disk. ``dry_run`` reports the same counts and
+        changes nothing.
+
+        Mirrors Go ``Store.Prune``: same predicate, same counters, same
+        ``ingest_state`` policy. Offsets of surviving sources are preserved, so
+        the next ``sync`` neither re-reads retained history nor resurrects the
+        pruned lines. This takes the write path, so callers must keep the
+        single-writer rule.
+
+        ``before_ns`` defaults to ``None`` (no time bound) so that an explicit
+        ``before_ns=0`` means "delete everything below the Unix epoch". With
+        ``0`` as the default, an explicit epoch bound would be silently read as
+        "no bound" and, combined with ``sources``, delete a whole segment
+        instead of nothing.
+        """
+        if before is not None:
+            if before_ns is not None:
+                raise BridgeError(
+                    "bridge: prune: before_ns cannot be combined with before")
+            before_ns = _prune_before_ns(before)
+        if before_ns is not None and before_ns < 0:
+            raise BridgeError(
+                "bridge: prune: before must be >= 0, got %d" % before_ns)
+        has_bound = before_ns is not None
+        wanted = _prune_sources(sources)
+        if not has_bound and not wanted and not drop_empty_sources:
+            raise BridgeError(
+                "bridge: prune: nothing to do (set a time bound, sources, "
+                "or drop_empty_sources)")
+
+        conn = self._require_open()
+        if wanted:
+            # A typo'd --source must fail loudly instead of pruning nothing.
+            known = {str(row[0]) for row in
+                     conn.execute("SELECT source FROM ingest_state")}
+            for name in wanted:
+                if name not in known:
+                    raise BridgeError(
+                        'bridge: prune: unknown source %s (see "bridge info")'
+                        % json.dumps(name))
+        result = PruneResult(dry_run=bool(dry_run))
+        try:
+            result.events_before = int(
+                conn.execute("SELECT COUNT(*) FROM events").fetchone()[0])
+            result.sources_before = int(
+                conn.execute("SELECT COUNT(*) FROM ingest_state").fetchone()[0])
+            where, args = _prune_where(has_bound, before_ns or 0, wanted)
+            if has_bound or wanted:
+                result.events_deleted = int(conn.execute(
+                    "SELECT COUNT(*) FROM events WHERE " + where, args
+                ).fetchone()[0])
+            if drop_empty_sources:
+                result.sources_deleted = int(conn.execute(
+                    """SELECT COUNT(*) FROM ingest_state
+                       WHERE source NOT IN (SELECT DISTINCT source FROM events)"""
+                ).fetchone()[0])
+            result.events_after = result.events_before - result.events_deleted
+            result.sources_after = (result.sources_before
+                                    - result.sources_deleted)
+            if result.dry_run:
+                return result
+
+            # One explicit transaction for both deletes, like Go: the source
+            # cleanup runs after the event delete so segments emptied by this
+            # pass are included.
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                if has_bound or wanted:
+                    conn.execute("DELETE FROM events WHERE " + where, args)
+                if drop_empty_sources:
+                    conn.execute(
+                        """DELETE FROM ingest_state
+                           WHERE source NOT IN
+                                 (SELECT DISTINCT source FROM events)"""
+                    )
+                conn.execute("COMMIT")
+            except BaseException:
+                try:
+                    conn.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                raise
+            if vacuum:
+                conn.execute("VACUUM")
+                result.vacuumed = True
+        except sqlite3.Error as exc:
+            raise BridgeError("bridge: prune: %s" % exc) from exc
+        return result
+
+
+def _prune_before_ns(value: Any) -> int:
+    """Turn an absolute timestamp into Unix nanoseconds for ``prune``."""
+    from ._read import parse_time
+
+    try:
+        parsed = parse_time(value)
+    except ValueError as exc:
+        raise BridgeError("bridge: prune: invalid before: %s" % exc) from exc
+    if parsed is None:
+        raise BridgeError(
+            "bridge: prune: invalid before %s (want RFC3339/date/unix)"
+            % json.dumps(str(value)))
+    return int(parsed)
+
+
+def _prune_sources(sources: "Sequence[str]") -> List[str]:
+    """Normalize a source list; an empty result means "every source"."""
+    if isinstance(sources, str):
+        sources = [sources]
+    out: List[str] = []
+    seen = set()
+    for raw in sources or ():
+        name = str(raw).strip()
+        if not name:
+            raise BridgeError("bridge: prune: source must not be empty")
+        if name in seen:
+            continue
+        seen.add(name)
+        out.append(name)
+    return out
+
+
+def _prune_where(has_bound: bool, before_ns: int,
+                 sources: "Sequence[str]") -> "Tuple[str, List[Any]]":
+    """Build the shared DELETE/COUNT predicate used by the Python prune path.
+
+    ``has_bound`` separates an explicit epoch bound from an unset one, matching
+    Go ``PruneOptions.HasBefore``.
+    """
+    clauses: List[str] = []
+    args: List[Any] = []
+    if has_bound:
+        clauses.append("ts_ns < ?")
+        args.append(int(before_ns))
+    if sources:
+        clauses.append(
+            "source IN (" + ",".join("?" for _ in sources) + ")")
+        args.extend(sources)
+    if not clauses:
+        return "0", []
+    return " AND ".join(clauses), args
+
+
 # GROUP_DIMENSIONS documents the accepted `group_counts` / `bridge stats --by`
 # dimensions; it matches `tracekit stats --by` after T-61.
 GROUP_DIMENSIONS = "level|event|span|trace|parent|kv:KEY|none"
@@ -1082,6 +1273,7 @@ __all__ = [
     "DEFAULT_BATCH_SIZE",
     "AGG_MODES",
     "GROUP_DIMENSIONS",
+    "PruneResult",
     "Row",
     "SCHEMA_VERSION",
     "SourceInfo",
