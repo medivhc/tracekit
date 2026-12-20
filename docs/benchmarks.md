@@ -4268,3 +4268,93 @@ go test . -run 'TestPrune' -count=1 -v
 PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -t sdk/python -p 'test_bridge_prune.py' -v
 go test ./bridge -run '^$' -bench 'BenchmarkPrune' -benchtime=15x -count=5
 ```
+
+## 50. T-61 读侧分组聚合基准与契约复核
+
+> 2026-12-20 追加；不改变 §1–§49 的编号、既有基准结果与 `baseline.json`。
+> 本轮主题与 §45 的六格式导出隔离基准不同：聚焦 `AggregateGroups` /
+> `aggregate_groups` 的分组路径（组键数量、百分位样本、`kv:` 键基数、
+> 排序与 `top`），不触碰热路径与运行时。
+
+### 50.1 分组聚合的基准边界
+
+分组聚合与 §45 的单事件编码基准互补：§45 只测渲染成本，本节测「一次扫描 +
+按组累加 + 收尾排序」的端到端读侧成本，仍以
+[`bench/workload`](../bench/workload/workload.go) 的固定 20k 语料为唯一输入，
+不新建语料、不改 `baseline.json`。
+
+两端的断言都不是「跑通即 ok」，而是各自用一份**独立于被测代码**的清单核对：
+
+- Go [`sdk/go/tracekitx/agg_groups_bench_test.go`](../sdk/go/tracekitx/agg_groups_bench_test.go)
+  的 `TestAggregateGroupsFixedWorkloadOracle` 直接遍历 `workload.At(i)` 统计
+  level/event/kv:queue 分布，再与 `Runtime.AggregateGroups` 的
+  `Events/Samples/Skipped/Value` 逐组比对，并校验 `count` 的
+  `Samples==Events`、`p95` 不丢样本、行序为「值降序、组名升序」、`top`
+  是全序前缀。
+- Python [`sdk/python/bench/bench_agg_groups.py`](../sdk/python/bench/bench_agg_groups.py)
+  用自带的 `oracle()` 复算同一分布（与 `aggregate_groups` 无共享代码），
+  逐组比对 `events`，并额外核对 `top` 前缀、整语料事件守恒与
+  `scan()` 计数一致；任何一项不符都以非零退出并打印 `FAIL:`。
+
+### 50.2 Go 新增基准：`BenchmarkSDKAggregateGroups*`
+
+```bash
+go test ./sdk/go/tracekitx -run 'TestAggregateGroupsFixedWorkloadOracle' -count=1
+go test ./sdk/go/tracekitx -run '^$' -bench '^BenchmarkSDKAggregateGroups' \
+  -benchmem -benchtime=300ms -count=3
+```
+
+2026-12-20，Linux amd64，Intel i7-12700，3 轮中位：
+
+| 基准 | 组数 | ns/op | MB/s | scans/s | B/op | allocs/op |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `CountLevel` | 4 | 85.83M | 60.03 | 11.65 | 46.78M | 878009 |
+| `P95DurLevel` | 4 | 85.18M | 60.49 | 11.74 | 47.53M | 878066 |
+| `KVPath`（HTTP 子集） | 600 | 69.37M | 74.35 | 14.43 | 31.14M | 569651 |
+
+- 三个用例每轮都校验组数（4/4/600），组数不符直接 `b.Fatal`，因此不会出现
+  「少分组所以更快」的假加速。
+- `P95DurLevel` 相对 `CountLevel` 只多出每组一个 `[]float64`，B/op 差约
+  0.75 MB，说明百分位开销主要是样本切片而非扫描。
+- `KVPath` 只扫 60% 的 HTTP 事件，扫描量更小所以绝对耗时更低；它的
+  B/op 也最低，因为 `Event` 解码总量少。组键基数（600）不改变扫描成本。
+
+### 50.3 Python 新增基准：`bench_agg_groups.py`
+
+```bash
+PYTHONPATH=sdk/python python3 sdk/python/bench/bench_agg_groups.py \
+  --events 20000 --runs 3
+PYTHONPATH=sdk/python python3 -m unittest \
+  sdk/python/tests/test_bench_agg_groups.py -q
+```
+
+2026-12-20，同机 Python 3.8.10，20k 语料，3 轮中位：
+
+| 场景 | 组数 | 中位耗时 | 扫描吞吐 |
+| --- | ---: | ---: | ---: |
+| `groups-count-level` | 4 | 171.17 ms | 116844 events/s |
+| `groups-count-event` | 3 | 175.82 ms | 113752 events/s |
+| `groups-p95-dur-level` | 4 | 191.54 ms | 104416 events/s |
+| `groups-count-kv-path` | 600 | 177.06 ms | 112953 events/s |
+
+- `p95` 比 `count` 慢约 12%，与 Go 侧「多一组样本切片」的方向一致；组键
+  基数从 4 涨到 600 只增加约 3% 耗时，说明 Python 读侧成本主要在同一趟
+  `scan()` 的解码，而不是 `dict` 分组。
+- 该脚本自带语料（不复用 `bench_read.py` 的 `write_corpus`），以便
+  `--json` 的 `corpus.sha256` 只描述本轮输入；`--quick --json` 的 stdout 单
+  JSON 文档、stderr 进度、四个用例键与正值范围由
+  [`test_bench_agg_groups.py`](../sdk/python/tests/test_bench_agg_groups.py)
+  固定。
+- 同一测试还包含 `test_wrong_oracle_makes_the_benchmark_fail`：注入错误
+  oracle 后脚本必须非零退出并输出 `FAIL:`，防止把校验写成永远 `ok`。
+
+### 50.4 结论
+
+- 两端分组聚合都只做趋势对照：不新增门槛、不改热路径、不更新
+  `baseline.json`，`Runtime.AggregateGroups` 与 `aggregate_groups` 的公开
+  语义、排序规则和 `top` 行为不变。
+- 同为 20k 事件一趟扫描，Go `CountLevel` 约 233k events/s（20k/85.8ms），
+  Python `groups-count-level` 约 117k events/s，约 2 倍差；组键基数与百分位
+  在两端造成的相对增量同向（百分位 +0.5%~12%，键基数 +3% 以内），跨语言
+  正确性仍由 `testdata/sdk-parity.json` 的 aggregate 用例与
+  `TestSDKCrossLanguageParity` 守卫。

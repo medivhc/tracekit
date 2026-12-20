@@ -735,3 +735,44 @@ NDJSON `v:1`、公开 API、输出/统计语义与 `baseline.json` 不变。
 - 不提供按事件名/级别/`kv` 删除：保留策略只按时间与 source 表达。
 - 不改 NDJSON 分段本身：`prune` 只动 SQLite 历史。
 - 不合并 `bridge prune` 与 `bridge sync`，也不让 `sync` 隐式执行保留。
+
+## 14. T-61 迭代：SDK 分组聚合读侧基准与固定语料 oracle（2026-12-20 追加）
+
+**目标版本**：v0.5.x（只补基准与守卫用例，不改运行时与公开 API）。
+
+### 14.1 交付物
+
+- 新增 `sdk/go/tracekitx/agg_groups_bench_test.go`：
+  `TestAggregateGroupsFixedWorkloadOracle` 直接遍历 `bench/workload.At(i)`
+  复算 level/event/kv:queue 分布（与被测代码无共享逻辑），逐组核对
+  `Events/Samples/Skipped/Value`、`count` 的 `Samples==Events`、
+  `p95` 不丢样本、行序为「值降序、组名升序」、`top` 是全序前缀；
+  `BenchmarkSDKAggregateGroups{CountLevel,P95DurLevel,KVPath}FixedWorkload`
+  每轮断言组数（4/4/600），组数不符即 `b.Fatal`。
+- 新增 `sdk/python/bench/bench_agg_groups.py`：自带确定性 20k 语料与独立
+  `oracle()` 复算，计时前逐组核对计数，另核对 `top` 前缀、整语料事件守恒与
+  `scan()` 计数一致；任何不符以非零退出并打印 `FAIL:`。`--quick --json`
+  的 stdout 单 JSON 文档、stderr 进度、四个用例键与正值范围由
+  `sdk/python/tests/test_bench_agg_groups.py` 固定，其中
+  `test_wrong_oracle_makes_the_benchmark_fail` 注入错误 oracle 并要求非零
+  退出，防止校验退化为硬编码 `ok`。
+- 文档：`docs/benchmarks.md` §50、`docs/contract-matrix.md` §15、
+  `docs/api-reference/core.md` §11、`docs/api-reference/python.md` §15、
+  `docs/sdk-py-contract.md` §14、本页 §14 与 `CHANGELOG.md` 追加记录。
+
+### 14.2 验收标准
+
+- 兼容性：`Runtime.AggregateGroups` 与 `aggregate_groups` 的公开语义、
+  分组维度、行序、`top` 行为与错误文案不变；NDJSON `v:1`、SQLite schema v1
+  与 `baseline.json` 不变。
+- 一致性：Go 与 Python 在同一固定语料上的 level/event/kv:path 分组计数与
+  各自 oracle 完全一致，且整语料事件守恒。
+- 回归：`go build ./...`、`go vet ./...`、`go test ./... -count=1`、
+  `PYTHONPATH=sdk/python python3 -m unittest sdk/python/tests/test_bench_agg_groups.py`
+  与 `./scripts/verify-docs.sh` 全绿。
+
+### 14.3 非目标
+
+- 不新增基准门槛，不把读侧基准纳入性能 gate，不更新 `baseline.json`。
+- 不改 `AggregateGroups`/`aggregate_groups` 的实现、排序规则或 `top` 默认值。
+- 不新增 CLI 子命令，不改 SQLite schema 或 NDJSON 线格式。

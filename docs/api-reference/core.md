@@ -268,3 +268,27 @@ go test . -run '^$' -bench '^BenchmarkEventEncoderFormats$' -benchmem \
 
 - 实测与跨端对照见 [`docs/benchmarks.md`](../benchmarks.md) §45，
   契约覆盖见 [`docs/contract-matrix.md`](../contract-matrix.md) §10。
+
+## 11. T-61 复核补记：分组聚合读侧基准
+
+> 2026-12-20 追加；不改动 §9/§10 的导出契约与常量。本节只记录
+> `Runtime.AggregateGroups` 的读侧行为复核与新增基准。
+
+- `AggregateGroups(filter, mode, field, groupBy, top)` 的分组维度
+  （`level|event|trace|span|parent|kv:KEY`）、行序（值降序、组名升序）、
+  `top` 前缀语义、`AggResult` 的 `Events/Samples/Skipped/Value` 口径与空
+  `groupBy`/非法 `group_by`/`top<0` 的错误文案与代码及测试一致，未变更。
+- 新增 [`sdk/go/tracekitx/agg_groups_bench_test.go`](../../sdk/go/tracekitx/agg_groups_bench_test.go)：
+
+```bash
+go test ./sdk/go/tracekitx -run 'TestAggregateGroupsFixedWorkloadOracle' -count=1
+go test ./sdk/go/tracekitx -run '^$' -bench '^BenchmarkSDKAggregateGroups' \
+  -benchmem -benchtime=300ms -count=3
+```
+
+- `TestAggregateGroupsFixedWorkloadOracle` 直接遍历 `bench/workload.At(i)`
+  复算 level/event/kv:queue 分布，与 `AggregateGroups` 逐组比对计数与值，
+  并校验 `count`/`p95` 的样本口径、行序与 `top` 前缀；三个基准每轮断言
+  组数，组数不符即 `b.Fatal`，避免「少分组所以更快」的假加速。
+- 实测与跨端对照见 [`docs/benchmarks.md`](../benchmarks.md) §50，
+  契约覆盖见 [`docs/contract-matrix.md`](../contract-matrix.md) §15。

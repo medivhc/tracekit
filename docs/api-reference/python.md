@@ -488,3 +488,28 @@ with Store("./trace.db") as store:
 
 细节见 [Python SDK：SQLite 历史桥](../python-sdk/bridge.md) §11、
 [SQLite 桥](../p5-bridge.md) §13 与 [契约矩阵 §14](../contract-matrix.md)。
+
+## 15. T-61 复核补记：分组聚合读侧基准
+
+> 2026-12-20 追加；不改动 §10/§11/§12/§13/§14 的导出、截断、桥聚合与保留清理契约。
+
+- `aggregate_groups` 与 `Reader.aggregate_groups` 的分组维度、行序、`top`
+  前缀、`samples`/`skipped` 口径及 `kv:KEY` 组键格式与 Go
+  `Runtime.AggregateGroups` 一致，未变更。
+- 新增 [`sdk/python/bench/bench_agg_groups.py`](../../sdk/python/bench/bench_agg_groups.py)
+  测量 level/event 计数、level 的 `p95` 与 `kv:path` 高基数四种分组形状；
+  自带 20k 确定性语料与独立 `oracle()`，计时前逐组比对并核对 `top` 前缀、
+  事件守恒与 `scan()` 计数。
+- `--quick --json` 契约由
+  [`sdk/python/tests/test_bench_agg_groups.py`](../../sdk/python/tests/test_bench_agg_groups.py)
+  固定，并包含「错误 oracle 必须非零退出」的负向用例。
+
+```bash
+PYTHONPATH=sdk/python python3 sdk/python/bench/bench_agg_groups.py \
+  --events 20000 --runs 3
+PYTHONPATH=sdk/python python3 -m unittest \
+  sdk/python/tests/test_bench_agg_groups.py -q
+```
+
+- 实测见 [`docs/benchmarks.md`](../benchmarks.md) §50，契约见
+  [`docs/contract-matrix.md`](../contract-matrix.md) §15。

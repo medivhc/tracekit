@@ -392,15 +392,6 @@ T-62 把桥侧分组维度对齐到 NDJSON，但桥只能出计数。T-63 让桥
 两者不互相替代，也不改变 `bridge stats` 的默认输出。NDJSON `v:1`、SQLite
 schema v1、`bridge query` 的默认 JSONL 输出与 `baseline.json` 均不变。
 
-验证命令追加：
-
-```bash
-go test ./bridge -run 'TestAggregate' -count=1 -v
-go test ./cmd/tracekit -run 'TestBridgeQueryAggregate' -count=1 -v
-go test . -run 'TestBridgeAggregate|TestPythonBridgeAggregateParity' -count=1 -v
-PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -t sdk/python -p 'test_bridge_aggregate.py' -v
-```
-
 ## 14. T-64 `bridge prune` 保留契约（追加）
 
 > 2026-12-20 追加；§1–§13 的编号与既有契约不变。§1.2 的桥扫描计数、§12 的
@@ -443,3 +434,32 @@ go test ./cmd/tracekit -run 'TestBridgePrune|TestTopLevelUsageListsPrune' -count
 go test . -run 'TestPrune' -count=1 -v
 PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -t sdk/python -p 'test_bridge_prune.py' -v
 ```
+
+## 15. T-61 分组聚合读侧契约与基准（追加）
+
+> 2026-12-20 追加；§1–§14 的编号与既有契约不变。本节只固化分组聚合
+> （`AggregateGroups`/`aggregate_groups`）在 Go/Python 两端已实现的行为，
+> 并记录本轮新增的读侧基准；不修改运行时、公开 API、NDJSON `v:1`、
+> SQLite schema v1 或 `baseline.json`。
+
+| 维度 | Go 核心/Go SDK | Python SDK | 守卫用例 / 基准 |
+| --- | --- | --- | --- |
+| 分组维度 | `level`/`event`/`trace`/`span`/`parent`/`kv:KEY`；空 `groupBy` 报错，`kv:` 缺键报错 | 同左，`_normalize_group_by` 前先 `strip()` | `TestAggregateValidation`、`test_py_contract.py`、`test_agg_hardening.py` |
+| 行序与 `top` | 值降序、组名升序；`top>0` 取前缀，`top<0` 报错 | 同左，`results.sort(key=lambda r: (-r.value, r.group))` | `TestAggregateGroupsSortAndTop`、`test_agg_hardening.py` |
+| 计数口径 | `Events` 计所有选中事件；`count` 的 `Samples==Events` 且 `Skipped==0`；数值模式缺字段/非数值计 `Skipped` | 同左 | `TestAggAccumulatorScalarModes`、`TestAggregateGroupsReconcileWithScalar`、`test_agg_hardening.py` |
+| 分组与标量一致 | 各组 `Events/Samples/Skipped` 之和等于同条件标量聚合；`sum`/`count` 求和相等，`avg` 为按样本加权的均值 | 同一 `_scan` 与同一 `AggResult` 形状 | `TestAggregateGroupsReconcileWithScalar`、`TestSDKCrossLanguageParity` |
+| `kv:KEY` 组键格式 | `agg.FormatValue`：裸值/引号转义/数字/布尔/`null`；缺键为 `(missing)` | `_format_kv_value` 与 Go 逐字节一致 | `TestFormatAggValueTable`、`TestAggregateGroupKeysCoverAllDimensions`、`test_py_contract.py` |
+| 固定语料 oracle | 直接遍历 `workload.At(i)` 复算分布，逐组核对 `Events/Samples/Skipped/Value`、行序与 `top` 前缀 | `bench_agg_groups.py` 自带 `oracle()` 复算并核对整语料事件守恒、`scan()` 计数 | [`sdk/go/tracekitx/agg_groups_bench_test.go`](../sdk/go/tracekitx/agg_groups_bench_test.go)、[`sdk/python/bench/bench_agg_groups.py`](../sdk/python/bench/bench_agg_groups.py) |
+| 基准 `--json` 契约 | 三个 Go 基准每轮断言组数（4/4/600） | stdout 单 JSON 文档、stderr 进度、四用例键与正值范围；错误 oracle 必须非零退出 | `BenchmarkSDKAggregateGroupsCountLevelFixedWorkload` 等、[`sdk/python/tests/test_bench_agg_groups.py`](../sdk/python/tests/test_bench_agg_groups.py) |
+
+验证命令追加：
+
+```bash
+PATH=/usr/local/go/bin:$PATH go test ./sdk/go/tracekitx -run \
+  'TestAggregateGroupsFixedWorkloadOracle|TestAggregateGroupsReconcileWithScalar|TestAggregateGroupsSortAndTop|TestAggregateValidation' -count=1
+PYTHONPATH=sdk/python python3 -m unittest \
+  sdk/python/tests/test_bench_agg_groups.py sdk/python/tests/test_agg_hardening.py \
+  sdk/python/tests/test_py_contract.py -q
+```
+
+实测数值、机器与复现命令见 [`docs/benchmarks.md`](benchmarks.md) §50。

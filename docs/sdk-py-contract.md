@@ -256,3 +256,37 @@ PYTHONPATH=sdk/python python3 -m unittest \
   sdk/python/tests/test_bench_export.py sdk/python/tests/test_export.py \
   sdk/python/tests/test_truncation.py -q
 ```
+
+## 14. T-61 复核补记：分组聚合读侧基准
+
+> 2026-12-20 追加；§11–§13 的导出与字段预算契约不变。本节只记录
+> `aggregate_groups` 的分组读侧行为与新增基准，不改变公开语义。
+
+- 分组维度、行序、`top`、`Events/Samples/Skipped` 口径与 `kv:KEY` 组键
+  格式与 Go `Runtime.AggregateGroups` 一致：值降序、组名升序，`top` 是全序
+  前缀，`count` 的 `samples == events` 且 `skipped == 0`，数值模式缺字段或
+  非数值计 `skipped`。既有守卫为
+  [`test_agg_hardening.py`](../sdk/python/tests/test_agg_hardening.py)、
+  [`test_py_contract.py`](../sdk/python/tests/test_py_contract.py) 与 Go
+  `TestAggregateGroupsReconcileWithScalar`。
+- 新增 [`sdk/python/bench/bench_agg_groups.py`](../sdk/python/bench/bench_agg_groups.py)
+  测量四种分组形状（level/event 计数、level 的 `p95`、`kv:path` 高基数）。
+  它自带确定性 20k 语料与 `oracle()`：计时前逐组比对 `events`，并核对
+  `top` 前缀、整语料事件守恒与 `scan()` 计数，任一不符即以非零退出并打印
+  `FAIL:`。
+- `--quick --json` 的 stdout 单 JSON 文档、stderr 进度、四个用例键与正值
+  范围由
+  [`test_bench_agg_groups.py`](../sdk/python/tests/test_bench_agg_groups.py)
+  固定；同一测试注入错误 oracle，要求脚本非零退出，防止校验退化成硬编码
+  `ok`。
+- 速查：
+
+```bash
+PYTHONPATH=sdk/python python3 sdk/python/bench/bench_agg_groups.py \
+  --events 20000 --runs 3
+PYTHONPATH=sdk/python python3 -m unittest \
+  sdk/python/tests/test_bench_agg_groups.py sdk/python/tests/test_agg_hardening.py -q
+```
+
+- 实测数值见 [`docs/benchmarks.md` §50](benchmarks.md)，契约覆盖见
+  [`docs/contract-matrix.md` §15](contract-matrix.md)。

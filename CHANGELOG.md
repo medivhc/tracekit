@@ -76,6 +76,22 @@ version and remains `1`.
   `docs/api-reference/python.md` §13、`docs/contract-matrix.md` §13、
   `docs/ROADMAP.md` §12；不改变 NDJSON `v:1`、SQLite schema v1、既有查询/
   导出语义或 `baseline.json`。
+- SDK 分组聚合读侧基准（T-61 复核）：`Runtime.AggregateGroups` 与
+  `aggregate_groups` 的公开语义不变，本轮只补读侧基准与独立 oracle 守卫。
+  新增 `sdk/go/tracekitx/agg_groups_bench_test.go`：`TestAggregateGroupsFixedWorkloadOracle`
+  直接遍历 `bench/workload.At(i)` 复算 level/event/kv:queue 分布，逐组核对
+  `Events/Samples/Skipped/Value`、`count` 的样本口径、行序（值降序、组名
+  升序）与 `top` 前缀；三个基准（`CountLevel`/`P95DurLevel`/`KVPath`）每轮
+  断言组数（4/4/600），组数不符即 `b.Fatal`。新增
+  `sdk/python/bench/bench_agg_groups.py`（自带 `oracle()` 复算，额外核对
+  `top` 前缀、整语料事件守恒与 `scan()` 计数；`--quick --json` 的 stdout 单
+  JSON 文档、stderr 进度、四用例键与正值范围由
+  `sdk/python/tests/test_bench_agg_groups.py` 固定，并含
+  `test_wrong_oracle_makes_the_benchmark_fail` 证明校验非硬编码）。实测见
+  `docs/benchmarks.md` §50；文档追加 `docs/contract-matrix.md` §15、
+  `docs/api-reference/core.md` §11、`docs/api-reference/python.md` §15、
+  `docs/sdk-py-contract.md` §14、`docs/ROADMAP.md` §14；不改变 NDJSON `v:1`、
+  SQLite schema v1、公开 API 或 `baseline.json`。
 - 桥接分组维度对齐（T-62）：`bridge stats --by` 原先只接受
   `level|event|none`，而 NDJSON 侧 `stats --by` 在 T-61 已扩展到
   `level|event|span|trace|parent|kv:KEY|none`。新增 `bridge/group.go` 的
