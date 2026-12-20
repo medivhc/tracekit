@@ -4073,3 +4073,62 @@ id 维度的 2 allocs 来自 `tkwire.FormatID` 的 `0x` 十六进制渲染（与
 go test ./cmd/tracekit -run 'TestStatsBy|TestStatsDefaultDimensionsUnchanged' -count=1 -v
 go test ./cmd/tracekit -run XXX -bench BenchmarkStatsGroupKey -count=3
 ```
+
+## 47. T-62 `bridge stats --by` 维度对齐与分组计数基准
+
+### 47.1 变更与验证
+
+`bridge stats --by` 原先只接受 `level|event|none`，而 NDJSON 侧的
+`stats --by` 在 T-61 已扩展到 `level|event|span|trace|parent|kv:KEY|none`。
+T-62 让 SQLite 桥跟上同一维度集合：`level`/`event`/`span`/`trace`/`parent`
+直接对索引列 `GROUP BY`（列内已是 `tkwire.FormatID` 的 `0`/`0x…` 拼写），
+`kv:KEY` 逐行解码 `kv` 列后走 `agg.KVGroupKey`，缺键归入 `(missing)`。
+默认 `--by event` 的输出、`bridge query`、`stats` 与 NDJSON `v:1` 均不变。
+
+守卫用例：
+
+- `bridge/group_test.go`：八个维度的计数、`none` 返回 `nil`、
+  `NormalizeGroupDimension` 的规范化与非法值。
+- `cmd/tracekit/bridge_stats_by_test.go`：同一批事件下
+  `bridge stats --by DIM` 与 `stats --by DIM` 的键/计数 parity、文本行形状
+  （`level`/`event` 保留专用行）、非法维度在扫描前失败。
+- `t62_group_parity_test.go`：Go 对固定期望 + Python 子进程对同一 Go 建的库
+  逐键 parity；kv 语料含布尔、浮点与带空格字符串，`str()` 直接渲染会失败，
+  因此该用例能真实发现渲染漂移（已用变异验证）。
+- `sdk/python/tests/test_bridge_group_counts.py`：Python 侧五条用例。
+
+### 47.2 `BenchmarkGroupCounts`
+
+`bridge/group_bench_test.go` 用共享确定性语料（20,000 事件、8 MiB 分段）冷灌
+一个 SQLite 库，再对六个维度各跑一次完整分组，`-benchtime 5x -count=3` 三次
+中位：
+
+| 维度 | ns/op（中位） | 分组数 | B/op | allocs/op |
+| --- | --- | --- | --- | --- |
+| `level` | 8.16 ms | 4 | 1.06 KB | 49 |
+| `event` | 1.26 ms | 3 | 1.00 KB | 40 |
+| `span` | 16.35 ms | 20,000 | 3.70 MB | 140,561 |
+| `trace` | 5.65 ms | 5,000 | 928 KB | 35,158 |
+| `parent` | 20.38 ms | 15,001 | 3.26 MB | 105,572 |
+| `kv:queue` | 50.36 ms | 3 | 34.7 MB | 722,994 |
+
+`level`/`event` 的分组数很少但仍有约 1 KB 分配，来自每次调用的 map 与
+`rows.Scan`；`span`/`parent` 的分配随分组数增长（每个新键一次 map 插入）。
+`kv:queue` 最慢且分配最高：它必须解码全部 20k 行的 `kv` JSON，`json.Decoder`
++ `UseNumber` 每行都要分配解码器与 `json.Number`。这是刻意的取舍——把 `kv`
+下推为 SQLite JSON1 表达式会改 schema/索引，超出本轮“只对齐维度”的范围
+（见 §11.3 非目标）。
+
+基准只做趋势对照，不纳入热路径门槛，也不更新 `baseline.json`。
+`TestGroupCountsBenchWorkloadMatchesStats` 保证基准语料上 `level`/`event`
+的分组结果与 `Stats` 预聚合一致，避免测量一条坏路径。
+
+### 47.3 复现
+
+```bash
+go test ./cmd/tracekit -run 'TestBridgeStatsBy|TestBridgeStatsRejectsUnknownBy' -count=1 -v
+go test ./bridge -run 'TestGroupCounts|TestNormalizeGroupDimension|TestGroupCountsBenchWorkloadMatchesStats' -count=1 -v
+go test ./bridge -run XXX -bench BenchmarkGroupCounts -benchtime 5x -count=3
+go test . -run 'TestBridgeGroupCountsGoMatchesExpected|TestPythonBridgeGroupCountsParity' -count=1 -v
+(cd sdk/python && PYTHONPATH=. python3 -m unittest tests.test_bridge_group_counts -v)
+```

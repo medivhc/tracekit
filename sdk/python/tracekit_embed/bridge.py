@@ -38,6 +38,7 @@ from ._read import (
     QueryFilter,
     ScanStats,
     _coerce_filter,
+    _format_kv_value,
     decode_line,
 )
 from ._schema import wire_id
@@ -858,14 +859,80 @@ class Store:
             raise BridgeError("bridge: stats: %s" % exc) from exc
         return stats
 
+    def group_counts(self, by: str = "event") -> Optional[Dict[str, int]]:
+        """Count stored events per ``by`` group, mirroring Go ``GroupCounts``.
+
+        ``by`` accepts the same set as ``tracekit stats --by`` and
+        ``query --agg --group-by``: ``level``, ``event``, ``span``, ``trace``,
+        ``parent``, ``kv:KEY`` and ``none``. ``level``/``event`` reuse the maps
+        already returned by :meth:`stats`; the id columns store the wire
+        spelling, and ``kv:KEY`` decodes the compact kv object and renders
+        values through the shared group-key rules, so keys match the NDJSON
+        path byte for byte. ``none`` (or an empty string) returns ``None``,
+        meaning "no group rows".
+        """
+        conn = self._require_open()
+        dim = normalize_group_dimension(by)
+        if dim in ("", "none"):
+            return None
+        try:
+            if dim == "level":
+                rows = conn.execute(
+                    "SELECT level_name, COUNT(*) FROM events GROUP BY level_name"
+                )
+            elif dim in ("event", "span", "trace", "parent"):
+                rows = conn.execute(
+                    "SELECT %s, COUNT(*) FROM events GROUP BY %s" % (dim, dim)
+                )
+            else:
+                key = dim[3:]
+                counts: Dict[str, int] = {}
+                for (text,) in conn.execute("SELECT kv FROM events"):
+                    kv = json.loads(text) if text else {}
+                    if not isinstance(kv, dict):
+                        kv = {}
+                    group = _format_kv_value(kv[key]) if key in kv else "(missing)"
+                    counts[group] = counts.get(group, 0) + 1
+                return counts
+            counts = {}
+            for name, count in rows:
+                counts[str(name)] = int(count)
+            return counts
+        except sqlite3.Error as exc:
+            raise BridgeError("bridge: group by %s: %s" % (dim, exc)) from exc
+
+
+# GROUP_DIMENSIONS documents the accepted `group_counts` / `bridge stats --by`
+# dimensions; it matches `tracekit stats --by` after T-61.
+GROUP_DIMENSIONS = "level|event|span|trace|parent|kv:KEY|none"
+
+
+def normalize_group_dimension(dim: str) -> str:
+    """Validate a bridge grouping dimension and return its canonical spelling."""
+    dim = (dim or "").strip()
+    if dim in ("", "none", "level", "event", "span", "trace", "parent"):
+        return dim
+    if dim.startswith("kv:"):
+        key = dim[3:].strip()
+        if not key:
+            raise BridgeError(
+                "unknown group dimension %s (want %s)"
+                % (json.dumps(dim), GROUP_DIMENSIONS))
+        return "kv:" + key
+    raise BridgeError(
+        "unknown group dimension %s (want %s)"
+        % (json.dumps(dim), GROUP_DIMENSIONS))
+
 
 __all__ = [
     "BridgeError",
     "BridgeStats",
     "DEFAULT_BATCH_SIZE",
+    "GROUP_DIMENSIONS",
     "Row",
     "SCHEMA_VERSION",
     "SourceInfo",
     "Store",
     "SyncResult",
+    "normalize_group_dimension",
 ]

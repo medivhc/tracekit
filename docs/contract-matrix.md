@@ -339,3 +339,30 @@ PYTHONPATH=sdk/python python3 -m unittest sdk/python/tests/test_truncation.py sd
 go test ./cmd/tracekit -run 'TestStatsBy|TestStatsDefaultDimensionsUnchanged' -count=1 -v
 go test ./cmd/tracekit -run XXX -bench BenchmarkStatsGroupKey -count=3
 ```
+
+## 12. T-62 `bridge stats --by` 维度对齐（追加）
+
+> 2026-12-20 追加；§1–§11 的编号与既有契约不变。§1.2 桥子表中 CLI 的
+> `bridge stats` 分组能力由本节补全为与 §11 `stats --by` 相同的维度集合。
+
+| 契约 | Go `bridge.Store.GroupCounts` | Python `Store.group_counts` | CLI `bridge stats --by` | 共享用例 / 备注 |
+| --- | --- | --- | --- | --- |
+| 内置维度 | `level`、`event`、`span`、`trace`、`parent` | 同五项 | 同五项 | 与 `tracekit stats --by`（§11）同一集合；id 键复用列内 `0x` 拼写 |
+| 任意 kv 维度 | `kv:KEY`，缺键归入 `(missing)` | 同 | 同 | Go 走 `agg.KVGroupKey`，Python 走 `_format_kv_value`；两侧渲染规则相同 |
+| 仅总量 | `""`/`none` 返回 `nil` | 返回 `None` | 不输出分组行 | 与 `stats --by none` 语义一致 |
+| 数字字面量 | `json.Decoder` + `UseNumber` | `_RawInt`/`_RawFloat` | 同两端 | `1.50` 等在两侧渲染成同一字符串 |
+| 非法维度 | 返回 `unknown group dimension` 错误 | 抛 `BridgeError`，同文案 | 打开数据库前失败，stdout 为空 | 文案列出 `level\|event\|span\|trace\|parent\|kv:KEY\|none` |
+| 默认输出 | N/A（显式传维度） | 默认 `event` | 默认 `event`，与 T-62 前逐字节一致 | `--top` 只截断输出行 |
+| 与 NDJSON 汇总一致 | `GroupCounts` vs `Scan` 分组 | `group_counts` vs `aggregate_groups` | `bridge stats --by` vs `stats --by` | `TestBridgeStatsByMatchesNDJSONStats`、`TestPythonBridgeGroupCountsParity` |
+
+`level`/`event` 在桥侧沿用 `Stats.Levels`/`Stats.EventsByName` 的专用行，
+其余维度输出单行 `<dim>\t键=计数 …`，与 `tracekit stats --by` 的行标签一致。
+NDJSON `v:1`、SQLite schema v1、既有查询/导出语义与 `baseline.json` 均不变。
+
+验证命令追加：
+
+```bash
+go test ./cmd/tracekit -run 'TestBridgeStatsBy|TestBridgeStatsRejectsUnknownBy' -count=1 -v
+go test ./bridge -run 'TestGroupCounts|TestNormalizeGroupDimension' -count=1 -v
+go test . -run 'TestBridgeGroupCountsGoMatchesExpected|TestPythonBridgeGroupCountsParity' -count=1 -v
+```

@@ -211,3 +211,40 @@ Python 单测覆盖幂等/增量/重开、半行等待、坏行/空行/超长行
 `sync_dir` 排序与 `seek_end`、重复行计数、过滤器（含精确事件/级别下推）与
 NDJSON 一致性、`(ts_ns,id)` 排序、`raw/source/line_no`、stats/sources、
 共享 schema/WAL、新版本拒绝、关闭错误、可运行示例与桥基准 JSON 契约。
+
+## 9. 分组计数（T-62 追加）
+
+> 2026-12-20 追加；§1–§8 的编号与正文不变。§2 的 API 表由本节补上
+> `Store.group_counts`。
+
+`Store.group_counts(by="event")` 与 Go `bridge.Store.GroupCounts`、CLI
+`tracekit bridge stats --by` 共用同一维度集合：
+
+| 维度 | 行为 |
+| --- | --- |
+| `level` / `event` | 返回与 `Store.stats()` 的 `levels`/`events_by_name` 相同的映射 |
+| `span` / `trace` / `parent` | 键是 `0x` 规范化 id（零 id 为 `0`），直接取自入库列 |
+| `kv:KEY` | 逐行解码 `kv` 后用与 `query --agg --group-by` 相同的渲染规则，缺键归入 `(missing)` |
+| `none` / `""` | 返回 `None`，表示“不输出分组行” |
+| 其它取值 | 抛 `BridgeError`，文案列出完整维度集合 |
+
+```python
+from tracekit_embed.bridge import Store
+
+with Store("./trace.db") as store:
+    print(store.group_counts("kv:queue"))   # {'inbound': 2, '(missing)': 1}
+    print(store.group_counts("parent"))     # {'0': 1, '0x2': 3}
+    assert store.group_counts("none") is None
+```
+
+数字字面量在两侧都保留：Python 的 `_RawInt`/`_RawFloat` 与 Go 的
+`json.Number` 让 `1.50` 这类值渲染成同一字符串，因此跨语言分组键逐字节一致。
+`normalize_group_dimension` 与 `GROUP_DIMENSIONS` 也在模块顶层导出，便于调用方
+在本地校验参数而不必触发一次查询。
+
+验证命令：
+
+```bash
+PYTHONPATH=sdk/python python3 -m unittest tests.test_bridge_group_counts -v
+go test . -run 'TestPythonBridgeGroupCountsParity|TestBridgeGroupCountsGoMatchesExpected' -count=1 -v
+```

@@ -573,3 +573,51 @@ NDJSON `v:1`、公开 API、输出/统计语义与 `baseline.json` 不变。
 - 不改变 `query --agg` 的输出、分组排序或 `--top` 默认值。
 - 不把 `stats` 的 `--by` 扩展为任意表达式，不新增 CLI 子命令。
 - 不改 Python/Go SDK 的聚合入口，不更新 `baseline.json`。
+
+## 11. T-62 迭代：`bridge stats --by` 维度对齐 `stats --by`（2026-12-20 追加）
+
+**目标版本**：v0.5.x（CLI/SDK 加法，不改变运行时与既有输出）。
+
+### 11.1 交付物
+
+- `bridge/group.go` 新增 `GroupDimensions`/`NormalizeGroupDimension`/
+  `Store.GroupCounts`：SQLite 桥的 `--by` 从 `level|event|none` 扩展到
+  `level|event|span|trace|parent|kv:KEY|none`，与 T-61 的 `stats --by` 同一集合。
+  `level`/`event`/`span`/`trace`/`parent` 走索引列 `GROUP BY`（列内已是
+  `tkwire.FormatID` 的 `0`/`0x…` 拼写）；`kv:KEY` 逐行解码 `kv` 列（`UseNumber`
+  保留数字字面量）后走 `agg.KVGroupKey`。
+- `internal/agg/agg.go` 抽出 `KVGroupKey`，让桥侧不必构造一次性 `Event` 就能
+  复用与 `query --agg --group-by` 相同的 kv 渲染；`GroupKey` 行为不变。
+- `cmd/tracekit/bridge.go` 的 `bridge stats` 接受新维度，非法维度在打开数据库
+  前失败；`--json` 增 `groups`（`none` 时省略），文本输出对 `level`/`event`
+  保留历史专用行，其余维度输出 `<dim>\t键=计数 …`。
+- Python `sdk/python/tracekit_embed/bridge.py` 新增
+  `Store.group_counts`/`GROUP_DIMENSIONS`/`normalize_group_dimension`，与 Go
+  同维度、同键、同错误文案；`__all__` 同步导出。
+- 测试：`bridge/group_test.go`（八个维度计数、`none` 为 `nil`、规范化与错误）、
+  `cmd/tracekit/bridge_stats_by_test.go`（与 `stats --by` 逐键 parity、文本行
+  形状、非法维度）、`t62_group_parity_test.go`（Go 对固定期望 + Python 子进程
+  对同一库的逐键 parity）、`sdk/python/tests/test_bridge_group_counts.py`。
+- 基准：`bridge/group_bench_test.go` 的 `BenchmarkGroupCounts` 覆盖六个维度，
+  并加 `TestGroupCountsBenchWorkloadMatchesStats` 保证基准语料的分组与
+  `Stats` 一致。
+- 文档：`docs/api-reference/cli.md` §10、`docs/p5-bridge.md` §11、
+  `docs/python-sdk/bridge.md` §9、`docs/contract-matrix.md` §12、
+  `docs/benchmarks.md` §47、本页 §11 与 `CHANGELOG.md` 追加记录。
+
+### 11.2 验收标准
+
+- 兼容性：默认 `--by event` 的文本与 JSON 输出、`bridge query`、`stats`、
+  `query` 全部不变；NDJSON `v:1`、SQLite schema v1 与 `baseline.json` 不变。
+- 一致性：同一库上 `bridge stats --by DIM` 与 `tracekit stats --by DIM`
+  （同一批事件入 NDJSON）的键与计数一致；Go 与 Python 的 `GroupCounts`
+  /`group_counts` 对同一库逐键一致，含布尔/浮点/带空格字符串的 kv 值。
+- 回归：`go build ./...`、`go vet ./...`、`go test ./... -count=1`、
+  Python `unittest discover` 与 `./scripts/verify-docs.sh` 全绿。
+
+### 11.3 非目标
+
+- 不把 `kv` 分组下推为 SQLite JSON1 表达式，不改 schema，不加新索引。
+- 不改变 `bridge stats` 的 `db`/`sources`/`events`/`bytes`/`range` 行，
+  不改 `Stats` 结构或 `bridge query` 输出。
+- 不新增 CLI 子命令，不更新 `baseline.json`。

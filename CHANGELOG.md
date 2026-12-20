@@ -11,6 +11,30 @@ version and remains `1`.
 
 ### Added
 
+- 桥接分组维度对齐（T-62）：`bridge stats --by` 原先只接受
+  `level|event|none`，而 NDJSON 侧 `stats --by` 在 T-61 已扩展到
+  `level|event|span|trace|parent|kv:KEY|none`。新增 `bridge/group.go` 的
+  `GroupDimensions`/`NormalizeGroupDimension`/`Store.GroupCounts`：id/级别/事件
+  维度直接对索引列 `GROUP BY`（列内已是 `tkwire.FormatID` 的 `0`/`0x…` 拼写），
+  `kv:KEY` 逐行解码 `kv` 列（`json.Decoder` + `UseNumber` 保留数字字面量）后走
+  新增的 `agg.KVGroupKey`，缺键归入 `(missing)`；`none`/省略返回 `nil` 不输出
+  分组行，非法维度在打开数据库前失败。CLI `bridge stats` 同步接受新维度，
+  `--json` 增 `groups`（`none` 时省略），`level`/`event` 保留历史专用行，
+  其余维度输出 `<dim>\t键=计数 …`，默认 `--by event` 输出逐字节不变。Python
+  `tracekit_embed.bridge.Store.group_counts` 与
+  `GROUP_DIMENSIONS`/`normalize_group_dimension` 提供同维度、同键、同错误文案，
+  `__all__` 同步导出。新增 `bridge/group_test.go`、
+  `cmd/tracekit/bridge_stats_by_test.go`（与 `stats --by` 逐键 parity）、
+  `t62_group_parity_test.go`（Go 固定期望 + Python 子进程逐键 parity，kv 语料
+  含布尔/浮点/带空格字符串，已用变异验证能发现渲染漂移）、
+  `sdk/python/tests/test_bridge_group_counts.py`，以及
+  `bridge/group_bench_test.go` 的 `BenchmarkGroupCounts`（20k 事件，六维度
+  `level` 8.2 ms / `event` 1.3 ms / `trace` 5.7 ms / `span` 16.4 ms /
+  `parent` 20.4 ms / `kv:queue` 50.4 ms，见 `docs/benchmarks.md` §47）。
+  文档追加 `docs/api-reference/cli.md` §10、`docs/p5-bridge.md` §11、
+  `docs/python-sdk/bridge.md` §9、`docs/contract-matrix.md` §12、
+  `docs/ROADMAP.md` §11；不改变 NDJSON `v:1`、SQLite schema v1、既有查询/
+  导出语义或 `baseline.json`。
 - SDK/文档/基准收尾：Python 读侧保守行级头部预筛选文档/契约矩阵复核与隔离
   微基准（T-58）：承接 T-57 Python 读侧预筛选，核对
   `sdk/python/tracekit_embed/_prefilter.py`、`_read.py` 的 `_scan` 与

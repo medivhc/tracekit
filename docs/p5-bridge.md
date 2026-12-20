@@ -282,3 +282,38 @@ batch 调优与磁盘占用见 [`docs/benchmarks.md`](benchmarks.md) §6 与 §3
 - schema 升级目前只有 v1，未来变更需写迁移并提升 `user_version`；Go 与 Python
   两侧都拒绝 `user_version > 1` 的库。Python 桥同样不压缩 `raw`、不把 `kv`
   下推为 SQLite JSON1 表达式，`kv` 过滤在解码后应用同一套 `QueryFilter.match`。
+
+## 11. 分组维度（T-62 追加）
+
+> 2026-12-20 追加；§1–§10 的编号与正文不变。§6 的查询语义与 §9 的测试清单
+> 由本节补充分组维度说明。
+
+`bridge stats --by` 原先只接受 `level|event|none`。T-61 已把 NDJSON
+`tracekit stats --by` 对齐到 `query --agg --group-by` 的维度集合，T-62 让桥侧
+跟上，因此同一批事件的两种汇总可以逐键对照：
+
+| 维度 | Go `Store.GroupCounts` | Python `Store.group_counts` | CLI |
+| --- | --- | --- | --- |
+| `level` | `level_name` 列 `GROUP BY` | 同 | `level` 行 |
+| `event` | `event` 列 `GROUP BY` | 同 | `event` 行 |
+| `span`/`trace`/`parent` | 索引列 `GROUP BY`（列内已是 `0x` wire 拼写） | 同 | `<dim>` 行 |
+| `kv:KEY` | 解码 `kv` 列后 `agg.KVGroupKey`，缺键 `(missing)` | `_format_kv_value`（同一套渲染规则） | `kv:KEY` 行 |
+| `none`/省略 | 返回 `nil` | 返回 `None` | 不输出分组行 |
+
+id 列存的是 `tkwire.FormatID` 的结果（`0` 或 `0x…`），所以 `span`/`trace`/
+`parent` 不需要重新格式化；`kv` 列存的是紧凑 JSON，Go 侧用
+`json.Decoder` + `UseNumber` 保留数字字面量，Python 侧用 `_RawInt`/`_RawFloat`
+同等保留，两侧渲染因此逐字节一致。
+
+非法维度在打开数据库之前失败：Go 返回 `unknown group dimension`，Python 抛
+`BridgeError`，两者都列出完整维度集合。`--top` 仍只影响输出行数，不影响
+计数。
+
+验证命令：
+
+```bash
+go test ./cmd/tracekit -run 'TestBridgeStatsBy|TestBridgeStatsRejectsUnknownBy' -count=1 -v
+go test ./bridge -run 'TestGroupCounts|TestNormalizeGroupDimension' -count=1 -v
+go test . -run 'TestBridgeGroupCountsGoMatchesExpected|TestPythonBridgeGroupCountsParity' -count=1 -v
+(cd sdk/python && python3 -m unittest tests.test_bridge_group_counts -v)
+```

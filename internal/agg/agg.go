@@ -115,8 +115,15 @@ func GroupKey(ev tracekit.Event, groupBy string) string {
 	case "parent":
 		return tkwire.FormatID(ev.ParentID)
 	}
-	key := strings.TrimPrefix(groupBy, "kv:")
-	raw, ok := ev.KV[key]
+	return KVGroupKey(ev.KV, strings.TrimPrefix(groupBy, "kv:"))
+}
+
+// KVGroupKey renders the kv:KEY group key from a decoded kv map. The bridge
+// stores kv separately from the id/level columns, so it calls this directly
+// instead of building a throwaway Event; the rendering stays byte-identical to
+// GroupKey.
+func KVGroupKey(kv map[string]any, key string) string {
+	raw, ok := kv[key]
 	if !ok {
 		return "(missing)"
 	}

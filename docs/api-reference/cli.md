@@ -283,3 +283,37 @@ tail -f /var/log/tracekit/*.ndjson \
 ```bash
 go test ./cmd/tracekit -run 'TestStatsBy|TestStatsDefaultDimensionsUnchanged' -count=1 -v
 ```
+
+## 10. `bridge stats --by` 维度对齐（T-62 追加）
+
+> 2026-12-20 追加；§1–§9 的编号、正文与默认输出不变。§5 的
+> `bridge stats --by` 取值由本节扩展到与 `stats --by`（§9）相同的维度集合。
+
+T-61 把 NDJSON `stats --by` 扩到 `level|event|span|trace|parent|kv:KEY|none`，
+但 SQLite 桥的 `bridge stats --by` 仍只接受 `level|event|none`。T-62 让桥侧
+复用同一维度集合，两侧对同一批事件的键与计数一致。
+
+| 维度 | 输出行 | 数据来源 |
+| --- | --- | --- |
+| `level` | `level` 行，每个级别一行，严重度顺序 | `events.level_name` 列 |
+| `event` | `event` 行，每个事件名一行，按次数降序 | `events.event` 列 |
+| `span` / `trace` / `parent` | `<dim>` 行，键为 `0x` 规范化 id（零 id 为 `0`） | 对应索引列已存 wire 拼写 |
+| `kv:KEY` | `kv:KEY` 行，键为 kv 值文本渲染，缺键归入 `(missing)` | 逐行解码 `events.kv` 后走 `agg.KVGroupKey` |
+| `none` / 省略 | 只有 `db`/`sources`/`events`/`bytes`/`range` | 不产生分组行 |
+| 其它取值 | 扫描前报错 `bridge stats: unknown group dimension "X" (want level\|event\|span\|trace\|parent\|kv:KEY\|none)`，stdout 为空 | 打开数据库前失败 |
+
+默认仍是 `--by event`，输出与 T-62 之前逐字节一致。`--json` 时 `by` 为规范化
+维度拼写，`groups` 为 `键 -> 计数` 对象（`none` 时省略）；`--top` 对分组行
+生效（默认 10，`0` 表示全部）。
+
+`bridge stats --by DIM` 与 `tracekit stats --by DIM` 的键与计数一致：两侧都用
+`internal/agg` 的分组键渲染（桥侧 id 直接用列里已存的 `0x` 拼写，kv 值走
+`agg.KVGroupKey`）。`level`/`event` 沿用各自的历史专用行，因此按
+`Levels`/`EventsByName` 对照。
+
+验证命令追加：
+
+```bash
+go test ./cmd/tracekit -run 'TestBridgeStatsBy|TestBridgeStatsRejectsUnknownBy' -count=1 -v
+go test ./bridge -run 'TestGroupCounts|TestNormalizeGroupDimension' -count=1 -v
+```

@@ -32,7 +32,7 @@ func runBridgeContext(ctx context.Context, args []string, stdout, stderr io.Writ
 Usage:
   tracekit bridge sync  --db FILE --dir DIR [--file SEG] [--from start|end] [--watch]
   tracekit bridge query --db FILE [filter flags] [--limit N] [--format FORMAT] [--raw] [--stats]
-  tracekit bridge stats --db FILE [--by level|event] [--top N] [--json]
+  tracekit bridge stats --db FILE [--by level|event|span|trace|parent|kv:KEY|none] [--top N] [--json]
   tracekit bridge info  --db FILE [--json]`)
 	}
 	sub, rest := args[0], args[1:]
@@ -50,7 +50,7 @@ Usage:
 
   tracekit bridge sync  --db FILE --dir DIR [--file SEG] [--from start|end] [--watch]
   tracekit bridge query --db FILE [filter flags] [--limit N] [--format FORMAT] [--raw] [--stats]
-  tracekit bridge stats --db FILE [--by level|event] [--top N] [--json]
+  tracekit bridge stats --db FILE [--by level|event|span|trace|parent|kv:KEY|none] [--top N] [--json]
   tracekit bridge info  --db FILE [--json]
 
 sync reads complete lines only and persists per-file offsets in the same
@@ -301,7 +301,7 @@ func runBridgeStats(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("bridge stats", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	db := fs.String("db", "", "SQLite database path (required)")
-	by := fs.String("by", "event", "group by level|event|none")
+	by := fs.String("by", "event", "group by "+bridge.GroupDimensions)
 	top := fs.Int("top", 10, "limit event/level rows (0 = all)")
 	asJSON := fs.Bool("json", false, "emit one JSON object")
 	if err := fs.Parse(args); err != nil {
@@ -316,10 +316,9 @@ func runBridgeStats(args []string, stdout, stderr io.Writer) error {
 	if *top < 0 {
 		return errors.New("bridge stats: --top must be >= 0")
 	}
-	switch *by {
-	case "level", "event", "none":
-	default:
-		return fmt.Errorf("bridge stats: unknown --by %s (level|event|none)", quoteDiag(*by))
+	groupDim, err := bridge.NormalizeGroupDimension(*by)
+	if err != nil {
+		return fmt.Errorf("bridge stats: %w", err)
 	}
 
 	store, err := bridge.Open(*db)
@@ -331,12 +330,17 @@ func runBridgeStats(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	groups, err := store.GroupCounts(groupDim)
+	if err != nil {
+		return err
+	}
 
 	if *asJSON {
 		payload := struct {
 			bridge.Stats
-			By string `json:"by"`
-		}{Stats: st, By: *by}
+			By     string           `json:"by"`
+			Groups map[string]int64 `json:"groups,omitempty"`
+		}{Stats: st, By: groupDim, Groups: groups}
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
 		return enc.Encode(payload)
@@ -347,11 +351,17 @@ func runBridgeStats(args []string, stdout, stderr io.Writer) error {
 	fmt.Fprintf(stdout, "events\t%d\n", st.Events)
 	fmt.Fprintf(stdout, "bytes\t%d\n", st.Bytes)
 	fmt.Fprintf(stdout, "range\t%s .. %s\n", nsTime(st.FromNS), nsTime(st.ToNS))
-	if *by == "level" {
+	// level and event keep their dedicated rows (a level row is severity
+	// ordered); the remaining dimensions emit a single group row labelled with
+	// the canonical dimension, matching `tracekit stats --by`.
+	switch groupDim {
+	case "", "none":
+	case "level":
 		printCounts(stdout, "level", st.Levels, *top)
-	}
-	if *by == "event" {
+	case "event":
 		printCounts(stdout, "event", st.EventsByName, *top)
+	default:
+		fmt.Fprintf(stdout, "%s\t%s\n", groupDim, formatCounts(groups, *top, keyOrder))
 	}
 	return nil
 }
