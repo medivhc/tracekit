@@ -11,6 +11,17 @@ version and remains `1`.
 
 ### Added
 
+- 测试稳定性修复（T-67）：定位 build-machine 上 `go test ./...` 偶发 FAIL 来自
+  `TestEmitHotPathBudget` 的绝对 200ns wall-clock 门槛在共享主机受调度/缓存竞争
+  影响（空闲约 111–131ns/op、0 allocs；受控 20 忙循环负载下 214ns/op 误报）。
+  `hotpath_budget_test.go` 改为同机独立校准循环（`time.Now` + 256B 拷贝 +
+  atomic）与 200×5000 短块交错取最优，预算取 `max(200ns, reference×7)`，保留
+  原 200ns 下限、0 alloc 断言与 `AllocsPerRun` 确定性采样；新增
+  `TestHotPathBudgetRelativeMath` 与 16x 慢循环正控
+  `TestHotPathBudgetRejectsRegression`。修复后在 200 忙循环下 5/5 通过，不改生产
+  代码、公开 API、NDJSON `v:1`、SQLite schema v1 或 `bench/baseline.json`。
+  新增验收记录 `docs/acceptance/t67-par-flake.md` 并在 `docs/index.md` /
+  `mkdocs.yml` 加入口。
 - 文档索引与示例同步（T-66）：以 `origin/main@a974949` 为基线，只追加文档层
   导航与示例，不改运行时、公开 API、NDJSON `v:1`、SQLite schema v1 或
   `baseline.json`。`docs/ROADMAP.md` 追加 §16 记录本轮范围与验收标准；

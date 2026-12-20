@@ -200,6 +200,7 @@
 - [v0.2.0 发布说明（历史）](releases/v0.2.0.md)：上一版本的公开面与兼容承诺。
 - [产品视角验收（v0.2.0）](product-acceptance.md)：从 README 出发逐条跑通用户路径。
 - [T-66 文档并行线验收记录](acceptance/t66-par-docs.md)：基于 `origin/main@a974949` 的 ROADMAP / API 参考 / 基准索引与示例追加、文档检查与实际测试结果。
+- [T-67 测试稳定性并行线验收记录](acceptance/t67-par-flake.md)：`TestEmitHotPathBudget` 在共享主机上的绝对墙钟预算假红复现、同机校准相对预算修复与负载/全量验收证据。
 - [CHANGELOG](../CHANGELOG.md)：按版本累积的变更记录。
 
 ## 历史工作包
