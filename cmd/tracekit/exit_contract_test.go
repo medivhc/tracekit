@@ -133,8 +133,8 @@ func TestCLIExitCodeContract(t *testing.T) {
 			stderr: []string{"tracekit stats:", "unknown --by"}, errorCase: true,
 		},
 		{
-			name: "tail-last-rejected", args: []string{"tail", "--dir", dir, "--last", "1m", "--follow=false"}, code: 1,
-			stderr: []string{"tracekit tail:", "--last is not supported"}, errorCase: true,
+			name: "tail-last-conflict", args: []string{"tail", "--dir", dir, "--last", "1m", "--since", "1h", "--follow=false"}, code: 1,
+			stderr: []string{"tracekit tail:", "--last cannot be combined with --since or --until"}, errorCase: true,
 		},
 		{
 			name: "query-missing-dir", args: []string{"query", "--dir", missing}, code: 1,

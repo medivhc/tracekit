@@ -527,4 +527,37 @@ tracekit bridge prune --db ./trace.db --keep 720h \
 ```bash
 go test ./cmd/tracekit -run 'TestStatsBy|TestBridgeStatsBy|TestBridgeQueryAggregate|TestBridgePrune' -count=1 -v
 go test . -run 'TestDocsAPIReferenceSurfaces|TestDocsLinkIntegrity' -count=1 -v
+## 15. `tail --last` 初始快照窗口（T-66 追加）
+
+> 2026-12-21 追加；§1–§14 的编号、正文与既有输出不变。§4 表格中
+> “`--last` 不支持”一句由本节取代。
+
+`tail` 现在接受与 `query`/`stats` 相同的 `--last D`（`D` 可为 Go duration
+如 `5m`、`1h30m`，或纯数字秒）。它只对**初始快照**施加
+`[now-D, now]` 闭区间：
+
+- `-f=false`：等价于用 `--since now-D --until now` 做一次有界快照，再按 `-n`
+  取最近 N 条匹配行。
+- 默认 follow：先按该窗口输出初始快照（受 `-n` 限制），随后继续跟踪文件；
+  follow 阶段不再保留 `--last` 生成的 `Since`/`Until`，因此启动后追加的事件
+  不会因为 `until=now` 而被过滤。`-n 0` 时不输出历史，只跟随新事件。
+- 若需要让时间界同时约束后续跟随事件，请显式使用 `--since`/`--until`；
+  `--last` 与它们互斥，且非法/负时长、时间界冲突在写出任何内容前以退出码
+  `1`、stdout 为空失败。
+
+```bash
+# 先看最近 1 小时的 warn+，有界快照后退出
+tracekit tail --dir ./traces --last 1h --level warn -n 5 --follow=false
+
+# 回看最近 10 分钟的 queue.*，然后继续跟随新事件
+tracekit tail --dir ./traces --last 10m -n 20 --event 'queue.*' --format jsonl
+
+# 错误：--last 不能与 --since/--until 同用（退出码 1，stdout 为空）
+tracekit tail --dir ./traces --last 5m --since 1h --follow=false
+```
+
+验证命令追加：
+
+```bash
+go test ./cmd/tracekit -run 'TestTailLast|TestTailShorthandNoFollow|TestCLIExitCodeContract' -count=1 -v
 ```

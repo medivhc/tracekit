@@ -22,6 +22,21 @@ version and remains `1`.
   `aggregate_groups` → `prune` dry-run）与 `cli.md` §14（T-61–T-65 命令）。
   新增验收记录 `docs/acceptance/t66-par-docs.md` 并在 `docs/index.md` /
   `mkdocs.yml` 加入口，记录本分支实际执行的构建、vet、全量测试与文档检查结果。
+- `tail --last` 初始快照窗口（T-66）：`tail` 此前通过共享 `filterOptions` 注册
+  `--last` 却在 `runTailContext` 明确拒绝（“use -n for a bounded snapshot”）。
+  T-66 实现与 `query`/`stats` 相同时间语法的 `--last D`，但语义明确限定为
+  **初始快照**窗口 `[now-D, now]`：`-f=false` 只输出该窗口内命中再按 `-n`
+  取最近 N 条；默认 follow 先输出窗口内快照，随后清除 `--last` 生成的
+  `Since`/`Until` 再跟随后续事件，避免 `until=now` 把启动后追加的新事件永久
+  过滤。显式 `--since`/`--until` 在快照与 follow 中仍生效，且与 `--last`
+  互斥；非法/负时长与冲突在输出前失败（退出码 `1`、stdout 为空、stderr
+  带 `tracekit tail:` 前缀）。新增 `cmd/tracekit/tail_last_test.go`（窗口
+  边界、follow 不饿死、参数校验），更新 `query_test.go::TestTailShorthandNoFollow`
+  与 `exit_contract_test.go` 的 `tail-last-conflict` 契约，顶层 `Tail flags`
+  帮助补充 `--last` 说明。文档追加 `docs/api-reference/cli.md` §15、
+  `docs/query-stats-tail-agg.md` §8、`docs/contract-matrix.md` §17 与
+  `docs/ROADMAP.md` §17；不改运行时、Go/Python SDK、SQLite 桥、NDJSON
+  `v:1`、schema v1 或 `baseline.json`。
 - 桥保留组合计数修复（T-65）：T-64 的 `Store.Prune`/`Store.prune`/`bridge prune`
   在同一个 pass 同时按时间界或 `--source` 删除事件并带
   `DropEmptySources`/`--drop-empty-sources` 时，`SourcesDeleted` 在事件

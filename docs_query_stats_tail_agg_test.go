@@ -154,6 +154,40 @@ func commandExamples() []commandExample {
 			},
 		},
 		{
+			name: "tail-last-warn-snapshot",
+			line: "./bin/tracekit tail --dir ./traces --last 1h --level warn -n 5 -f=false --json",
+			check: func(t *testing.T, out string) {
+				t.Helper()
+				lines := nonEmptyExampleLines(out)
+				if len(lines) != 5 {
+					t.Fatalf("tail --last snapshot lines = %d, want 5:\n%s", len(lines), out)
+				}
+				for _, line := range lines {
+					if !strings.Contains(line, `"level":"warn"`) &&
+						!strings.Contains(line, `"level":"error"`) &&
+						!strings.Contains(line, `"level":"fatal"`) {
+						t.Fatalf("tail --last --level warn returned a lower level:\n%s", line)
+					}
+				}
+			},
+		},
+		{
+			name: "tail-last-queue-snapshot",
+			line: "./bin/tracekit tail --dir ./traces --last 10m -n 3 --event 'queue.*' -f=false --format logfmt",
+			check: func(t *testing.T, out string) {
+				t.Helper()
+				lines := nonEmptyExampleLines(out)
+				if len(lines) != 3 {
+					t.Fatalf("tail --last queue snapshot lines = %d, want 3:\n%s", len(lines), out)
+				}
+				for _, line := range lines {
+					if !strings.Contains(line, " event=queue.") {
+						t.Fatalf("tail --last --event queue.* returned %s", line)
+					}
+				}
+			},
+		},
+		{
 			name:  "agg-p95",
 			line:  "./bin/tracekit query --dir ./traces --event 'http.request.done' --agg p95 --agg-field dur --format text",
 			check: exactOutput("p95 dur = 33481966  events=283 samples=283 skipped=0\n"),

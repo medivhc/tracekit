@@ -499,3 +499,23 @@ go test ./cmd/tracekit -run 'TestBridgePruneDryRunDropEmptySourcesCountsNewlyEmp
 go test . -run 'TestPruneDryRunCountersAreSharedAcrossLanguages|TestPruneRealRunAgreesWithPython|TestT65PruneDropEmptyCombinedGoPythonParity' -count=1 -v
 PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -t sdk/python -p 'test_bridge_prune.py' -v
 ```
+
+## 17. T-66 `tail --last` 初始快照窗口契约（追加）
+
+> 2026-12-21 追加；§1–§16 的编号与既有契约不变。§1/§4 的 CLI 参数表口径由
+> 本节补充：`tail` 支持 `--last D`，但仅作用于初始快照。
+
+| 契约 | 预期行为 | 用例 / 备注 |
+| --- | --- | --- |
+| 共享时间语法 | `tail --last D` 与 `query`/`stats` 同一套 `parseAgo` 解析（Go duration、纯数字秒），快照窗口为 `[now-D, now]` 闭区间 | `TestTailLastBoundsOnlyInitialSnapshot`：旧于窗口与未来时间事件均被排除 |
+| 快照与 follow 隔离 | `-f=false` 只输出窗口内命中并按 `-n` 截最近 N 条；默认 follow 的快照受窗口约束，后续跟随不保留 `--last` 的 `Until`，新追加事件正常输出 | `TestTailLastDoesNotStarveFollow`：启动后追加的 live 事件被输出，旧事件不泄漏 |
+| 显式时间界 | 显式 `--since`/`--until` 在快照与 follow 中都生效；`--last` 与它们互斥 | `TestTailShorthandNoFollow` 覆盖 `--last`+`--since` 冲突 |
+| 错误与退出码 | 非法/负时长、`--last` 与 `--since`/`--until` 冲突在输出前失败：退出码 `1`、stdout 为空、stderr 带 `tracekit tail:` 前缀 | `TestTailLastValidation`、`TestCLIExitCodeContract/tail-last-conflict` |
+| 兼容性 | `tail` 既有 `-n`/`--follow`/`--format`/`--project`/轮转截断识别与共享过滤不变；`query`/`stats` 的 `--last` 不变；NDJSON `v:1`、SQLite schema v1、`baseline.json` 不变 | `TestTailInitialLines`、`TestTailFilters`、`TestTailFormatsMatchQueryOutput` 等既有回归 |
+
+验证命令追加：
+
+```bash
+go test ./cmd/tracekit -run 'TestTailLast|TestTailShorthandNoFollow|TestCLIExitCodeContract' -count=1 -v
+go test ./cmd/tracekit -run 'TestTail' -count=1
+```

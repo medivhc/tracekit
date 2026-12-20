@@ -908,3 +908,65 @@ T-66 只做文档层收口：
 - 不新增运行时功能、不修 bug、不改 CLI/Go/Python 的行为或错误文案。
 - 不重跑或改写 §1–§51 的历史基准数字，不新增性能门槛，不更新 `baseline.json`。
 - 不合并、不改写或重新编号既有章节；不触碰发布流程与 tag。
+## 17. T-66 迭代：`tail --last` 初始快照回看窗口（2026-12-21 追加）
+
+**目标版本**：v0.5.x（CLI 加法，不改变运行时、SDK、NDJSON 与 SQLite schema）。
+
+### 17.1 问题陈述
+
+`tail` 通过共享的 `filterOptions` 注册了 `--last`，却在 `runTailContext` 中
+显式拒绝，报错 `--last is not supported by tail; use -n for a bounded snapshot`；
+查看最近一段时间再决定是否继续跟随时，只能手写 `--since`/`--until`。但直接把
+`query --last` 的 `since now-D / until now` 套到 follow 模式也不成立：`until`
+固定在启动时刻，会永久过滤掉启动之后追加的新事件。T-66 为 `tail` 实现明确的
+`--last D` 语义：它只约束**初始快照**的回看窗口 `[now-D, now]`，快照输出完毕
+后 follow 继续使用其余过滤条件（不再保留 `--last` 生成的上下界），新追加事件
+不会被“until now”饿死。
+
+### 17.2 交付物
+
+- `cmd/tracekit/tail.go`：移除 `--last` 拒绝分支；初始快照与 follow 分别构建
+  过滤器：快照过滤器经 `o.queryFilter()` 获得含 `--last` 的 `Since`/`Until`；
+  当 `o.last != ""` 时以 `last=""` 的副本重建 follow 过滤器，仅在进入 ticker
+  前切换 `tailFormatter.filter` 为 follow 过滤器。显式 `--since`/`--until`
+  在 follow 模式下的语义保持不变；`--last` 与 `--since`/`--until` 互斥、
+  非法/负时长、`--since` 晚于 `--until` 的错误仍由共享过滤器在扫描前给出，
+  退出码 `1` 且 stdout 为空。
+- `cmd/tracekit/main.go`：顶层 `Tail flags` 说明补充 `--last D` 仅界初始快照
+  回看窗口、follow 继续。
+- 测试：
+  - 新增 `cmd/tracekit/tail_last_test.go`：
+    `TestTailLastBoundsOnlyInitialSnapshot`（旧于窗口与未来时间的事件均被
+    快照排除，仅窗口内事件输出）、`TestTailLastDoesNotStarveFollow`
+    （快照排除旧事件；启动后追加的 live 事件即使时间戳大于快照的 now 也被
+    follow 输出且旧事件不泄漏）、`TestTailLastValidation`（非法/负时长、
+    与 `--since`/`--until` 冲突的报错且 stdout 为空）。
+  - 更新 `cmd/tracekit/query_test.go::TestTailShorthandNoFollow`：改为断言
+    `--last 5m` 快照排除 1970 fixture 事件，并覆盖 `--last`+`--since` 冲突。
+  - 更新 `cmd/tracekit/exit_contract_test.go`：将 `tail-last-rejected` 改为
+    `tail-last-conflict`，固定退出码 `1`、空 stdout 与
+    `--last cannot be combined with --since or --until` stderr 前缀。
+- 文档：`docs/api-reference/cli.md` §15、`docs/query-stats-tail-agg.md` §8、
+  `docs/contract-matrix.md` §17、本页 §17 与 `CHANGELOG.md` 追加记录。
+
+### 17.3 验收标准
+
+- 兼容性：`tail` 默认 follow、`-n` 初始行数、`--follow=false` 快照、
+  `--since`/`--until`、`--format`、`--project`、轮转/截断/原地重写识别与
+  `--level`/`--event`/`--kv` 等共享过滤全部不变；`query`/`stats` 的 `--last`
+  语义不变。
+- 语义：`--last D` 仅对初始快照施加 `now-D..now` 闭区间；follow 模式新追加
+  事件不被 `until` 固定时刻过滤；显式 `--since`/`--until` 仍同时作用于快照与
+  follow。
+- 错误：`--last` 非法/负时长、与 `--since`/`--until` 冲突在输出前失败，
+  退出码 `1`、stdout 为空、stderr 带 `tracekit tail:` 前缀。
+- 回归：`go build ./...`、`go vet ./...`、`go test ./... -count=1`、
+  Python `unittest discover` 与 `./scripts/verify-docs.sh` 全绿。
+
+### 17.4 非目标
+
+- 不实现滚动窗口或“只保留最近 D 时间”的 follow 过滤；`--last` 不改变已输出
+  事件，也不回溯重读旋转前已跳过的历史。
+- 不改变 `--n` 的 ring 语义（`--last` 先按时间过滤，再取最近 N 条匹配行）。
+- 不修改 Go/Python SDK、SQLite 桥、NDJSON `v:1`、schema v1 或
+  `baseline.json`，不新增子命令或基准门槛。

@@ -79,12 +79,22 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 		o.dir = defaultProjectRoot
 	}
 
-	if o.last != "" {
-		return errors.New("--last is not supported by tail; use -n for a bounded snapshot")
-	}
 	f, err := o.queryFilter()
 	if err != nil {
 		return err
+	}
+	// --last bounds only the initial snapshot. Once the snapshot has been
+	// printed, follow mode must not keep an "until now" upper bound or every
+	// event appended after startup would be filtered out. Explicit --since/
+	// --until values still apply to followed events.
+	followFilter := f
+	if o.last != "" {
+		followOpts := o
+		followOpts.last = ""
+		followFilter, err = followOpts.queryFilter()
+		if err != nil {
+			return err
+		}
 	}
 	// A bounded snapshot should fail fast on a typo'd source. Follow mode is
 	// deliberately lenient: a directory or segment may appear later.
@@ -167,6 +177,9 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 	}
 	if !follow {
 		return nil
+	}
+	if o.last != "" {
+		tf.filter = &followFilter
 	}
 
 	ticker := time.NewTicker(*interval)

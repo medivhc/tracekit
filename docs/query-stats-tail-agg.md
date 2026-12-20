@@ -276,3 +276,34 @@ kv:queue	(missing)=1415 inbound=220 outbound=189 retry=176
 
 维度拼错（例如只写 `--by kv:` 而不给字段名）时在扫描前失败、stdout 为空，
 stderr 为 `tracekit stats: unknown --by "kv:" (want level|event|span|trace|parent|kv:KEY|none)`。
+
+## 8. T-66 追加：`tail --last` 回看后继续跟随
+
+> 2026-12-21 追加；§0–§7 的命令、输出与编号不变。§2 开头“`--last` 不支持”
+> 一句由本节取代。
+
+`tail` 现在支持 `--last D`，与 `query`/`stats` 同一时间语法：`D` 限制初始
+快照只匹配 `[now-D, now]` 内的事件，再按 `-n` 输出最近 N 条。默认 follow
+模式下，快照输出后继续跟随新追加事件，不受快照 `until=now` 限制；若要让
+时间界一直作用于后续事件，请显式使用 `--since`/`--until`（二者不可与
+`--last` 同用）。
+
+```bash
+# 只看最近 1 小时内最后 5 条 warn+ 后退出
+./bin/tracekit tail --dir ./traces --last 1h --level warn -n 5 -f=false --json
+
+# 只看最近 10 分钟内最近 3 条队列事件后退出
+./bin/tracekit tail --dir ./traces --last 10m -n 3 --event 'queue.*' -f=false --format logfmt
+
+# 回看最近 10 分钟的队列事件后持续跟随新事件（去掉 -f=false）
+./bin/tracekit tail --dir ./traces --last 10m -n 20 --event 'queue.*' --format logfmt
+```
+
+非法时长（如 `--last soon`）或与 `--since`/`--until` 冲突会在输出前失败：
+退出码 `1`、stdout 为空、stderr 带 `tracekit tail:` 前缀。
+
+验证命令追加：
+
+```bash
+./bin/tracekit tail --dir ./traces --last 1h --level warn -n 5 -f=false --json
+```

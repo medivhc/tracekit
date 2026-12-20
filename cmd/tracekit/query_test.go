@@ -273,9 +273,18 @@ func TestTailShorthandNoFollow(t *testing.T) {
 	if !strings.Contains(out.String(), `"event":"one"`) {
 		t.Fatalf("missing output: %s", out.String())
 	}
+	out.Reset()
 	if err := runTailContext(context.Background(),
-		[]string{"--dir", dir, "--last", "5m", "--follow=false"}, &out, &errOut); err == nil {
-		t.Fatal("tail should reject --last")
+		[]string{"--dir", dir, "--last", "5m", "--follow=false"}, &out, &errOut); err != nil {
+		t.Fatalf("tail --last snapshot: %v (%s)", err, errOut.String())
+	}
+	if got := nonEmptyLines(out.String()); len(got) != 0 {
+		t.Fatalf("tail --last 5m included 1970 fixture event: %v", got)
+	}
+	if err := runTailContext(context.Background(),
+		[]string{"--dir", dir, "--last", "5m", "--since", "1h", "--follow=false"}, &out, &errOut); err == nil ||
+		!strings.Contains(err.Error(), "--last cannot be combined") {
+		t.Fatalf("tail --last with --since = %v, want conflict error", err)
 	}
 }
 

@@ -130,6 +130,7 @@ Tail flags:
                      (jsonl/text/table/logfmt match query's formatters)
   --json             alias for --format jsonl; adds "project" attribution
   --level LEVEL      minimum level (same semantics as query/stats)
+  --last D           bound the initial snapshot to now-D..now; follow continues
 `)
 }
 
