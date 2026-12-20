@@ -297,3 +297,22 @@ PYTHONPATH=sdk/python python3 -m unittest sdk/python/tests/test_export.py sdk/py
 PATH=/usr/local/go/bin:$PATH go test . -run 'TestPythonSDKTruncationParity|TestPythonSDKNDJSONFieldAlignment' -count=1
 PYTHONPATH=sdk/python python3 -m unittest sdk/python/tests/test_truncation.py sdk/python/tests/test_wire_alignment.py sdk/python/tests/test_budget.py -q
 ```
+
+## 10. T-60 复核记录：T-58/T-59 契约覆盖与导出隔离基准（追加）
+
+> 2026-12-20 追加；§1–§9 的契约与编号不变。本节只记录对 T-58 六格式导出
+> 与 T-59 Python 写入端字段预算截断的复核结果及新增隔离基准，不改变运行时、
+> NDJSON `v:1`、SQLite schema v1 或 `baseline.json`。
+
+| 复核面 | 结论 | 守卫用例 / 基准 |
+| --- | --- | --- |
+| 六格式导出契约（§8） | `EventEncoder`/`Export`/`ExportFile` 与 Python 顶层/`Reader` 入口的六格式常量、别名、错误文案六项、空结果表头/空输出、gzip/原子写/覆盖保护/取消/统计语义与 §8 表格一致 | `cmd/tracekit/export_display_test.go`、`sdk/go/tracekitx/export_display_test.go`、`sdk/python/tests/test_export.py`、`sdk/python/tests/test_index_export.py`、`sdk/python/tests/test_cli_contract.py` |
+| 跨端逐字节与 CLI 共用编码器 | Go/Python parity 的 `text-all`/`table-warn`/`logfmt-http` 与既有三格式固定；CLI `query`/`bridge query` 六格式共用 `tracekit.EventEncoder`，`tail` 子集与表头行为未漂移 | `sdk/go/tracekitx/parity_test.go`、`cmd/tracekit/export_display_test.go` |
+| 写入端字段预算契约（§9） | 48B 事件名截断与 `trunc_name`、256B 紧凑 kv 顺序保留/整对回滚/后续全丢与 `trunc_kv`、双标记顺序及 `Stats.truncated` 仅计 kv 截断与 Go ring 一致；普通大小事件字节不变 | `python_truncation_test.go::TestPythonSDKTruncationParity`、`sdk/python/tests/test_truncation.py`、`sdk/python/tests/test_wire_alignment.py`、`sdk/python/tests/test_budget.py` |
+| 新增 Go 隔离基准 | 六格式单次 `EventEncoder.Encode` 计时前校验确定性与格式不变量；不纳入热路径门槛 | [`export_bench_test.go`](../export_bench_test.go)：`BenchmarkEventEncoderFormats` |
+| 新增 Python 隔离基准 | 六格式单次 `EventEncoder.encode` 计时前校验确定性与格式不变量，`--quick --json` 输出契约固定 | [`sdk/python/bench/bench_export.py`](../sdk/python/bench/bench_export.py)、[`sdk/python/tests/test_bench_export.py`](../sdk/python/tests/test_bench_export.py) |
+
+实测与复现命令见 [`docs/benchmarks.md`](benchmarks.md) §45；Python 侧说明
+同步追加于 [`sdk-py-contract.md`](sdk-py-contract.md) §13 与
+[`api-reference/python.md`](api-reference/python.md) §12，Go 侧见
+[`api-reference/core.md`](api-reference/core.md) §10。

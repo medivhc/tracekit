@@ -496,3 +496,40 @@ NDJSON `v:1`、公开 API、输出/统计语义与 `baseline.json` 不变。
 - 不扩展 `Event` dataclass 的公开字段，不改变 `Event.to_dict()` 对截断标记的
   既有渲染，也不把 `FieldBudget.validate` 改为运行时强校验。
 - 不新增独立微基准或更新 `baseline.json`。
+
+## 9. T-60 迭代：T-58/T-59 文档复核与六格式导出隔离基准（2026-12-20 追加）
+
+**目标版本**：v0.5.x（文档复核与隔离基准补齐，不改变运行时语义）。
+
+### 9.1 交付物
+
+- 复核 T-58 六格式流式导出与 T-59 Python 写入端字段预算截断的文档/契约矩阵
+  覆盖：确认 `docs/contract-matrix.md` §8/§9、`docs/sdk-py-contract.md`
+  §11/§12、`docs/api-reference/core.md` §9、`docs/api-reference/python.md`
+  §10/§11、`docs/ROADMAP.md` §7/§8 与 `docs/event-catalog.md` §7 与代码及
+  测试一致；无运行时或公开 API 变更。
+- Go 新增 [`export_bench_test.go`](../export_bench_test.go)
+  `BenchmarkEventEncoderFormats`：6 格式 × 4 条确定性语料，两次完整生命周期
+  校验确定性/格式不变量后计时单次 `EventEncoder.Encode`（`io.Discard`，
+  不含扫描/文件 I/O/表头创建）。
+- Python 新增 [`sdk/python/bench/bench_export.py`](../sdk/python/bench/bench_export.py)
+  与 [`sdk/python/tests/test_bench_export.py`](../sdk/python/tests/test_bench_export.py)：
+  同语料隔离测量六格式单次 `EventEncoder.encode`，固定 `--quick --json`
+  stdout 单 JSON 文档、stderr 进度与六格式正值范围。
+- 文档：`docs/benchmarks.md` §45、`docs/contract-matrix.md` §10、
+  `docs/sdk-py-contract.md` §13、`docs/api-reference/core.md` §10、
+  `docs/api-reference/python.md` §12、本页 §9。
+
+### 9.2 验收标准
+
+- 兼容性：NDJSON `v:1`、SQLite schema v1、公开 API、既有三格式字节与
+  `baseline.json` 不变。
+- 一致性：基准语料与格式不变量与 Go/Python 导出契约一致；bench JSON 契约
+  测试固定格式键与正值范围。
+- 回归：`go build ./...`、`go vet ./...`、`go test ./... -count=1`、
+  Python `unittest discover` 与 `./scripts/verify-docs.sh` 全绿。
+
+### 9.3 非目标
+
+- 不改变导出/截断运行时语义，不新增 CLI 格式，不更新 `baseline.json`。
+- 不把隔离基准纳入热路径门槛，不重写既有基准阈值。

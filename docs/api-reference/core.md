@@ -248,3 +248,23 @@ go vet ./...
 `tracekit query`，Go/Python parity 覆盖 `text-all`、`table-warn`、
 `logfmt-http`。CLI `query` 与 `bridge query` 六种格式均复用
 `tracekit.EventEncoder`；`tail` 继续支持 `raw/jsonl/text/table/logfmt`。
+
+## 10. T-60 复核补记：六格式导出隔离基准
+
+> 2026-12-20 追加；不改动 §9 的导出契约与常量。T-60 复核确认 §9 所列六
+> 格式常量、空结果表头/空输出、`Export`/`ExportFile`/`EventEncoder` 语义与
+> CLI `query`/`bridge query` 共用编码器的行为与代码及测试一致。
+
+- 新增 [`export_bench_test.go`](../../export_bench_test.go) 的
+  `BenchmarkEventEncoderFormats`，对六种格式逐一执行两次完整编码生命周期并
+  校验确定性与格式不变量后，再计时单次 `EventEncoder.Encode`（目标
+  `io.Discard`，不含扫描/文件 I/O/表头创建）。
+- 复现：
+
+```bash
+go test . -run '^$' -bench '^BenchmarkEventEncoderFormats$' -benchmem \
+  -benchtime=200ms -count=3
+```
+
+- 实测与跨端对照见 [`docs/benchmarks.md`](../benchmarks.md) §45，
+  契约覆盖见 [`docs/contract-matrix.md`](../contract-matrix.md) §10。

@@ -227,3 +227,32 @@ PYTHONPATH=sdk/python TRACEKIT_BIN=/tmp/tracekit \
   [`test_wire_alignment.py`](../sdk/python/tests/test_wire_alignment.py) 及 Go
   [`TestPythonSDKTruncationParity`](../python_truncation_test.go)；完整线格式
   说明见 [`sdk-wire-contract.md`](sdk-wire-contract.md) §10。
+
+## 13. T-60 复核补记：六格式导出与写入端预算隔离基准
+
+> 2026-12-20 追加；§1–§12 的用例编号、语义与既有正文不变。T-60 复核确认
+> §11 的六格式常量/入口/空结果/错误文案与 §12 的 48B/256B 预算、标记顺序、
+> `Stats.truncated` 口径与代码及测试一致，没有新增或变更公开语义。
+
+- 新增 [`sdk/python/bench/bench_export.py`](../sdk/python/bench/bench_export.py)
+  隔离测量 Python 六种格式的单次 `EventEncoder.encode`（与 Go
+  `BenchmarkEventEncoderFormats` 同 4 条确定性语料）；计时前对每种格式执行
+  两次完整生命周期并校验逐字节确定性与格式不变量，随后输出到丢弃 sink，
+  不计表头、`close()`、扫描或文件 I/O。`--quick --json` 的 stdout 单 JSON
+  文档与六格式正值范围由
+  [`test_bench_export.py`](../sdk/python/tests/test_bench_export.py) 固定。
+- 六格式与字段预算的既有契约守卫不变：`test_export.py`、
+  `test_index_export.py`、`test_cli_contract.py`、
+  `test_truncation.py`、`test_wire_alignment.py`、`test_budget.py` 与 Go
+  `python_truncation_test.go`；实测数值、机器、复现命令及 T-58/T-59 文档
+  覆盖复核见 [`docs/benchmarks.md` §45](benchmarks.md) 与
+  [`docs/contract-matrix.md` §10](contract-matrix.md)。
+- 速查：
+
+```bash
+PYTHONPATH=sdk/python python3 sdk/python/bench/bench_export.py \
+  --iterations 10000 --runs 3
+PYTHONPATH=sdk/python python3 -m unittest \
+  sdk/python/tests/test_bench_export.py sdk/python/tests/test_export.py \
+  sdk/python/tests/test_truncation.py -q
+```

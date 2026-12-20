@@ -3946,3 +3946,83 @@ PYTHONPATH=sdk/python python3 -m unittest sdk/python/tests/test_truncation.py sd
 `Stats.truncated` 与 Go 一样只统计 kv 截断事件；仅事件名截断只体现在事件
 `trunc_name` 标记与 `Event.truncated`。NDJSON `v:1`、SQLite schema v1、
 `baseline.json` 与公开读取 API 不变。
+
+## 45. T-60 T-58/T-59 文档复核与六格式导出隔离微基准
+
+> 2026-12-20 追加；不改变 §1–§44 的编号、既有基准结果与
+> `baseline.json`。
+
+### 45.1 T-58/T-59 文档与契约矩阵复核
+
+T-60 核对 `docs/contract-matrix.md` §8/§9、`docs/sdk-py-contract.md`
+§11/§12、`docs/api-reference/core.md` §9、`docs/api-reference/python.md`
+§10/§11、`docs/ROADMAP.md` §7/§8 与 `docs/event-catalog.md` §7，确认：
+
+- 六格式流式导出的常量、空结果表头/空输出、CLI `query`/`bridge query`
+  共用 `EventEncoder`、`tail` 子集与 Go/Python 跨语言逐字节 parity 与代码及
+  测试一致；既有 `jsonl`/`json-array`/`csv` 字节与错误类型不变。
+- Python 写入端 48B 事件名、256B 紧凑 kv 运行时预算、UTF-8 最长合法前缀、
+  整对回滚/后续全丢、`trunc_kv`→`trunc_name` 标记顺序及 `Stats.truncated`
+  仅统计 kv 截断的口径与 Go ring 及 `TestPythonSDKTruncationParity` 一致。
+- 本轮不修改运行时、公开 API、NDJSON `v:1`、SQLite schema v1 或
+  `baseline.json`；仅补隔离微基准并追加文档复核记录。
+
+### 45.2 Go 新增基准：`BenchmarkEventEncoderFormats`
+
+[`export_bench_test.go`](../export_bench_test.go) 用 4 条固定事件语料
+（排序/引号 kv、原始数字词法、嵌套值、父 span、截断与长文本）对六种格式逐一
+执行两次完整编码生命周期，先校验输出确定性与格式不变量（JSONL 行数与
+`json.Valid`、JSON 数组终止、CSV 表头/行数、text 预期渲染、table 表头行数、
+logfmt `ts=` 前缀）再计时。计时仅包含单次 `EventEncoder.Encode`，目标为
+`io.Discard`，编码器创建与表头写出在计时外；扫描和文件 I/O 不计入。
+
+```bash
+go test . -run '^$' -bench '^BenchmarkEventEncoderFormats$' -benchmem \
+  -benchtime=200ms -count=3
+```
+
+2026-12-20，Linux amd64，Intel i7-12700，3 轮中位：
+
+| 格式 | ns/op | MB/s | B/op | allocs/op |
+| --- | ---: | ---: | ---: | ---: |
+| `jsonl` | 2092 | 101.84 | 675 | 16 |
+| `json-array` | 2158 | 99.16 | 891 | 17 |
+| `csv` | 1365 | 114.29 | 610 | 18 |
+| `text` | 1282 | 113.07 | 596 | 26 |
+| `table` | 1421 | 142.84 | 817 | 25 |
+| `logfmt` | 694.3 | 192.89 | 420 | 9 |
+
+### 45.3 Python 新增基准：`bench_export.py`
+
+[`sdk/python/bench/bench_export.py`](../sdk/python/bench/bench_export.py)
+对齐 Go 基准的 4 条事件语料（含截断），在计时前对每种格式做两次完整编码
+并校验逐字节确定性与格式不变量，随后测量单次 `EventEncoder.encode` 到丢弃
+sink 的均摊成本；表头/起始定界符与 `close()` 不在计时内。
+[`sdk/python/tests/test_bench_export.py`](../sdk/python/tests/test_bench_export.py)
+固定 `--quick --json` 的 stdout 单 JSON 文档、stderr 进度、六种格式键与
+正值范围。默认参数输出同样可被脚本消费，不改变 `bench_read.py`/
+`bench_emit.py` 等既有 JSON 结构。
+
+```bash
+PYTHONPATH=sdk/python python3 sdk/python/bench/bench_export.py \
+  --iterations 10000 --runs 3
+PYTHONPATH=sdk/python python3 -m unittest sdk/python/tests/test_bench_export.py -q
+```
+
+2026-12-20，同机 Python 3，3 轮中位：
+
+| 格式 | 均摊字节/事件 | 中位 ns/op | 范围 ns/op | 中位 MB/s |
+| --- | ---: | ---: | --- | ---: |
+| `jsonl` | 214.8 | 8158.1 | 7887.5–8353.1 | 26.32 |
+| `json-array` | 215.2 | 8118.5 | 8064.2–8565.3 | 26.51 |
+| `csv` | 157.5 | 13362.9 | 11361.6–13675.7 | 11.79 |
+| `text` | 145.0 | 9508.9 | 9482.1–9523.7 | 15.25 |
+| `table` | 203.5 | 7764.9 | 7646.6–7798.1 | 26.21 |
+| `logfmt` | 134.8 | 9326.5 | 9319.9–9488.6 | 14.45 |
+
+### 45.4 结论
+
+- 六个格式在两端都走逐事件流式编码；新增基准只做趋势对照，不改热路径、
+  不调整门槛，也不更新 `baseline.json`。
+- Go `table`/`text` 与 Python `table`/`logfmt` 的绝对耗时只反映各自语言
+  渲染成本；跨语言正确性仍由 Go/Python parity 与 CLI 逐字节用例守卫。

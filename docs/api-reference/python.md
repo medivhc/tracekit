@@ -395,3 +395,28 @@ NDJSON 行做保守头部预筛选：只有可证明头部不匹配且尾部整�
   [`test_wire_alignment.py`](../../sdk/python/tests/test_wire_alignment.py) 与
   [跨语言线格式](../sdk-wire-contract.md) §10；Go/Python 线行与计数由
   [`TestPythonSDKTruncationParity`](../../python_truncation_test.go) 对照。
+
+## 12. 六格式导出隔离基准（T-60 复核补记）
+
+> 2026-12-20 追加；不改动 §10/§11 的导出与截断契约。T-60 复核确认 §10 的
+> 六格式常量/入口/空结果/错误文案与 §11 的 48B/256B 预算及 `Stats.truncated`
+> 口径与代码及测试一致。
+
+- 新增 [`sdk/python/bench/bench_export.py`](../../sdk/python/bench/bench_export.py)
+  隔离测量六种格式的单次 `EventEncoder.encode`（与 Go
+  `BenchmarkEventEncoderFormats` 同 4 条确定性语料）；计时前做两次完整生命
+  周期并校验逐字节确定性与格式不变量，输出到丢弃 sink，不计表头/`close()`/
+  扫描/文件 I/O。
+- `--quick --json` 的 stdout 单 JSON 文档、stderr 进度与六格式正值范围由
+  [`sdk/python/tests/test_bench_export.py`](../../sdk/python/tests/test_bench_export.py)
+  固定。
+
+```bash
+PYTHONPATH=sdk/python python3 sdk/python/bench/bench_export.py \
+  --iterations 10000 --runs 3
+PYTHONPATH=sdk/python python3 -m unittest \
+  sdk/python/tests/test_bench_export.py -q
+```
+
+- 实测与跨端对照见 [`docs/benchmarks.md`](../benchmarks.md) §45，
+  契约覆盖见 [`docs/contract-matrix.md`](../contract-matrix.md) §10。
