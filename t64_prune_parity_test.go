@@ -59,6 +59,9 @@ func TestPruneDryRunCountersAreSharedAcrossLanguages(t *testing.T) {
 		{BeforeNS: 9999},
 		{Sources: []string{segs[0]}},
 		{BeforeNS: 9999, Sources: []string{segs[0]}},
+		{BeforeNS: 9999, Sources: []string{segs[0]}, DropEmptySources: true},
+		{BeforeNS: 3000, DropEmptySources: true},
+		{BeforeNS: 9999, DropEmptySources: true},
 		{DropEmptySources: true},
 	}
 	goRows := make([]map[string]any, len(cases))
@@ -94,6 +97,9 @@ cases = [
     {"before_ns": 9999},
     {"sources": [segs[0]]},
     {"before_ns": 9999, "sources": [segs[0]]},
+    {"before_ns": 9999, "sources": [segs[0]], "drop_empty_sources": True},
+    {"before_ns": 3000, "drop_empty_sources": True},
+    {"before_ns": 9999, "drop_empty_sources": True},
     {"drop_empty_sources": True},
 ]
 store = Store(db)

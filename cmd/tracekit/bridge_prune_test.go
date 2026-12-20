@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -126,6 +127,98 @@ func TestBridgePruneDryRunAndJSON(t *testing.T) {
 	if real.DryRun || real.EventsDeleted != dry.EventsDeleted ||
 		real.EventsBefore != dry.EventsBefore || real.EventsAfter != dry.EventsAfter {
 		t.Fatalf("real run %+v != dry run %+v", real, dry)
+	}
+}
+
+// TestBridgePruneDryRunDropEmptySourcesCountsNewlyEmptied pins the T-65 fix
+// at the CLI boundary: when --drop-empty-sources is combined with an event
+// delete, the dry-run prediction must include the sources emptied by this
+// pass, and the real run must report the same counters.
+func TestBridgePruneDryRunDropEmptySourcesCountsNewlyEmptied(t *testing.T) {
+	db := pruneCLIFixture(t)
+	before := "1970-01-01T00:00:00.0000025Z"
+
+	var out, errOut bytes.Buffer
+	if err := runBridge([]string{"prune", "--db", db, "--before", before,
+		"--drop-empty-sources", "--dry-run", "--json"}, &out, &errOut); err != nil {
+		t.Fatalf("bridge prune --dry-run: %v (%s)", err, errOut.String())
+	}
+	type pruneJSON struct {
+		EventsDeleted  int64 `json:"EventsDeleted"`
+		SourcesDeleted int64 `json:"SourcesDeleted"`
+		EventsBefore   int64 `json:"EventsBefore"`
+		EventsAfter    int64 `json:"EventsAfter"`
+		SourcesBefore  int64 `json:"SourcesBefore"`
+		SourcesAfter   int64 `json:"SourcesAfter"`
+		DryRun         bool  `json:"DryRun"`
+	}
+	var dry pruneJSON
+	if err := json.Unmarshal(out.Bytes(), &dry); err != nil {
+		t.Fatalf("decode dry-run JSON: %v\n%s", err, out.String())
+	}
+	if !dry.DryRun || dry.EventsDeleted != 2 || dry.EventsBefore != 3 ||
+		dry.EventsAfter != 1 || dry.SourcesDeleted != 1 ||
+		dry.SourcesBefore != 2 || dry.SourcesAfter != 1 {
+		t.Fatalf("dry-run JSON = %+v, want 2 events and 1 source deleted", dry)
+	}
+	if got := bridgeEventNames(t, db); len(got) != 3 {
+		t.Fatalf("--dry-run removed events: %v", got)
+	}
+	store, err := bridge.Open(db)
+	if err != nil {
+		t.Fatalf("bridge.Open: %v", err)
+	}
+	sources, err := store.Sources()
+	store.Close()
+	if err != nil || len(sources) != 2 {
+		t.Fatalf("--dry-run changed ingest_state: sources=%v err=%v", sources, err)
+	}
+
+	// Text output uses the same predicted counters.
+	out.Reset()
+	errOut.Reset()
+	if err := runBridge([]string{"prune", "--db", db, "--before", before,
+		"--drop-empty-sources", "--dry-run"}, &out, &errOut); err != nil {
+		t.Fatalf("bridge prune --dry-run text: %v (%s)", err, errOut.String())
+	}
+	text := out.String()
+	if !strings.Contains(text, "events\twould delete 2 of 3 (remaining 1)") ||
+		!strings.Contains(text, "ingest_state\twould delete 1 of 2 (remaining 1)") ||
+		!strings.Contains(text, "dry_run\ttrue") {
+		t.Fatalf("dry-run text output:\n%s", text)
+	}
+	if got := bridgeEventNames(t, db); len(got) != 3 {
+		t.Fatalf("text --dry-run removed events: %v", got)
+	}
+
+	// The real run must report the same counters and actually drop seg-1.
+	out.Reset()
+	errOut.Reset()
+	if err := runBridge([]string{"prune", "--db", db, "--before", before,
+		"--drop-empty-sources", "--json"}, &out, &errOut); err != nil {
+		t.Fatalf("bridge prune real: %v (%s)", err, errOut.String())
+	}
+	var real pruneJSON
+	if err := json.Unmarshal(out.Bytes(), &real); err != nil {
+		t.Fatalf("decode real JSON: %v\n%s", err, out.String())
+	}
+	if real.DryRun || real.EventsDeleted != dry.EventsDeleted ||
+		real.EventsBefore != dry.EventsBefore || real.EventsAfter != dry.EventsAfter ||
+		real.SourcesDeleted != dry.SourcesDeleted ||
+		real.SourcesBefore != dry.SourcesBefore || real.SourcesAfter != dry.SourcesAfter {
+		t.Fatalf("real run %+v != dry run %+v", real, dry)
+	}
+	if got, want := bridgeEventNames(t, db), []string{"a.new"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("remaining events = %v, want %v", got, want)
+	}
+	store, err = bridge.Open(db)
+	if err != nil {
+		t.Fatalf("bridge.Open after prune: %v", err)
+	}
+	defer store.Close()
+	sources, err = store.Sources()
+	if err != nil || len(sources) != 1 {
+		t.Fatalf("sources after real prune = %v (err=%v), want 1", sources, err)
 	}
 }
 

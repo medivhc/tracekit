@@ -102,6 +102,55 @@ func TestPruneBenchWorkloadDeletesHalf(t *testing.T) {
 	}
 }
 
+// pruneBenchSeedWithIngestState adds the four ingest_state rows a real sync
+// would have left behind, so the T-65 dry-run source projection measures the
+// same shape a production database has. Event rows alone leave ingest_state
+// empty and would make the projection a no-op.
+func pruneBenchSeedWithIngestState(tb testing.TB) *Store {
+	tb.Helper()
+	store := pruneBenchSeed(tb)
+	tx, err := store.db.Begin()
+	if err != nil {
+		tb.Fatalf("begin ingest_state seed: %v", err)
+	}
+	defer tx.Rollback()
+	for i := 0; i < pruneBenchSources; i++ {
+		source := fmt.Sprintf("bench-%02d.ndjson", i)
+		if _, err := tx.Exec(`INSERT INTO ingest_state
+			(source, offset, size, line_no, updated_ns)
+			VALUES (?, 0, 0, ?, 0)`, source, pruneBenchEventsEach); err != nil {
+			tb.Fatalf("seed ingest_state %s: %v", source, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		tb.Fatalf("commit ingest_state seed: %v", err)
+	}
+	return store
+}
+
+// TestPruneBenchWorkloadDropEmptyProjectsTwoSources pins the source
+// projection for the benchmark corpus: deleting the oldest half empties
+// bench-00 and bench-01 exactly.
+func TestPruneBenchWorkloadDropEmptyProjectsTwoSources(t *testing.T) {
+	store := pruneBenchSeedWithIngestState(t)
+	res, err := store.Prune(PruneOptions{
+		BeforeNS: pruneBenchCutoff(), DropEmptySources: true, DryRun: true,
+	})
+	if err != nil {
+		t.Fatalf("Prune dry run: %v", err)
+	}
+	if res.SourcesBefore != pruneBenchSources {
+		t.Fatalf("sources_before = %d, want %d", res.SourcesBefore, pruneBenchSources)
+	}
+	if res.EventsDeleted != pruneBenchCutoff()-1 {
+		t.Fatalf("events_deleted = %d, want %d", res.EventsDeleted, pruneBenchCutoff()-1)
+	}
+	if res.SourcesDeleted != 2 || res.SourcesAfter != pruneBenchSources-2 {
+		t.Fatalf("sources_deleted/after = %d/%d, want 2/%d",
+			res.SourcesDeleted, res.SourcesAfter, pruneBenchSources-2)
+	}
+}
+
 // pruneBenchQuiesce flushes the seed WAL and disables autocheckpoint so a
 // checkpoint inside the measured delete cannot dominate the sample. Both are
 // setup concerns; a real deployment keeps SQLite's defaults.
@@ -126,6 +175,31 @@ func BenchmarkPruneDryRun(b *testing.B) {
 		}
 		if want := cutoff - 1; res.EventsDeleted != want {
 			b.Fatalf("deleted %d, want %d", res.EventsDeleted, want)
+		}
+	}
+}
+
+// BenchmarkPruneDryRunDropEmpty adds the T-65 source projection to the dry
+// run: the correlated NOT EXISTS must count the two sources emptied by this
+// pass without touching the database.
+func BenchmarkPruneDryRunDropEmpty(b *testing.B) {
+	store := pruneBenchSeedWithIngestState(b)
+	cutoff := pruneBenchCutoff()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		res, err := store.Prune(PruneOptions{
+			BeforeNS: cutoff, DropEmptySources: true, DryRun: true,
+		})
+		if err != nil {
+			b.Fatalf("Prune: %v", err)
+		}
+		if want := cutoff - 1; res.EventsDeleted != want {
+			b.Fatalf("deleted %d, want %d", res.EventsDeleted, want)
+		}
+		if res.SourcesDeleted != 2 || res.SourcesAfter != pruneBenchSources-2 {
+			b.Fatalf("sources_deleted/after = %d/%d, want 2/%d",
+				res.SourcesDeleted, res.SourcesAfter, pruneBenchSources-2)
 		}
 	}
 }

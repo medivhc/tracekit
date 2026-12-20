@@ -123,6 +123,54 @@ class PruneTest(unittest.TestCase):
         self.assertTrue(result.vacuumed)
         self.assertEqual(self.store.sources(), [])
 
+    def test_drop_empty_sources_dry_run_counts_newly_emptied_sources(self):
+        # T-65: sources emptied by this same pass must be part of the dry-run
+        # prediction, not only the sources that were already empty.
+        dry = self.store.prune(before_ns=3000, drop_empty_sources=True,
+                               dry_run=True)
+        self.assertEqual(dry.events_deleted, 2)
+        self.assertEqual(dry.sources_deleted, 1)
+        self.assertEqual(dry.sources_before, 2)
+        self.assertEqual(dry.sources_after, 1)
+        self.assertEqual(len(self.names()), 3)
+        self.assertEqual(len(self.store.sources()), 2)
+
+        real = self.store.prune(before_ns=3000, drop_empty_sources=True)
+        self.assertEqual(real.events_deleted, dry.events_deleted)
+        self.assertEqual(real.sources_deleted, dry.sources_deleted)
+        self.assertEqual(real.events_before, dry.events_before)
+        self.assertEqual(real.events_after, dry.events_after)
+        self.assertEqual(real.sources_before, dry.sources_before)
+        self.assertEqual(real.sources_after, dry.sources_after)
+        self.assertEqual(self.names(), ["a.new"])
+        self.assertEqual(len(self.store.sources()), 1)
+
+    def test_drop_empty_sources_dry_run_with_source_filter(self):
+        oldest = self.store.sources()[0].source
+        dry = self.store.prune(sources=[oldest], drop_empty_sources=True,
+                               dry_run=True)
+        self.assertEqual(dry.events_deleted, 2)
+        self.assertEqual(dry.sources_deleted, 1)
+        self.assertEqual(dry.sources_after, 1)
+        self.assertEqual(len(self.store.sources()), 2)
+
+        real = self.store.prune(sources=[oldest], drop_empty_sources=True)
+        self.assertEqual(real.sources_deleted, 1)
+        self.assertEqual(real.sources_after, 1)
+        self.assertEqual([s.source for s in self.store.sources()],
+                         [self.seg2])
+
+    def test_drop_empty_sources_dry_run_with_epoch_bound_keeps_sources(self):
+        dry = self.store.prune(before_ns=0, drop_empty_sources=True,
+                               dry_run=True)
+        self.assertEqual(dry.events_deleted, 0)
+        self.assertEqual(dry.sources_deleted, 0)
+        self.assertEqual(dry.sources_after, 2)
+        real = self.store.prune(before_ns=0, drop_empty_sources=True)
+        self.assertEqual(real.sources_deleted, 0)
+        self.assertEqual(real.sources_after, 2)
+        self.assertEqual(len(self.store.sources()), 2)
+
     def test_rejects_empty_and_negative_options(self):
         with self.assertRaises(BridgeError):
             self.store.prune()

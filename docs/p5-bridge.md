@@ -480,3 +480,49 @@ go test ./bridge -run '^$' -bench 'BenchmarkPrune' -benchtime=10x
 - 不提供“按事件名/级别删除”：保留策略按时间与 source 表达，其余条件请先
   查询确认再自行处理。
 - 不改 NDJSON 分段本身：`prune` 只动 SQLite 历史，原始分段仍在磁盘上。
+
+## 14. 组合保留计数修正（T-65 追加）
+
+> 2026-12-21 追加；§1–§13 的编号与正文不变。§13 的 `--drop-empty-sources` 与
+> `--dry-run` 组合计数口径由本节补齐。
+
+T-64 的实现把 `SourcesDeleted` 统计放在事件 `DELETE` 之前，只看到已经为空的
+`ingest_state` 行；真实执行却先删事件再删空 source。因此在同一 pass 同时按时间
+（`--before`/`--keep`）、`--source` 删除事件并带 `--drop-empty-sources` 时：
+
+- T-65 之前：dry-run 报告 `sources_deleted=0`、`sources_after` 未减少；真实执行
+  实际删掉了刚清空的 source 行，报告里的 `SourcesDeleted`/`SourcesAfter` 仍按
+  旧值计算。Go `Store.Prune` 与 Python `Store.prune` 有相同顺序问题。
+- T-65 之后：Go 用 `pruneWhereFor("e", ...)`、Python 用
+  `_prune_where(..., alias="e")` 生成同一事件谓词，dry-run 通过 correlated
+  `NOT EXISTS` 投影“事件删除后仍有事件的 source”，其余 `ingest_state` 行计入
+  `SourcesDeleted`；真实执行在删事件后、同一事务内统计并删除空 source，再回填
+  `SourcesDeleted`/`SourcesAfter`。
+
+```python
+store = Store("./trace.db")
+dry = store.prune(before_ns=3000, drop_empty_sources=True, dry_run=True)
+# 例如两个 source：dry.events_deleted == 2、dry.sources_deleted == 1、
+# dry.sources_before == 2、dry.sources_after == 1，且数据库不变
+real = store.prune(before_ns=3000, drop_empty_sources=True)
+# real 的 events/source 计数与 dry 逐项相同；实际只剩仍有事件的 source
+```
+
+不变项：`PruneResult` 八字段、`--json` 形状与文本行格式、严格时间边界、
+`HasBefore`/`before_ns=None` 的显式纪元语义、默认保留 offset 与 `VACUUM`
+提交后执行。已有空 source 与本 pass 新清空的 source 都计入 `SourcesDeleted`；
+显式纪元界加 `--drop-empty-sources` 只清原本就空的 source。跨语言 dry-run 与
+真实执行 parity 见 `t64_prune_parity_test.go` 与
+`t65_prune_parity_test.go`。
+
+验证命令追加：
+
+```bash
+go test ./bridge -run 'TestPruneDropEmptySourcesCombinedWithEventDelete' -count=1 -v
+go test ./cmd/tracekit -run 'TestBridgePruneDryRunDropEmptySourcesCountsNewlyEmptied' -count=1 -v
+go test . -run 'TestPruneDryRunCountersAreSharedAcrossLanguages|TestPruneRealRunAgreesWithPython|TestT65PruneDropEmptyCombinedGoPythonParity' -count=1 -v
+(cd sdk/python && python3 -m unittest tests.test_bridge_prune -v)
+```
+
+细节与契约见 [契约矩阵 §16](contract-matrix.md) 与本轮
+[`docs/ROADMAP.md`](ROADMAP.md) §15。

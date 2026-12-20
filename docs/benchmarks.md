@@ -4358,3 +4358,68 @@ PYTHONPATH=sdk/python python3 -m unittest \
   在两端造成的相对增量同向（百分位 +0.5%~12%，键基数 +3% 以内），跨语言
   正确性仍由 `testdata/sdk-parity.json` 的 aggregate 用例与
   `TestSDKCrossLanguageParity` 守卫。
+
+## 51. T-65 `bridge prune` dry-run 组合 `--drop-empty-sources` 计数修复与基准
+
+### 51.1 变更与验证
+
+T-65 修复 T-64 组合清理路径的计数不一致：`PruneOptions.DropEmptySources`
+与时间界/`Sources` 在同一 pass 使用时，dry-run 通过带别名的同一事件谓词
+（`pruneWhereFor("e", ...)` / `_prune_where(..., alias="e")`）做 correlated
+`NOT EXISTS` 投影，把本 pass 刚清空的 source 计入 `SourcesDeleted` 与
+`SourcesAfter`；真实执行在同一事务里删事件后统计并删除空 `ingest_state` 行，
+再回填计数。`PruneResult` 字段、CLI 文本/JSON 形状、严格时间边界、`HasBefore`
+与 `Vacuum` 时机均未改变。
+
+新增守卫：
+
+- `bridge/prune_test.go`：
+  `TestPruneDropEmptySourcesCombinedWithEventDelete`（时间界清空一个/全部 source、
+  `Sources` 过滤、已有空 source + 新清空 source）。
+- `cmd/tracekit/bridge_prune_test.go`：
+  `TestBridgePruneDryRunDropEmptySourcesCountsNewlyEmptied`（`--dry-run --json`/
+  文本预测与真实执行、实际 source 行数）。
+- `sdk/python/tests/test_bridge_prune.py`：组合时间界、`sources` 过滤、显式纪元界
+  3 例。
+- `t64_prune_parity_test.go`：dry-run 跨语言用例扩到 9 组。
+- `t65_prune_parity_test.go`：
+  `TestT65PruneDropEmptyCombinedGoPythonParity`（dry-run + 真实执行）。
+- `bridge/prune_bench_test.go`：
+  `TestPruneBenchWorkloadDropEmptyProjectsTwoSources` 钉住 4 source × 5000
+  事件语料在删除最旧一半后恰好清空 2 个 source，并补上真实 sync 会留下的
+  `ingest_state` 行，避免投影路径退化成空操作。
+
+### 51.2 基准语料与结果
+
+`BenchmarkPruneDryRunDropEmpty` 复用 §49 的 4 source × 5000 事件（20000 行）
+固定语料，删除界仍为 `pruneBenchCutoff()`（删最旧 10000 行），额外为 4 个
+source 插入 `ingest_state` 行，且在 dry-run 下测量 `DropEmptySources` 的
+源投影查询（不实际删除，可重复迭代）。
+
+本机 12th Gen i7-12700（20 逻辑核），`-benchtime=10x -count=3`；测量时主机
+负载约 11，给出区间仅作趋势对照：
+
+| 用例 | ns/op | B/op | allocs/op |
+| --- | --- | --- | --- |
+| `BenchmarkPruneDryRun`（§49，仅事件计数） | 0.39–0.67 ms | 1368 | 44 |
+| `BenchmarkPruneDryRunDropEmpty`（加 source 投影） | 2.07–3.57 ms | 2000 | 61 |
+
+读法：
+
+- 组合 dry-run 多出的约 1.7 ms 来自对 `events` 与 `ingest_state` 的 correlated
+  `NOT EXISTS` 投影（每轮遍历 20000 条事件，走 `UNIQUE(source, line_offset)`
+  的 source 前缀）。
+- 该开销只在 `DropEmptySources`/`--drop-empty-sources` 与 dry-run 同用时出现；
+  普通时间/source dry-run 与删除路径的基准结构不变。真实执行在事务里删除事件
+  后再做一次空 source 统计，成本量级远小于删除本身与 `VACUUM`。
+- 基准只做趋势对照，不纳入热路径门槛，也不更新 `baseline.json`。
+
+### 51.3 复现
+
+```bash
+go test ./bridge -run 'TestPrune|TestPruneBenchWorkload' -count=1 -v
+go test ./cmd/tracekit -run 'TestBridgePrune|TestTopLevelUsageListsPrune' -count=1 -v
+go test . -run 'TestPrune|TestT65Prune' -count=1 -v
+PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -t sdk/python -p 'test_bridge_prune.py' -v
+go test ./bridge -run '^$' -bench 'BenchmarkPruneDryRun' -benchtime=10x -count=3
+```

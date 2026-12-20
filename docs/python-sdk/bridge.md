@@ -363,3 +363,45 @@ go test . -run 'TestPrune' -count=1 -v
 
 细节、CLI 与基准见 [SQLite 桥 §13](../p5-bridge.md) 与
 [CLI 参考 §12](../api-reference/cli.md)。
+
+## 12. 组合保留计数修正（T-65 追加）
+
+> 2026-12-21 追加；§1–§11 的编号与正文不变。§11 的 `drop_empty_sources` 与
+> `dry_run` 组合计数由本节补齐。
+
+T-65 修复 Python `Store.prune` 与 Go `bridge.Store.Prune` 共有的计数顺序问题：
+当同一个 pass 同时删除事件（`before_ns`/`before`/`sources`）并设置
+`drop_empty_sources=True` 时，dry-run 现在会把本 pass 刚清空的 source 计入
+`sources_deleted` 与 `sources_after`，与随后真实执行的计数逐项一致，且 dry-run
+仍不修改数据库。真实执行在事件 `DELETE` 之后、同一事务内统计并删除空
+`ingest_state` 行，再回填 `sources_after`。
+
+```python
+with Store("./trace.db") as store:
+    dry = store.prune(before_ns=3000, drop_empty_sources=True, dry_run=True)
+    print(dry.events_deleted, dry.sources_deleted, dry.sources_after)
+    # 两个 source、较早的那个被清空时: 2 1 1；数据库仍保留 2 个 source
+
+    real = store.prune(before_ns=3000, drop_empty_sources=True)
+    # real 的 events/source 计数与 dry 逐项相同，实际只剩仍有事件的 source
+    print(real.to_dict())
+```
+
+边界语义不变：
+
+- 已有空 source 与本 pass 新清空的 source 都计入 `sources_deleted`。
+- 显式纪元界 `before_ns=0` 加 `drop_empty_sources=True` 只清理原本就空的 source，
+  不会删除仍有事件的 source。
+- 只给 `drop_empty_sources=True` 时仍只清理已无事件的 source。
+- `PruneResult` 八字段与 `to_dict()` 键名、`BridgeError` 文案、单写者
+  `BEGIN IMMEDIATE` 与 `vacuum` 提交后执行均不变。
+
+验证命令追加：
+
+```bash
+PYTHONPATH=sdk/python python3 -m unittest tests.test_bridge_prune -v
+go test . -run 'TestPruneDryRunCountersAreSharedAcrossLanguages|TestT65PruneDropEmptyCombinedGoPythonParity' -count=1 -v
+```
+
+细节与契约见 [SQLite 桥 §14](../p5-bridge.md) 与
+[契约矩阵 §16](../contract-matrix.md)。

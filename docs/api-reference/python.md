@@ -513,3 +513,32 @@ PYTHONPATH=sdk/python python3 -m unittest \
 
 - 实测见 [`docs/benchmarks.md`](../benchmarks.md) §50，契约见
   [`docs/contract-matrix.md`](../contract-matrix.md) §15。
+
+## 16. 桥保留组合计数修正（T-65 追加）
+
+> 2026-12-21 追加；§1–§15 的编号与正文不变。§14 的 `prune` 条目由本节补充
+> `drop_empty_sources` 与事件删除同 pass 时的计数语义。
+
+`Store.prune` 在 T-65 修复了组合路径计数：`before_ns`/`before`/`sources` 与
+`drop_empty_sources=True` 同一 pass 使用时，dry-run 通过
+`_prune_where(..., alias="e")` 的同一事件谓词做 correlated `NOT EXISTS` 投影，
+把本 pass 刚清空的 source 计入 `sources_deleted`/`sources_after`；真实执行在
+`BEGIN IMMEDIATE` 事务里删事件后统计并删除空 `ingest_state` 行，再回填
+`sources_after`。
+
+| 契约 | 语义 | 守卫用例 |
+| --- | --- | --- |
+| `sources_deleted`/`sources_after` | 包含已有空 source 与本 pass 新清空的 source；真实执行后 `len(sources())` 等于 `sources_after` | `sdk/python/tests/test_bridge_prune.py` 3 例新增；`t65_prune_parity_test.go::TestT65PruneDropEmptyCombinedGoPythonParity` |
+| dry-run | 计数与真实执行逐项一致，数据库事件与 `ingest_state` 不变 | `test_drop_empty_sources_dry_run_counts_newly_emptied_sources`、CLI `TestBridgePruneDryRunDropEmptySourcesCountsNewlyEmptied` |
+| 显式纪元界 | `before_ns=0` + `drop_empty_sources=True` 只清原本就空的 source | `test_drop_empty_sources_dry_run_with_epoch_bound_keeps_sources` |
+| 兼容性 | `PruneResult` 字段、`to_dict()` 键、`BridgeError` 文案、单写者事务与 `vacuum` 时机不变 | Python `test_bridge_prune.py` 全量、Go `TestPrune*` |
+
+细节见 [Python SDK：SQLite 历史桥](../python-sdk/bridge.md) §12 与
+[契约矩阵 §16](../contract-matrix.md)。
+
+验证命令追加：
+
+```bash
+PYTHONPATH=sdk/python python3 -m unittest sdk/python/tests/test_bridge_prune.py -q
+go test . -run 'TestPruneDryRunCountersAreSharedAcrossLanguages|TestT65PruneDropEmptyCombinedGoPythonParity' -count=1 -v
+```

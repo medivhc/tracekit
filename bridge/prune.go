@@ -26,8 +26,9 @@ type PruneOptions struct {
 	// prune nothing. Empty means "every source".
 	Sources []string
 	// DropEmptySources also removes ingest_state rows whose source has no
-	// events left. This is the documented cleanup for deleted segments; note
-	// that a later Sync of a still-present file will re-ingest it from zero.
+	// events left after this pass's event delete. This is the documented
+	// cleanup for deleted segments; note that a later Sync of a still-present
+	// file will re-ingest it from zero.
 	DropEmptySources bool
 	// Vacuum rewrites the database file after the delete commits so the freed
 	// pages actually return to the filesystem. It is skipped for a dry run.
@@ -89,20 +90,25 @@ func (s *Store) Prune(opts PruneOptions) (PruneResult, error) {
 	}
 
 	dropEmpty := opts.DropEmptySources
-	if dropEmpty {
-		// Count first so a dry run can report the same number a real run
-		// removes.
+	if dropEmpty && opts.DryRun {
+		// Predict the source cleanup after the same event predicate runs, so
+		// sources emptied by this pass are included in SourcesDeleted and
+		// SourcesAfter. Counting before the event delete only saw sources that
+		// were already empty and made the dry run disagree with the real run.
+		projectedWhere, projectedArgs := pruneWhereFor("e", opts.hasTimeBound(), opts.BeforeNS, sources)
 		if err := s.db.QueryRow(
-			`SELECT COUNT(*) FROM ingest_state
-			 WHERE source NOT IN (SELECT DISTINCT source FROM events)`).
-			Scan(&res.SourcesDeleted); err != nil {
+			`SELECT COUNT(*) FROM ingest_state s
+			 WHERE NOT EXISTS (
+				 SELECT 1 FROM events e
+				 WHERE e.source = s.source AND NOT (`+projectedWhere+`)
+			 )`, projectedArgs...).Scan(&res.SourcesDeleted); err != nil {
 			return res, fmt.Errorf("bridge: prune: count sources: %w", err)
 		}
 	}
 
 	res.EventsAfter = res.EventsBefore - res.EventsDeleted
-	res.SourcesAfter = res.SourcesBefore - res.SourcesDeleted
 	if opts.DryRun {
+		res.SourcesAfter = res.SourcesBefore - res.SourcesDeleted
 		return res, nil
 	}
 
@@ -118,7 +124,13 @@ func (s *Store) Prune(opts PruneOptions) (PruneResult, error) {
 	}
 	if dropEmpty {
 		// Run after the event delete so sources emptied by this pass are
-		// included in the same transaction.
+		// included in the same transaction and in the reported counters.
+		if err := tx.QueryRow(
+			`SELECT COUNT(*) FROM ingest_state
+			 WHERE source NOT IN (SELECT DISTINCT source FROM events)`).
+			Scan(&res.SourcesDeleted); err != nil {
+			return res, fmt.Errorf("bridge: prune: count sources: %w", err)
+		}
 		if _, err := tx.Exec(
 			`DELETE FROM ingest_state
 			 WHERE source NOT IN (SELECT DISTINCT source FROM events)`); err != nil {
@@ -128,6 +140,7 @@ func (s *Store) Prune(opts PruneOptions) (PruneResult, error) {
 	if err := tx.Commit(); err != nil {
 		return res, fmt.Errorf("bridge: prune: commit: %w", err)
 	}
+	res.SourcesAfter = res.SourcesBefore - res.SourcesDeleted
 
 	if opts.Vacuum {
 		// VACUUM cannot run inside a transaction, so it follows the commit.
@@ -208,10 +221,23 @@ func (o PruneOptions) hasTimeBound() bool { return o.BeforeNS != 0 || o.HasBefor
 // run can never disagree about which rows match. hasBefore distinguishes an
 // explicit epoch bound from an unset one.
 func pruneWhere(hasBefore bool, beforeNS int64, sources []string) (string, []any) {
+	return pruneWhereFor("", hasBefore, beforeNS, sources)
+}
+
+// pruneWhereFor is pruneWhere with an optional table alias, used by the
+// dry-run source projection to apply the same predicate inside a subquery on
+// events (alias "e").
+func pruneWhereFor(alias string, hasBefore bool, beforeNS int64, sources []string) (string, []any) {
+	col := func(name string) string {
+		if alias == "" {
+			return name
+		}
+		return alias + "." + name
+	}
 	clauses := make([]string, 0, 2)
 	args := make([]any, 0, len(sources)+1)
 	if hasBefore {
-		clauses = append(clauses, "ts_ns < ?")
+		clauses = append(clauses, col("ts_ns")+" < ?")
 		args = append(args, beforeNS)
 	}
 	if len(sources) > 0 {
@@ -220,7 +246,7 @@ func pruneWhere(hasBefore bool, beforeNS int64, sources []string) (string, []any
 			placeholders[i] = "?"
 			args = append(args, name)
 		}
-		clauses = append(clauses, "source IN ("+strings.Join(placeholders, ",")+")")
+		clauses = append(clauses, col("source")+" IN ("+strings.Join(placeholders, ",")+")")
 	}
 	if len(clauses) == 0 {
 		// Only reachable when DropEmptySources is set on its own; the caller

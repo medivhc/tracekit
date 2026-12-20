@@ -227,6 +227,138 @@ func TestPruneDropEmptySourcesAndVacuum(t *testing.T) {
 	}
 }
 
+func TestPruneDropEmptySourcesCombinedWithEventDelete(t *testing.T) {
+	// T-65: a source emptied by the same pass must be counted in
+	// SourcesDeleted/SourcesAfter, both for the dry-run prediction and the
+	// real run. Before the fix both counted ingest_state rows that were
+	// already empty before the event delete, so the dry run under-predicted
+	// and the real run deleted more than it reported.
+	t.Run("time bound empties one source", func(t *testing.T) {
+		store := pruneFixture(t)
+		opts := PruneOptions{BeforeNS: 3000, DropEmptySources: true}
+		dryOpts := opts
+		dryOpts.DryRun = true
+		dry, err := store.Prune(dryOpts)
+		if err != nil {
+			t.Fatalf("Prune dry run: %v", err)
+		}
+		if dry.EventsDeleted != 2 || dry.SourcesDeleted != 1 ||
+			dry.EventsBefore != 3 || dry.EventsAfter != 1 ||
+			dry.SourcesBefore != 2 || dry.SourcesAfter != 1 {
+			t.Fatalf("dry counters = %+v, want events 2/3/1 sources 1/2/1", dry)
+		}
+		if got := eventNames(t, store); len(got) != 3 {
+			t.Fatalf("dry run changed events: %v", got)
+		}
+		if sources, err := store.Sources(); err != nil || len(sources) != 2 {
+			t.Fatalf("dry run changed ingest_state: sources=%v err=%v", sources, err)
+		}
+
+		real, err := store.Prune(opts)
+		if err != nil {
+			t.Fatalf("Prune: %v", err)
+		}
+		if real.DryRun || real.EventsDeleted != dry.EventsDeleted ||
+			real.SourcesDeleted != dry.SourcesDeleted ||
+			real.EventsBefore != dry.EventsBefore || real.EventsAfter != dry.EventsAfter ||
+			real.SourcesBefore != dry.SourcesBefore || real.SourcesAfter != dry.SourcesAfter {
+			t.Fatalf("real run %+v != dry run %+v", real, dry)
+		}
+		if got, want := eventNames(t, store), []string{"a.new"}; !reflect.DeepEqual(got, want) {
+			t.Fatalf("remaining events = %v, want %v", got, want)
+		}
+		sources, err := store.Sources()
+		if err != nil {
+			t.Fatalf("Sources: %v", err)
+		}
+		if len(sources) != 1 {
+			t.Fatalf("sources after prune = %+v, want only seg-2", sources)
+		}
+	})
+
+	t.Run("time bound empties all sources", func(t *testing.T) {
+		store := pruneFixture(t)
+		dry, err := store.Prune(PruneOptions{BeforeNS: 9999, DropEmptySources: true, DryRun: true})
+		if err != nil {
+			t.Fatalf("Prune dry run: %v", err)
+		}
+		if dry.EventsDeleted != 3 || dry.SourcesDeleted != 2 || dry.SourcesAfter != 0 {
+			t.Fatalf("dry counters = %+v, want 3 events and 2 sources deleted", dry)
+		}
+		real, err := store.Prune(PruneOptions{BeforeNS: 9999, DropEmptySources: true})
+		if err != nil {
+			t.Fatalf("Prune: %v", err)
+		}
+		if real.SourcesDeleted != 2 || real.SourcesAfter != 0 {
+			t.Fatalf("real counters = %+v, want 2 sources deleted", real)
+		}
+		if sources, err := store.Sources(); err != nil || len(sources) != 0 {
+			t.Fatalf("sources after prune = %v (err=%v), want none", sources, err)
+		}
+	})
+
+	t.Run("source filter empties named source", func(t *testing.T) {
+		store := pruneFixture(t)
+		sources, err := store.Sources()
+		if err != nil {
+			t.Fatalf("Sources: %v", err)
+		}
+		oldest := sources[0].Source
+		opts := PruneOptions{Sources: []string{oldest}, DropEmptySources: true}
+		dryOpts := opts
+		dryOpts.DryRun = true
+		dry, err := store.Prune(dryOpts)
+		if err != nil {
+			t.Fatalf("Prune dry run: %v", err)
+		}
+		if dry.EventsDeleted != 2 || dry.SourcesDeleted != 1 ||
+			dry.SourcesBefore != 2 || dry.SourcesAfter != 1 {
+			t.Fatalf("dry counters = %+v, want source %s emptied", dry, oldest)
+		}
+		real, err := store.Prune(opts)
+		if err != nil {
+			t.Fatalf("Prune: %v", err)
+		}
+		if real.SourcesDeleted != dry.SourcesDeleted || real.SourcesAfter != dry.SourcesAfter {
+			t.Fatalf("real run %+v != dry run %+v", real, dry)
+		}
+		sources, err = store.Sources()
+		if err != nil {
+			t.Fatalf("Sources: %v", err)
+		}
+		if len(sources) != 1 || sources[0].Source == oldest {
+			t.Fatalf("sources after prune = %+v, want only the unpruned source", sources)
+		}
+	})
+
+	t.Run("already empty source plus newly emptied source", func(t *testing.T) {
+		store := pruneFixture(t)
+		// Empty seg-1 without dropping its state row, so it is already empty
+		// before the next pass removes seg-2's last event.
+		if _, err := store.Prune(PruneOptions{BeforeNS: 2001}); err != nil {
+			t.Fatalf("first Prune: %v", err)
+		}
+		dry, err := store.Prune(PruneOptions{BeforeNS: 9999, DropEmptySources: true, DryRun: true})
+		if err != nil {
+			t.Fatalf("Prune dry run: %v", err)
+		}
+		if dry.EventsDeleted != 1 || dry.SourcesDeleted != 2 ||
+			dry.SourcesBefore != 2 || dry.SourcesAfter != 0 {
+			t.Fatalf("dry counters = %+v, want 1 event and both sources deleted", dry)
+		}
+		real, err := store.Prune(PruneOptions{BeforeNS: 9999, DropEmptySources: true})
+		if err != nil {
+			t.Fatalf("Prune: %v", err)
+		}
+		if real.SourcesDeleted != 2 || real.SourcesAfter != 0 {
+			t.Fatalf("real counters = %+v, want 2 sources deleted", real)
+		}
+		if sources, err := store.Sources(); err != nil || len(sources) != 0 {
+			t.Fatalf("sources after prune = %v (err=%v), want none", sources, err)
+		}
+	})
+}
+
 func TestPruneRejectsEmptyAndNegativeOptions(t *testing.T) {
 	store := pruneFixture(t)
 	if _, err := store.Prune(PruneOptions{}); err == nil {

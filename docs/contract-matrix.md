@@ -463,3 +463,39 @@ PYTHONPATH=sdk/python python3 -m unittest \
 ```
 
 实测数值、机器与复现命令见 [`docs/benchmarks.md`](benchmarks.md) §50。
+
+## 16. T-65 `bridge prune` 组合清理计数契约（追加）
+
+> 2026-12-21 追加；§1–§15 的编号与既有契约不变。§14 的 dry-run 行“before/
+> deleted 与真实执行相同”在 T-64 实现里只对不带 `DropEmptySources` 的组合
+> 成立；本节补齐“事件删除 + 清空 source 同一 pass”路径的计数契约。
+
+T-64 把 `SourcesDeleted` 统计放在事件 `DELETE` 之前，只看到已经为空的
+`ingest_state` 行；真实执行却先删事件再删 source。因此
+`BeforeNS/Sources` 与 `DropEmptySources` 组合时，dry-run 会少报
+`SourcesDeleted`、多报 `SourcesAfter`，真实执行也会少报删除数。T-65 让
+dry-run 用同一事件谓词投影“删除后仍保留的 source”，真实执行在事务内删事件后
+统计并删除空 source，再把实际计数写回结果：
+
+| 契约 | Go `bridge.Store.Prune` | Python `Store.prune` | CLI `bridge prune` | 共享用例 / 备注 |
+| --- | --- | --- | --- | --- |
+| 同一 pass 事件删除 + 清 source | 事件谓词为 `BeforeNS`/`Sources`；`DropEmptySources` 在本 pass 事件删除之后生效 | 同 | `--before`/`--keep`/`--source` 与 `--drop-empty-sources` 同用 | 不再只统计“之前已经为空”的 source |
+| dry-run source 投影 | `pruneWhereFor("e", ...)` + correlated `NOT EXISTS` 只保留删除后仍有事件的 source | `_prune_where(..., alias="e")` + 同一 `NOT EXISTS` | `--dry-run --json` / 文本 `would delete N of M (remaining R)` | dry-run 预测 `SourcesDeleted`/`SourcesAfter` 与真实执行逐项一致，数据库不变 |
+| 真实执行计数 | 事务内删事件后 `SELECT COUNT(*)` 空 source 再 `DELETE`，回填 `SourcesDeleted`/`SourcesAfter` | `BEGIN IMMEDIATE` 内同顺序统计、删除与回填 | 输出 JSON 八字段与文本行均反映实际删除 | 真实执行后 `len(ingest_state) == SourcesAfter` |
+| 已有空 source + 新清空 source | 两类都在同一投影/事务里计数 | 同 | 同 | `TestPruneDropEmptySourcesCombinedWithEventDelete` 第 4 子用例 |
+| 显式纪元界 | `BeforeNS:0, HasBefore:true` + `DropEmptySources` 只清理原本就空的 source | `before_ns=0` + `drop_empty_sources=True` 同 | `--before 1970-01-01T00:00:00Z --drop-empty-sources` 同 | 不把“删 0 个事件”退化成“清掉全部 source” |
+| 空事件条件 | 只给 `DropEmptySources` 时投影谓词为 `0`，仍按“无事件”清理 | 同 | `--drop-empty-sources` 单独使用 | 与 T-64 行为一致 |
+| schema 与输出 | 不改 schema、不加索引、不改 `PruneResult` 字段 | 同 | `bridge query/stats/info/agg/prune` 输出格式不变 | NDJSON `v:1`、SQLite schema v1、`baseline.json` 不变 |
+| 跨语言 parity | 9 组 dry-run 计数 + 组合真实执行计数、source 数量、保留事件逐项一致 | Python 子进程同一 fixture | CLI 复用 Go 实现 | `TestPruneDryRunCountersAreSharedAcrossLanguages`、`TestT65PruneDropEmptyCombinedGoPythonParity` |
+
+`PruneResult` 的字段名、Go/Python 计数语义、`--json` 形状与既有 CLI 文本行
+均未改变；本节只修正组合路径的计数口径，使 §14 的 dry-run 承诺成立。
+
+验证命令追加：
+
+```bash
+go test ./bridge -run 'TestPruneDropEmptySourcesCombinedWithEventDelete' -count=1 -v
+go test ./cmd/tracekit -run 'TestBridgePruneDryRunDropEmptySourcesCountsNewlyEmptied' -count=1 -v
+go test . -run 'TestPruneDryRunCountersAreSharedAcrossLanguages|TestPruneRealRunAgreesWithPython|TestT65PruneDropEmptyCombinedGoPythonParity' -count=1 -v
+PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -t sdk/python -p 'test_bridge_prune.py' -v
+```

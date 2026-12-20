@@ -11,6 +11,31 @@ version and remains `1`.
 
 ### Added
 
+- 桥保留组合计数修复（T-65）：T-64 的 `Store.Prune`/`Store.prune`/`bridge prune`
+  在同一个 pass 同时按时间界或 `--source` 删除事件并带
+  `DropEmptySources`/`--drop-empty-sources` 时，`SourcesDeleted` 在事件
+  `DELETE` 之前统计，只计入原本就已空的 `ingest_state` 行；本 pass 刚清空的
+  source 会被真实删除却不计入 dry-run 预测或结果，导致 `--dry-run` 与真实执行
+  计数不一致、`SourcesAfter` 大于实际。T-65 在 Go `bridge/prune.go` 用
+  `pruneWhereFor("e", ...)` + correlated `NOT EXISTS` 投影事件删除后仍保留的
+  source，在 Python `bridge.py` 用 `_prune_where(..., alias="e")` 生成同一谓词；
+  真实执行在事件删除后于同一事务内统计并删除空 `ingest_state` 行并回填计数，
+  dry-run 保持只读。已有空 source 与本次新清空的 source 均计入；显式纪元界
+  （`HasBefore`/`before_ns=0`）加清空 source 不会误删仍有事件的 source。
+  `PruneResult` 八字段、CLI 文本/JSON 形状、严格时间边界、offset 保留与
+  `VACUUM` 时机均不变。新增/扩展测试：`bridge/prune_test.go`
+  `TestPruneDropEmptySourcesCombinedWithEventDelete`、`cmd/tracekit/bridge_prune_test.go`
+  `TestBridgePruneDryRunDropEmptySourcesCountsNewlyEmptied`、Python
+  `test_bridge_prune.py` 3 例、`t64_prune_parity_test.go` 9 组 dry-run parity 与
+  `t65_prune_parity_test.go::TestT65PruneDropEmptyCombinedGoPythonParity`；
+  `bridge/prune_bench_test.go` 新增 `BenchmarkPruneDryRunDropEmpty`（2.07–3.57 ms，
+  2000 B/op，61 allocs/op，见 `docs/benchmarks.md` §51）与
+  `TestPruneBenchWorkloadDropEmptyProjectsTwoSources`。文档追加
+  `docs/contract-matrix.md` §16、`docs/benchmarks.md` §51、
+  `docs/api-reference/cli.md` §13、`docs/p5-bridge.md` §14、
+  `docs/python-sdk/bridge.md` §12、`docs/api-reference/python.md` §16、
+  `docs/ROADMAP.md` §15；不改变 NDJSON `v:1`、SQLite schema v1、既有输出或
+  `baseline.json`。
 - 桥保留与清理（T-64）：保留策略此前只存在于 `docs/p5-bridge.md` §7 的手写
   `DELETE FROM events ...` + `VACUUM` 与 `DELETE FROM ingest_state ...` 两条
   SQL 里，dry-run 要自己 `SELECT COUNT(*)` 预演，`ingest_state` 删错会让历史

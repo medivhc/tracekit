@@ -1081,11 +1081,19 @@ class Store:
                 result.events_deleted = int(conn.execute(
                     "SELECT COUNT(*) FROM events WHERE " + where, args
                 ).fetchone()[0])
-            if drop_empty_sources:
+            if drop_empty_sources and result.dry_run:
+                # Apply the same event predicate in the projection: sources
+                # emptied by this pass' delete count as deleted, not only rows
+                # that were already empty before the pass.
+                projected_where, projected_args = _prune_where(
+                    has_bound, before_ns or 0, wanted, alias="e")
                 result.sources_deleted = int(conn.execute(
-                    """SELECT COUNT(*) FROM ingest_state
-                       WHERE source NOT IN (SELECT DISTINCT source FROM events)"""
-                ).fetchone()[0])
+                    """SELECT COUNT(*) FROM ingest_state AS s
+                       WHERE NOT EXISTS (
+                           SELECT 1 FROM events AS e
+                           WHERE e.source = s.source
+                             AND NOT (""" + projected_where + """))""",
+                    projected_args).fetchone()[0])
             result.events_after = result.events_before - result.events_deleted
             result.sources_after = (result.sources_before
                                     - result.sources_deleted)
@@ -1094,12 +1102,17 @@ class Store:
 
             # One explicit transaction for both deletes, like Go: the source
             # cleanup runs after the event delete so segments emptied by this
-            # pass are included.
+            # pass are included and counted.
             conn.execute("BEGIN IMMEDIATE")
             try:
                 if has_bound or wanted:
                     conn.execute("DELETE FROM events WHERE " + where, args)
                 if drop_empty_sources:
+                    result.sources_deleted = int(conn.execute(
+                        """SELECT COUNT(*) FROM ingest_state
+                           WHERE source NOT IN
+                                 (SELECT DISTINCT source FROM events)"""
+                    ).fetchone()[0])
                     conn.execute(
                         """DELETE FROM ingest_state
                            WHERE source NOT IN
@@ -1112,6 +1125,8 @@ class Store:
                 except sqlite3.Error:
                     pass
                 raise
+            result.sources_after = (result.sources_before
+                                    - result.sources_deleted)
             if vacuum:
                 conn.execute("VACUUM")
                 result.vacuumed = True
@@ -1153,20 +1168,23 @@ def _prune_sources(sources: "Sequence[str]") -> List[str]:
 
 
 def _prune_where(has_bound: bool, before_ns: int,
-                 sources: "Sequence[str]") -> "Tuple[str, List[Any]]":
+                 sources: "Sequence[str]",
+                 alias: str = "") -> "Tuple[str, List[Any]]":
     """Build the shared DELETE/COUNT predicate used by the Python prune path.
 
     ``has_bound`` separates an explicit epoch bound from an unset one, matching
-    Go ``PruneOptions.HasBefore``.
+    Go ``PruneOptions.HasBefore``. ``alias`` qualifies columns when the
+    predicate is reused inside the dry-run source projection subquery.
     """
+    prefix = alias + "." if alias else ""
     clauses: List[str] = []
     args: List[Any] = []
     if has_bound:
-        clauses.append("ts_ns < ?")
+        clauses.append(prefix + "ts_ns < ?")
         args.append(int(before_ns))
     if sources:
         clauses.append(
-            "source IN (" + ",".join("?" for _ in sources) + ")")
+            prefix + "source IN (" + ",".join("?" for _ in sources) + ")")
         args.extend(sources)
     if not clauses:
         return "0", []

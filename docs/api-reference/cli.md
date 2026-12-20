@@ -442,3 +442,41 @@ go test ./cmd/tracekit -run 'TestBridgePrune|TestTopLevelUsageListsPrune' -count
 go test ./bridge -run 'TestPrune' -count=1 -v
 go test . -run 'TestPrune' -count=1 -v
 ```
+
+## 13. `bridge prune` 组合 `--drop-empty-sources` 计数（T-65 追加）
+
+> 2026-12-21 追加；§1–§12 的编号、正文与默认输出不变。§12 的 dry-run 承诺在
+> 同时给出 `--drop-empty-sources` 时由本节补齐。
+
+T-64 的 `--dry-run` 在“同一 pass 删事件 + 清空 source”时与真实执行不一致：
+此前 `SourcesDeleted` 在事件 `DELETE` 之前统计，只计入本来就已经没有事件的
+`ingest_state` 行，导致本 pass 刚被清空的 source 被真实删除却不在预测或报告里。
+T-65 后 Go `bridge.Store.Prune` 与 Python `Store.prune` 都用同一事件谓词投影
+删除后仍保留的 source；CLI 自动继承：
+
+- `--before`/`--keep`/`--source` 与 `--drop-empty-sources` 同用时，本 pass 刚
+  清空的 source 计入 `SourcesDeleted`/`SourcesAfter`。
+- `--dry-run` 的文本输出给出预测计数，数据库不变；与随后真实执行的计数逐项相同：
+
+  ```text
+  $ tracekit bridge prune --db ./trace.db --before 2026-11-20 --drop-empty-sources --dry-run
+  db	./trace.db
+  before	2026-11-20T00:00:00Z
+  events	would delete 1 of 3 (remaining 2)
+  ingest_state	would delete 1 of 2 (remaining 1)
+  dry_run	true
+  ```
+
+- 真实执行后 `ingest_state` 实际行数等于 `SourcesAfter`；`--json` 仍输出原有八项
+  字段与 `before_ns`，字段名与形状不变。
+- 显式纪元界 `--before 1970-01-01T00:00:00Z --drop-empty-sources` 只清理原本就
+  空的 source，不会误删仍有事件的 source。
+
+验证命令追加：
+
+```bash
+go test ./cmd/tracekit -run 'TestBridgePruneDryRunDropEmptySourcesCountsNewlyEmptied' -count=1 -v
+go test ./cmd/tracekit -run 'TestBridgePrune' -count=1 -v
+go test ./bridge -run 'TestPruneDropEmptySourcesCombinedWithEventDelete' -count=1 -v
+go test . -run 'TestT65PruneDropEmptyCombinedGoPythonParity' -count=1 -v
+```
