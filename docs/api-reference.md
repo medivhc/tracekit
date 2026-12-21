@@ -137,3 +137,15 @@ stdout 为空且 CSV/table 表头仍只写一次。空白路径、`--out=-`、�
 临时文件清理、已有目标不变。完整参数见 [CLI API 参考 §19](api-reference/cli.md)，
 操作示例见 [query CLI 实战指南 §10](query-cli-guide.md)，跨端契约见
 [契约矩阵 §21](contract-matrix.md)，路线图见 [ROADMAP §21](ROADMAP.md)。
+
+## T-73 追加：CLI 原子输出与 gzip
+
+`tracekit query` 与 `tracekit bridge query`（含 `--agg`/`--raw`）新增
+`--out FILE`、`--gzip`、`--force`：省略 `--out` 时仍写 stdout；`--out` 用同目录
+临时文件 + 原子 rename 落盘，默认拒绝覆盖已有文件（`--force` 才替换），任何
+扫描/写入错误都清理临时文件并保留原目标；`--gzip` 压缩 stdout 或 `--out`
+流，解压后与未压缩输出逐字节一致；`--stats` 仍只写 stderr。参数校验在扫描
+（`query`）或打开数据库（`bridge query`）之前失败。完整参数见
+[CLI API 参考 §20](api-reference/cli.md)，操作示例与失败语义见
+[query CLI 实战指南 §11](query-cli-guide.md)，跨端对照见
+[契约矩阵 §22](contract-matrix.md)。
