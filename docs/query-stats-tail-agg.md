@@ -307,3 +307,28 @@ stderr 为 `tracekit stats: unknown --by "kv:" (want level|event|span|trace|pare
 ```bash
 ./bin/tracekit tail --dir ./traces --last 1h --level warn -n 5 -f=false --json
 ```
+
+
+## 9. T-70 追加：`tail` 流式 CSV 与列选择
+
+`tail` 新增 `--format csv` 与 `--columns LIST`，表头只在启动时写出一次；
+`--follow=false` 快照与 `query --format csv` 对同一过滤和列顺序逐字节一致，
+`-n N` 仍选择最近 N 条匹配行。默认 follow 会先写表头（即使 `-n 0` 没有历史
+行），随后追加/轮转/截断产生的事件继续按行输出；`--project` 只做过滤，不向
+CSV 增加 `project` 列。
+
+```bash
+# 有界快照：与 query --format csv --columns 一致
+tracekit tail --dir ./out --follow=false -n 10 --format csv \
+  --columns ts,level,event,kv
+
+# 实时流：表头一次，之后逐事件追加 CSV 行
+tracekit tail --dir ./out --level warn --format csv \
+  --columns event,level,trace,kv
+```
+
+`--columns` 只接受 `ts,ts_ns,level,event,trace,span,parent,kv`，逗号分隔、
+可重复、裁剪空白并保留顺序，省略时默认八列；非 `--format csv`、显式空列表、
+未知列、重复列及 `--json` 冲突在写出任何内容前失败（退出码 `1`、stdout
+为空）。`--format json-array` 仍因持续流没有结束边界被拒绝；`tail` 仍不支持
+`--out`/`--gzip`/`--force`。

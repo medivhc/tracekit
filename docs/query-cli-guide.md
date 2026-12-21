@@ -776,3 +776,32 @@ tracekit bridge query --db ./trace.db --format csv --columns event,level,kv
   `--columns requires --format csv`。
 - **与输出参数协同**：`--out`、`--gzip`、`--stats` 与过滤/limit 对所选列同样
   生效；`--stats` 计数行仍只写 stderr。
+
+
+## 9. T-70 追加：`tail` 流式 CSV 与列选择
+
+`tail` 不再只支持 `raw/jsonl/text/table/logfmt`：现在可用 `--format csv`
+持续输出 CSV，并用与 `query`/`bridge query` 相同的 `--columns` 选择列和顺序。
+表头在启动时写一次，之后每个命中事件写一行；`-f=false` 快照与
+`query --format csv` 逐字节一致（含过滤与 `-n` 截取最近 N 行）：
+
+```bash
+# 最近 50 条 warn 以上事件，只要时间和级别/事件列
+tracekit tail --dir ./traces --follow=false -n 50 --level warn \
+  --format csv --columns ts,level,event > recent-warnings.csv
+
+# 实时跟随写入 CSV，表头只出现一次，不会因追加/轮转重复
+tracekit tail --dir ./out --format csv --columns event,level,kv
+
+# 按项目流式过滤，列顺序与 SDK 导出一致
+tracekit tail --dir ./out --project platoon --format csv \
+  --columns ts_ns,event,trace,span,kv
+```
+
+- `--columns` 可逗号分隔或重复指定，名字两侧空白会被裁剪；省略时仍是默认
+  八列 `ts,ts_ns,level,event,trace,span,parent,kv`。
+- 校验在写表头/输出任何数据前完成：非 `--format csv`、空列表、未知列、
+  重复列、`--format json-array` 与 `--json` 冲突都会以退出码 `1` 失败且
+  stdout 为空。
+- `tail` 的 `-n`、`--last`、`--project` 过滤、轮转/截断跟随与 `--json` 语义
+  不变；CSV 不附加 `project` 列；聚合 CSV 仍固定列。

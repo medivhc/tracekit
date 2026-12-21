@@ -110,3 +110,17 @@ go test . -run 'TestDocsAPIReferenceSurfaces|TestDocsLinkIntegrity|TestDocsIndex
 [CLI API 参考 §17](api-reference/cli.md)，操作示例见
 [query CLI 实战指南 §8](query-cli-guide.md)，跨端对照见
 [契约矩阵 §19](contract-matrix.md)。
+
+
+## T-70 追加：`tail` 流式 CSV 与列选择
+
+`tracekit tail` 新增 `--format csv` 与 `--columns LIST`：CSV 表头在启动时写
+一次（即使 `-n 0`），`--follow=false` 快照与 `query --format csv` 对同一过滤
+和列顺序逐字节一致；follow 模式后续追加/轮转的事件继续逐行输出且不重写表头。
+`--columns` 与 `query`/`bridge query` 共用同一合法列集合
+（`ts,ts_ns,level,event,trace,span,parent,kv`）、重复/空白/顺序规则与早期校验；
+省略时默认八列。非 `--format csv`、空列表、未知列、重复列、`--json` 冲突与
+`--format json-array` 均在输出前失败且 stdout 为空。完整参数与示例见
+[CLI API 参考 §18](api-reference/cli.md)，操作指南见
+[query CLI 实战指南 §9](query-cli-guide.md)，跨端契约见
+[契约矩阵 §20](contract-matrix.md)，路线图见 [ROADMAP §20](ROADMAP.md)。

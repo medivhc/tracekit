@@ -1104,3 +1104,69 @@ SDK 的流式导出已有 `ExportOptions.Columns`（Go）与 `columns=`（Python
   与 `stats`/`index`/`bridge sync/stats/prune/info`。
 - 不修改核心 `EventEncoder`/`Export`、Python SDK 导出实现，不更新
   `baseline.json`，不新增性能门槛。
+
+
+## 20. T-70 迭代：`tail` 流式 CSV 与列选择（2026-12-21 追加）
+
+**目标版本**：v0.5.x（CLI 加法，不改变默认 `raw` 跟随输出、SDK、NDJSON 与
+SQLite schema）。
+
+### 20.1 问题陈述
+
+T-69 让 `query` 与 `bridge query` 的 CSV 支持 `--columns` 选择列与顺序，
+但 `tracekit tail --format csv` 此前被直接判为未知格式，原因是把 CSV 与
+`json-array` 一并当成需要结束边界的容器格式。实际上 CSV 只需要在启动时写
+一次表头，随后每个事件一行即可持续输出；下游想实时把匹配事件导入表格/BI
+时仍只能回到原始 NDJSON 或写脚本转换。T-70 补齐 `tail` 的流式 CSV 与同一
+套列选择，保持表头一次、快照与 `query` 逐字节一致。
+
+### 20.2 交付物
+
+- `cmd/tracekit/tail.go`：`normalizeTailFormat` 接受 `csv`（仍拒绝
+  `json-array`）；runTail 注册共享 `csvColumnsFlag` 并复用
+  `validateCSVColumnArgs`，在所有输出与来源校验之前校验 `--columns`。
+  `tailFormatter` 为 CSV 持有同一核心 `tracekit.EventEncoder`（`"csv"` 与
+  校验后的列顺序），启动时缓存表头并只写一次；每个命中事件用同一编码器生成
+  一行，快照 ring 仍只保存最近 `-n` 条格式化行，follow 逐行写出且不重复表头。
+  默认 `raw`、`jsonl`/`text`/`table`/`logfmt`、`--json`、`--project`、
+  `--last` 与轮转/截断/回涨跟随语义不变。
+- `cmd/tracekit/main.go`：顶层 usage 的 Tail flags 列出 `csv` 与
+  `--columns LIST` 及默认八列说明。
+- 测试：新增 `cmd/tracekit/tail_csv_test.go`：
+  `TestTailCSVMatchesQueryAndSDK`（默认八列、子集/重排/重复指定空白裁剪、
+  过滤、`-n` 最近两行单表头，与 `query --format csv` 及
+  `tracekit.Export` 逐字节一致）、`TestTailCSVFollowWritesHeaderOnce`（初始
+  快照 + 追加事件单表头逐行正确）、
+  `TestTailCSVColumnsValidationFailsBeforeOutput`（非 CSV、未知列、重复列、
+  显式空值、`json-array`、`--json` 冲突在表头/来源校验前失败且 stdout 为空）
+  与 `TestTailCSVHelpListsFlag`；同步更新 `cmd/tracekit/cli_test.go` 中
+  原“csv 是未知格式”的断言为 `json-array`。
+- 文档：`docs/api-reference/cli.md` §18、`docs/query-cli-guide.md` §9、
+  `docs/query-stats-tail-agg.md` §9、`docs/api-reference.md` 追加节、
+  `docs/contract-matrix.md` §20、本页 §20 与 `CHANGELOG.md` 追加记录；
+  不改写既有章节编号与正文。
+
+### 20.3 验收标准
+
+- 兼容性：省略 `--format` 时 `tail` 仍为 `raw` 原样回放；`jsonl`/`text`/
+  `table`/`logfmt`、`--json`、`-n`、`--last`、`--project`、轮转/截断/回涨
+  跟随与 `query`/`stats`/`index`/`bridge` 行为逐字节不变；NDJSON `v:1`、
+  SQLite schema v1、Go/Python SDK 公开 API 与 `baseline.json` 不变。
+- 一致性：`tail --format csv --follow=false` 与 `query --format csv` 在相同
+  过滤和 `--columns` 下逐字节一致，并与 SDK `ExportOptions.Columns` 一致；
+  省略 `--columns` 时表头为默认八列；follow 模式表头只写一次，后续事件逐行
+  追加且顺序正确。
+- 错误：非 `--format csv` 的 `--columns`、显式空列表、未知列、重复列、
+  `--format json-array`、`--json` 与显式非 `jsonl` 格式冲突在写出表头/数据或
+  校验来源前失败，退出码 `1`、stdout 为空。
+- 回归：`go build ./...`、`go vet ./...`、`go test ./... -count=1`、
+  Python `unittest discover` 与 `./scripts/verify-docs.sh` 全绿。
+
+### 20.4 非目标
+
+- 不新增 `tail --out`/`--gzip`/`--force`，不改持续流 `raw` 默认、`--json`
+  `project` 归属或轮转/截断/回涨检测。
+- 不支持 `tail --format json-array` 或 `--agg`；不改 `query`/`bridge query`、
+  `stats`/`index`/`bridge sync|stats|prune|info` 的列集与格式。
+- 不修改核心 `EventEncoder`/`Export`/SDK 导出实现，不更新 `baseline.json`，
+  不新增性能门槛。

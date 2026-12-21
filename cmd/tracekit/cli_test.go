@@ -529,9 +529,9 @@ func TestTailFormatValidationAndJSONCompatibility(t *testing.T) {
 	)
 	var out, errOut bytes.Buffer
 	if err := runTailContext(context.Background(), []string{
-		"--dir", dir, "--follow=false", "--format", "csv",
+		"--dir", dir, "--follow=false", "--format", "json-array",
 	}, &out, &errOut); err == nil || !strings.Contains(err.Error(), "unknown") {
-		t.Fatalf("csv tail error = %v, want unknown format", err)
+		t.Fatalf("json-array tail error = %v, want unknown format", err)
 	}
 	if err := runTailContext(context.Background(), []string{
 		"--dir", dir, "--follow=false", "--json", "--format", "logfmt",

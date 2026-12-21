@@ -11,6 +11,20 @@ version and remains `1`.
 
 ### Added
 
+- `tail` 流式 CSV 输出与列选择（T-70）：`tracekit tail --format csv` 接受
+  与 `query --format csv` 相同的输出编码，流式写出一次表头后逐事件写行；
+  `--columns LIST` 复用 `query`/`bridge query` 的列选择标志与校验（逗号分隔、
+  可重复、裁剪空白、保留顺序；合法列 `ts,ts_ns,level,event,trace,span,parent,kv`，
+  省略时默认八列）。`-f=false` 快照与 `query --format csv` 对同一过滤/列列表
+  逐字节一致，`-n N` 取最近 N 行但表头只写一次；follow 模式启动时写一次表头，
+  之后追加/轮转的新事件继续按行输出且不重复表头；`--project` 过滤保持，CSV
+  不附加 `project` 列。显式空列表、未知列、重复列、非 `--format csv` 与
+  `--json` 冲突在写出任何内容/校验来源前失败（退出码 `1`、stdout 为空）。
+  `--format json-array` 仍因持续流无结束边界被拒绝；未改变默认 `raw`、
+  `jsonl`/`text`/`table`/`logfmt`、`tail` 的跟随/轮转/截断/`--last` 语义、
+  NDJSON `v:1`、SQLite schema v1、SDK API 或 `baseline.json`。新增
+  `cmd/tracekit/tail_csv_test.go` 覆盖快照与 query/SDK 逐字节一致、自定义列
+  顺序、过滤、`-n`、follow 单表头、早期校验与帮助。
 - CLI CSV 列选择（T-69）：`tracekit query --format csv` 与
   `tracekit bridge query --format csv` 新增 `--columns LIST`（逗号分隔、可重复，
   裁剪名字两侧空白并保留列顺序），合法列为

@@ -44,8 +44,10 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 	interval := fs.Duration("interval", 100*time.Millisecond, "poll interval")
 	var projects stringList
 	fs.Var(&projects, "project", "project subdirectory under --dir (repeatable/comma-separated)")
-	formatFlag := fs.String("format", "raw", "output format: raw|jsonl|text|table|logfmt")
+	formatFlag := fs.String("format", "raw", "output format: raw|jsonl|csv|text|table|logfmt")
 	asJSON := fs.Bool("json", false, "emit normalized JSON with project attribution (alias for --format jsonl)")
+	var columns csvColumnsFlag
+	addColumnsFlag(fs, &columns)
 	if stop, err := parseSubcommand(fs, args); err != nil {
 		return err
 	} else if stop {
@@ -67,6 +69,10 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 			return fmt.Errorf("--json cannot be combined with --format %s", quoteDiag(*formatFlag))
 		}
 		format = "jsonl"
+	}
+	csvColumns, err := validateCSVColumnArgs(&columns, format, "", false)
+	if err != nil {
+		return err
 	}
 
 	projectNames, projectSet, err := parseProjects(projects)
@@ -103,7 +109,10 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 			return err
 		}
 	}
-	tf := &tailFormatter{filter: &f, projects: projectSet, outputFormat: format}
+	tf, err := newTailFormatter(&f, projectSet, format, csvColumns)
+	if err != nil {
+		return err
+	}
 	if *interval <= 0 {
 		return fmt.Errorf("--interval must be positive")
 	}
@@ -115,6 +124,11 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 	defer out.Flush()
 	if format == "table" {
 		if err := writeEventTableHeader(out); err != nil {
+			return err
+		}
+	}
+	if len(tf.header) > 0 {
+		if _, err := out.Write(tf.header); err != nil {
 			return err
 		}
 	}
@@ -378,9 +392,9 @@ func readChunk(name string, offset, size int64, fn func(line []byte)) (int64, in
 
 // normalizeTailFormat validates the streaming output format. raw preserves
 // the original NDJSON line; the remaining formats re-encode or present each
-// matched event, matching "tracekit query --format". json-array and csv are
-// intentionally absent because tail may follow forever and emits one record
-// at a time.
+// matched event, matching "tracekit query --format". csv is streamable because
+// its header is written once and each event is one row; json-array is still
+// rejected because a continuous stream has no closing bracket boundary.
 func normalizeTailFormat(raw string) (string, error) {
 	format := strings.ToLower(strings.TrimSpace(raw))
 	switch format {
@@ -388,10 +402,10 @@ func normalizeTailFormat(raw string) (string, error) {
 		return "raw", nil
 	case "jsonl", "ndjson", "json":
 		return "jsonl", nil
-	case "text", "table", "logfmt":
+	case "csv", "text", "table", "logfmt":
 		return format, nil
 	default:
-		return "", fmt.Errorf(`--format: unknown %s (want "raw", "jsonl", "text", "table", or "logfmt")`, quoteDiag(raw))
+		return "", fmt.Errorf(`--format: unknown %s (want "raw", "jsonl", "csv", "text", "table", or "logfmt")`, quoteDiag(raw))
 	}
 }
 
@@ -400,6 +414,25 @@ type tailFormatter struct {
 	filter       *tracekit.QueryFilter
 	projects     map[string]struct{}
 	outputFormat string
+	header       []byte
+	csvEnc       *tracekit.EventEncoder
+	csvBuf       bytes.Buffer
+}
+
+func newTailFormatter(filter *tracekit.QueryFilter, projects map[string]struct{}, format string, columns []string) (*tailFormatter, error) {
+	t := &tailFormatter{filter: filter, projects: projects, outputFormat: format}
+	if format == "csv" {
+		// Reuse the SDK CSV encoder so tail rows and headers stay
+		// byte-identical to query and the Go/Python export APIs.
+		enc, err := tracekit.NewEventEncoder(&t.csvBuf, "csv", columns)
+		if err != nil {
+			return nil, err
+		}
+		t.csvEnc = enc
+		t.header = append([]byte(nil), t.csvBuf.Bytes()...)
+		t.csvBuf.Reset()
+	}
+	return t, nil
 }
 
 func (t *tailFormatter) format(name string, line []byte) ([]byte, bool, error) {
@@ -426,6 +459,13 @@ func (t *tailFormatter) format(name string, line []byte) ([]byte, bool, error) {
 			return nil, false, err
 		}
 		return out, true, nil
+	case "csv":
+		t.csvBuf.Reset()
+		if err := t.csvEnc.Encode(&ev); err != nil {
+			return nil, false, err
+		}
+		out := bytes.TrimSuffix(t.csvBuf.Bytes(), []byte("\n"))
+		return append([]byte(nil), out...), true, nil
 	case "text":
 		return tailRender(func(w io.Writer) error { return writeEventText(w, &ev) })
 	case "table":

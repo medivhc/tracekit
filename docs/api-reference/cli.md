@@ -666,3 +666,56 @@ tracekit bridge query --db ./trace.db --event 'http.*' --format csv \
 ```bash
 go test ./cmd/tracekit -run 'TestQueryCSVColumns|TestBridgeQueryCSVColumns|TestColumnsHelp' -count=1 -v
 ```
+
+
+## 18. `tail` 流式 CSV 与列选择（T-70 追加）
+
+> 2026-12-21 追加；§1–§17 的编号、正文与默认输出不变。§4 表格中 `tail`
+> 仅支持 `raw|jsonl|text|table|logfmt`、以及“实时流不接受 csv”的口径由本节
+> 更新：`csv` 现在是可流式格式（表头只写一次），`json-array` 仍被拒绝。
+
+| 参数 | 取值 | 说明 |
+| --- | --- | --- |
+| `--format csv` | 格式名（大小写不敏感） | 启动时写一次表头，快照与 follow 的每个命中事件写一行 CSV；列与字节复用核心 `EventEncoder`，与 `query --format csv` 一致 |
+| `--columns LIST` | 逗号分隔列名，可重复指定 | 仅配合 `--format csv`；裁剪名字两侧空白并按给定顺序输出，合法列为 `ts,ts_ns,level,event,trace,span,parent,kv`；省略时默认八列 |
+
+- **一次性表头**：表头在初始快照之前写出且只写一次；`-n N` 只截取最近 N 条
+  匹配行，仍只有一行表头。follow 模式启动后追加的事件以及轮转/截断重读后的
+  新事件继续逐行输出，不会再次写表头。
+- **快照字节对齐**：`tail --format csv --follow=false` 与
+  `query --format csv` 在相同过滤条件与 `--columns` 下逐字节一致（含空结果
+  仅表头）；同一列列表也与 Go/Python SDK `ExportOptions.Columns` 输出一致。
+- **过滤与 project**：所有共享选择参数（`--dir`/`--file`、`--level`/`--levels`、
+  `--event`、`--kv`、时间窗/`--last`、`--project`）照常过滤后再编码 CSV；
+  CSV 不附加 `project` 列，`--json`/`--format jsonl` 的 `project` 归属行为不变。
+- **早期校验**：`--columns` 需要 `--format csv`；显式空列表、未知列、重复列、
+  与 `--json`/非 CSV 格式组合都会在写出表头、输出任何行或校验来源之前失败
+  （退出码 `1`、stdout 为空）。`--format json-array` 仍是未知格式，因为持续流
+  没有结束边界；`--raw` 与其它既有格式行为不变。
+- **不适用范围**：`tail` 仍不接受 `--out`/`--gzip`/`--force`；`stats`/`index`/
+  `bridge sync|stats|prune|info` 不接受 `--columns`。`--agg` 聚合 CSV 仍固定
+  八列。
+
+示例：
+
+```bash
+# 快照只看所需列并保持顺序
+tracekit tail --dir ./traces --follow=false -n 20 --format csv \
+  --columns ts,level,event,kv > recent.csv
+
+# 持续跟随，表头只出现一次，直接交给下游 CSV 消费者
+tracekit tail --dir ./out --format csv --columns event,level,trace,kv
+
+# 远程/项目目录过滤后流式输出 CSV
+tracekit tail --dir ./out --project platoon --level warn \
+  --format csv --columns ts_ns,event,kv
+
+# 错误：列选择必须配合 --format csv（退出码 1，stdout 为空）
+tracekit tail --dir ./out --columns event
+```
+
+验证命令追加：
+
+```bash
+go test ./cmd/tracekit -run 'TestTailCSV|TestTailFormatsMatch|TestTailFormatValidation' -count=1 -v
+```

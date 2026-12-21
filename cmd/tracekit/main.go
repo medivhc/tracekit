@@ -132,8 +132,12 @@ Tail flags:
   --interval D       poll interval (default 100ms)
   --project NAME     project subdirectory under --dir, repeatable/comma-separated
                      (reads <dir>/<project>/*.ndjson; default dir ./out)
-  --format FORMAT    raw (default) | jsonl | text | table | logfmt
-                     (jsonl/text/table/logfmt match query's formatters)
+  --format FORMAT    raw (default) | jsonl | csv | text | table | logfmt
+                     (csv/jsonl/text/table/logfmt match query's formatters;
+                     csv writes one header then one row per event)
+  --columns LIST     CSV columns in order, comma-separated/repeatable
+                     (requires --format csv; default ts,ts_ns,level,event,
+                     trace,span,parent,kv)
   --json             alias for --format jsonl; adds "project" attribution
   --level LEVEL      minimum level (same semantics as query/stats)
   --last D           bound the initial snapshot to now-D..now; follow continues

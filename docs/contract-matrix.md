@@ -557,3 +557,26 @@ go test ./cmd/tracekit -run 'TestTail' -count=1
 ```bash
 go test ./cmd/tracekit -run 'TestQueryCSVColumns|TestBridgeQueryCSVColumns|TestColumnsHelp' -count=1 -v
 ```
+
+
+## 20. CLI `tail` 流式 CSV 与列选择（T-70 追加）
+
+> 2026-12-21 追加；不改写 §1–§19 的既有表格与编号。§1.1 中 CLI 的
+> “gzip/路径 N/A”与 §19 中“`tail` 不接受 `--columns`”属于当时能力范围，
+> 现补充：`tail` 支持流式 CSV 与 `--columns`，仍不提供 `--out`/`--gzip`；
+> `json-array` 持续流继续拒绝。
+
+| 契约 | Go SDK | Python SDK | CLI (`query` / `tail --format csv`) | 共享用例 / 备注 |
+| --- | --- | --- | --- | --- |
+| `tail` CSV 表头一次 | `EventEncoder("csv", columns)` 写表头 + 行 | `EventEncoder("csv", ...)` 同 | `tail --format csv` 启动时写一次表头（即使 `-n 0`），follow 追加/轮转事件只写行不重写表头 | `TestTailCSVFollowWritesHeaderOnce`；`TestTailCSVMatchesQueryAndSDK` 校验 `-n` 快照单表头 |
+| 快照字节对齐 | `Export(..., ExportOptions{Format:"csv", Columns:...})` | `export(..., format="csv", columns=...)` | `tail --format csv --follow=false` 与 `query --format csv` 对同一过滤与列列表逐字节一致；空结果仅表头 | `TestTailCSVMatchesQueryAndSDK` 与 `tracekit.Export` 对照 |
+| 列选择与顺序 | `ExportOptions.Columns` | `columns=` | `--columns LIST` 逗号分隔/可重复，裁剪空白、保留顺序；合法列 `ts,ts_ns,level,event,trace,span,parent,kv`；省略时默认八列 | `TestTailCSVMatchesQueryAndSDK`（默认、子集、重排、重复指定、过滤） |
+| 过滤与 project | 由过滤条件决定导出集合 | 同 | 共享 `--dir`/`--file`/`--level`/`--levels`/`--event`/`--kv`/时间窗/`--last`/`--project` 先过滤再编码；CSV 不附加 `project` 列 | `TestTailCSVMatchesQueryAndSDK/filtered` 与既有 `TestTailFormatProjectAttributionAndAliases` |
+| 早期校验 | 未知/重复列由编码器报错 | `normalize_csv_columns` 抛导出错误 | 非 `--format csv`、显式空列表、未知列、重复列、`--format json-array`、`--json` 冲突均在写出表头/任何来源输出前失败，退出码 `1`、stdout 为空 | `TestTailCSVColumnsValidationFailsBeforeOutput`、`TestTailCSVHelpListsFlag` |
+| 范围与非目标 | `Columns` 仅影响 CSV | 同 | `tail` 仍无 `--out`/`--gzip`/`--force`/`--agg`；`stats`/`index`/`bridge sync/stats/prune/info` 不接受 `--columns`；聚合 CSV 固定八列 | 既有 `output_test.go`/`columns_test.go` 回归 |
+
+验证命令追加：
+
+```bash
+go test ./cmd/tracekit -run 'TestTailCSV|TestTailFormatsMatch|TestTailFormatValidation' -count=1 -v
+```
