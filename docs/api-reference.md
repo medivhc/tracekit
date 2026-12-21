@@ -85,3 +85,15 @@ go test . -run 'TestDocs' -v
 go test . -run 'TestDocsAPIReferenceSurfaces|TestDocsLinkIntegrity|TestDocsIndexCoversAllDocs|TestMkdocsSiteConfig' -count=1 -v
 ./scripts/verify-docs.sh
 ```
+
+## T-67 追加：CLI 原子输出与 gzip
+
+`tracekit query` 与 `tracekit bridge query`（含 `--agg`/`--raw`）新增
+`--out FILE`、`--gzip`、`--force`：省略 `--out` 时仍写 stdout；`--out` 用同目录
+临时文件 + 原子 rename 落盘，默认拒绝覆盖已有文件（`--force` 才替换），任何
+扫描/写入错误都清理临时文件并保留原目标；`--gzip` 压缩 stdout 或 `--out`
+流，解压后与未压缩输出逐字节一致；`--stats` 仍只写 stderr。参数校验在扫描
+（`query`）或打开数据库（`bridge query`）之前失败。完整参数见
+[CLI API 参考 §16](api-reference/cli.md)，操作示例与失败语义见
+[query CLI 实战指南 §7](query-cli-guide.md)，跨端对照见
+[契约矩阵 §18](contract-matrix.md)。

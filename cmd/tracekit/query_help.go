@@ -58,6 +58,11 @@ Output:
   --group-by DIM        group aggregates by level|event|trace|span|parent|kv:KEY
   --top N               keep the top N groups by value (0 = all; requires
                         --group-by)
+  --out FILE            write the same bytes atomically to FILE instead of
+                        stdout (temp file + rename; keeps an existing target
+                        untouched on error)
+  --gzip                wrap the output stream in gzip (stdout or --out)
+  --force               allow --out to replace an existing file
   --examples            print examples and exit
 
 Examples:
@@ -92,6 +97,10 @@ Examples:
 
   # export a CSV batch
   tracekit query --dir ./out --level error --format csv > errors.csv
+
+  # or write a compressed, atomically published export directly
+  tracekit query --dir ./out --level error --format jsonl \
+    --gzip --out errors.ndjson.gz
 
   # build the optional segment cache, then reuse it for repeated queries
   tracekit index --dir ./out

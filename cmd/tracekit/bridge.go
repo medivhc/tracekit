@@ -31,8 +31,8 @@ func runBridgeContext(ctx context.Context, args []string, stdout, stderr io.Writ
 
 Usage:
   tracekit bridge sync  --db FILE --dir DIR [--file SEG] [--from start|end] [--watch]
-  tracekit bridge query --db FILE [filter flags] [--limit N] [--format FORMAT] [--raw] [--stats]
-  tracekit bridge query --db FILE [filter flags] [--agg MODE] [--agg-field KEY] [--group-by DIM] [--top N]
+  tracekit bridge query --db FILE [filter flags] [--limit N] [--format FORMAT] [--raw] [--stats] [--out FILE] [--gzip] [--force]
+  tracekit bridge query --db FILE [filter flags] [--agg MODE] [--agg-field KEY] [--group-by DIM] [--top N] [--out FILE] [--gzip] [--force]
   tracekit bridge stats --db FILE [--by level|event|span|trace|parent|kv:KEY|none] [--top N] [--json]
   tracekit bridge prune --db FILE --before TIME [--source SEG] [--drop-empty-sources] [--vacuum] [--dry-run] [--json]
   tracekit bridge info  --db FILE [--json]`)
@@ -53,8 +53,8 @@ Usage:
 		_, err := fmt.Fprint(stdout, `tracekit bridge - NDJSON to SQLite ingest and history query
 
   tracekit bridge sync  --db FILE --dir DIR [--file SEG] [--from start|end] [--watch]
-  tracekit bridge query --db FILE [filter flags] [--limit N] [--format FORMAT] [--raw] [--stats]
-  tracekit bridge query --db FILE [filter flags] [--agg MODE] [--agg-field KEY] [--group-by DIM] [--top N]
+  tracekit bridge query --db FILE [filter flags] [--limit N] [--format FORMAT] [--raw] [--stats] [--out FILE] [--gzip] [--force]
+  tracekit bridge query --db FILE [filter flags] [--agg MODE] [--agg-field KEY] [--group-by DIM] [--top N] [--out FILE] [--gzip] [--force]
   tracekit bridge stats --db FILE [--by level|event|span|trace|parent|kv:KEY|none] [--top N] [--json]
   tracekit bridge prune --db FILE --before TIME [--source SEG] [--drop-empty-sources] [--vacuum] [--dry-run] [--json]
   tracekit bridge info  --db FILE [--json]
@@ -72,6 +72,8 @@ prune applies the documented retention policy: it deletes events older than
 --before (or --keep D), optionally limited to --source segments, can drop the
 ingest_state rows of segments that no longer have events, and can --vacuum.
 --dry-run reports the same counts without changing anything.
+--out/a query writes the same bytes atomically to FILE (with --gzip compression
+and --force to replace an existing file); stdout mode is unchanged.
 `)
 		return err
 	default:
@@ -244,6 +246,8 @@ func runBridgeQuery(args []string, stdout, stderr io.Writer) error {
 	aggField := fs.String("agg-field", "dur", "numeric kv field for --agg (ignored by count)")
 	groupBy := fs.String("group-by", "", "group aggregates by level|event|trace|span|parent|kv:KEY")
 	top := fs.Int("top", 0, "keep the top N aggregate groups (0 = all)")
+	var outOpts outputOptions
+	addOutputFlags(fs, &outOpts)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -262,6 +266,9 @@ func runBridgeQuery(args []string, stdout, stderr io.Writer) error {
 	})
 	format, err := normalizeQueryFormat(*formatFlag)
 	if err != nil {
+		return err
+	}
+	if err := outOpts.validate(); err != nil {
 		return err
 	}
 	if *raw && formatSet {
@@ -316,11 +323,19 @@ func runBridgeQuery(args []string, stdout, stderr io.Writer) error {
 	}
 	defer store.Close()
 
+	sink, err := openOutput(stdout, outOpts)
+	if err != nil {
+		return err
+	}
+	defer sink.Abort()
 	if aggMode != "" {
-		return runBridgeAggregate(store, f, aggMode, *aggField, aggGroup, *top, format, *scanStats, stdout, stderr)
+		if err := runBridgeAggregate(store, f, aggMode, *aggField, aggGroup, *top, format, *scanStats, sink.Writer(), stderr); err != nil {
+			return err
+		}
+		return sink.Commit()
 	}
 
-	w := bufio.NewWriterSize(stdout, 64<<10)
+	w := bufio.NewWriterSize(sink.Writer(), 64<<10)
 	defer w.Flush()
 	// Formatted bridge rows reuse the SDK encoder so bridge query and query
 	// stay byte-identical; raw mode keeps replaying stored lines verbatim.
@@ -353,7 +368,10 @@ func runBridgeQuery(args []string, stdout, stderr io.Writer) error {
 	if queryErr != nil {
 		return queryErr
 	}
-	return w.Flush()
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	return sink.Commit()
 }
 
 // runBridgeAggregate reduces the stored rows selected by f with the same modes,

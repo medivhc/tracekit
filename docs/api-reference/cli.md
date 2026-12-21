@@ -561,3 +561,46 @@ tracekit tail --dir ./traces --last 5m --since 1h --follow=false
 ```bash
 go test ./cmd/tracekit -run 'TestTailLast|TestTailShorthandNoFollow|TestCLIExitCodeContract' -count=1 -v
 ```
+
+## 16. `--out`/`--gzip` 原子输出（T-67 追加）
+
+> 2026-12-21 追加；§1–§15 的编号、正文与默认输出不变。`query` 与
+> `bridge query` 新增可选的输出目标参数，默认仍写 stdout。
+
+| 参数 | 取值 | 适用 | 说明 |
+| --- | --- | --- | --- |
+| `--out FILE` | 文件路径 | `query`、`bridge query`（含 `--agg`、`--raw`） | 把本来写 stdout 的同一份字节写到 `FILE`，stdout 为空；自动创建父目录 |
+| `--gzip` | 布尔 | 同上 | 用标准 gzip 流包裹输出；可与 `--out` 组合，也可单独压缩 stdout 供管道消费 |
+| `--force` | 布尔 | 同上 | 允许 `--out` 替换已存在的目标文件；必须与 `--out` 一起使用 |
+
+`--out` 使用目标目录内的 `.NAME.tmp-*` 临时文件写入，全部成功后才
+`chmod 0644` 并原子 rename 到目标路径。扫描/格式化/写入任一阶段失败都会
+删除临时文件，已有目标文件保持原内容；未带 `--force` 时目标已存在会在扫描
+（`query`）或打开数据库（`bridge query`）之前报错：
+`--out: "FILE" exists (use --force to replace it)`。空路径、`--out=-` 与无
+`--out` 的 `--force` 同样在扫描/开库前拒绝（stdout 用省略 `--out` 表示）。
+
+`--stats`（两个查询命令）与错误诊断仍只写 stderr，不会被重定向进 `--out`
+文件或 gzip 流。`--gzip` 只改变字节流压缩，不改变文件名、内容或格式；解压后
+与不带 `--gzip` 的 stdout 模式逐字节一致。`--format` 的六种格式、`--agg`
+聚合、`--limit`、`--index`、`bridge query --raw` 与既有过滤语义全部不变。
+`tail`、`stats`、`index` 与 `bridge sync/stats/prune/info` 不接受这三个标志。
+
+示例：
+
+```bash
+# 原子落盘 + gzip；解压后与直接输出 stdout 相同
+tracekit query --dir ./traces --level error --format jsonl \
+  --gzip --out ./errors.ndjson.gz
+
+# 直接压缩 stdout 交给管道
+tracekit query --dir ./traces --event 'http.*' --format csv --gzip > http.csv.gz
+
+# 明确覆盖已有导出文件
+tracekit query --dir ./traces --agg p95 --agg-field dur --group-by event \
+  --format csv --out ./p95.csv --force
+
+# 桥查询复用同一输出目标；--stats 计数仍留在 stderr
+tracekit bridge query --db ./trace.db --agg count --group-by level \
+  --stats --out ./counts.jsonl
+```

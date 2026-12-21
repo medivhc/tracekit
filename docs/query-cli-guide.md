@@ -686,3 +686,53 @@ SDK 侧对应入口：Go `tracekit.Export`/`ExportFile` 与 `tracekitx` 的
 `ExportLogfmt`；Python `export`/`export_file`/`Reader.export` 与
 `EXPORT_*` 常量。逐字节回归由 `cmd/tracekit/export_display_test.go`、
 `sdk/python/tests/test_cli_contract.py` 与跨语言 parity 用例固定。
+
+## 7. T-67 追加：原子落盘与 gzip 导出
+
+`query` 与 `bridge query` 新增可选的 `--out FILE`、`--gzip` 与 `--force`。
+不传 `--out` 时行为与之前完全相同；需要把结果可靠地保存到磁盘时，用
+`--out` 替代 shell 重定向 `>`：
+
+```bash
+# stdout 仍为空，文件内容与直接输出完全相同；父目录不存在会自动创建
+tracekit query --dir ./traces --event 'http.*' --format jsonl \
+  --out ./exports/http.ndjson
+
+# 一步写出 gzip；解压后与上面的未压缩文件逐字节一致
+tracekit query --dir ./traces --event 'http.*' --format jsonl --gzip \
+  --out ./exports/http.ndjson.gz
+gunzip -c ./exports/http.ndjson.gz | jq -c .
+
+# --gzip 也可以单独用于 stdout 管道
+tracekit query --dir ./traces --level error --format csv --gzip > errors.csv.gz
+
+# 已有文件默认拒绝覆盖；确认后显式加 --force
+tracekit query --dir ./traces --agg p95 --agg-field dur \
+  --group-by event --format csv --out ./exports/p95.csv --force
+
+# bridge query 的逐行/--raw 与聚合路径复用同一输出目标
+tracekit bridge query --db ./trace.db --agg count --group-by level \
+  --stats --format jsonl --out ./exports/counts.jsonl
+```
+
+要点：
+
+- **原子替换**：`--out` 先写目标目录里的 `.NAME.tmp-*` 临时文件，全部成功
+  后才 `chmod 0644` 并 rename 到目标路径。坏行、格式错误或 I/O 失败不会留下
+  半截目标文件；原有目标保持原内容，临时文件也会被清理。
+- **覆盖保护**：目标已存在时默认报
+  `--out: "FILE" exists (use --force to replace it)`；只有 `--force` 才替换。
+  `--force` 必须配合 `--out` 使用。
+- **早期校验**：空 `--out`、`--out=-`（stdout 请直接省略 `--out`）、无
+  `--out` 的 `--force`、已存在的目标（未加 `--force`）以及非法格式都在
+  扫描（`query`）或打开数据库（`bridge query`）之前失败，退出码 `1`；
+  `--out` 文件此时不会被创建或修改。
+- **压缩范围**：`--gzip` 包裹整份输出流，对六种 `--format`、`--agg`、
+  `bridge query --raw` 都适用；它只压缩字节，不改文件名或内容。解压后的
+  内容与不压缩时 stdout 模式逐字节相同。
+- **流分离**：`--stats` 的计数 JSON 行与所有错误诊断仍只写 stderr；`--out`
+  文件或 `--gzip` 流里不会混入计数/日志。`tail`、`stats`、`index` 与
+  `bridge sync/stats/prune/info` 不接受这三个参数。
+- **与 shell 重定向的取舍**：`tracekit query ... > out.ndjson` 仍是合法的
+  快速用法，但中途失败可能留下不完整文件；需要原子性、覆盖保护或内建压缩时
+  使用 `--out`/`--gzip`。

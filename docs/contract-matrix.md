@@ -519,3 +519,18 @@ PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -t sdk/py
 go test ./cmd/tracekit -run 'TestTailLast|TestTailShorthandNoFollow|TestCLIExitCodeContract' -count=1 -v
 go test ./cmd/tracekit -run 'TestTail' -count=1
 ```
+
+## 18. CLI 原子输出与 gzip（T-67 追加）
+
+> 2026-12-21 追加；不改写 §1.1 的既有表格与正文。§1.1 中 CLI 的 gzip/路径
+> 导出行在当时为 `N/A`，现由本节补充 `query` 与 `bridge query` 的等价 CLI
+> 入口；Go/Python SDK 的 `ExportFile`/`export_file` 契约不变。
+
+| 契约 | Go SDK | Python SDK | CLI (`query` / `bridge query`) | 共享用例 / 备注 |
+| --- | --- | --- | --- | --- |
+| 默认 stdout 不变 | `Export(w, ...)` | `export(stream, ...)` | 省略 `--out` 时直接写 stdout，字节与 T-66 前一致 | `cmd/tracekit/output_test.go` 逐格式与 stdout 对照 |
+| 路径原子写 | `ExportFile` 写同目录临时文件后原子 rename | `export_file` 用 `mkstemp` + `os.replace` | `--out FILE` 写 `.NAME.tmp-*` 后 `chmod 0644` + rename；自动创建父目录；成功后 stdout 为空 | `TestQueryOutMatchesStdoutForFormatsAndAgg`、`TestQueryOutRefusesOverwriteAndPreservesTargetOnError`、`TestBridgeQueryOutMatchesStdoutAndGzip` |
+| 覆盖保护 | `ExportOptions.Overwrite` 默认拒绝已有路径 | `overwrite=False` 默认拒绝；`overwrite=True` 允许替换 | 默认拒绝已有 `--out`；`--force` 允许替换；参数错误在扫描/开库前失败 | `TestQueryOutRefusesOverwriteAndPreservesTargetOnError`、`TestQueryOutValidationFailsBeforeScan`、`TestBridgeQueryOutValidationBeforeOpeningDB` |
+| gzip | `ExportOptions.Gzip` 输出标准 gzip 流 | `gzip=True` 输出标准 gzip 流 | `--gzip` 包裹 stdout 或 `--out` 文件；解压后与未压缩输出逐字节一致 | `TestQueryOutGzipFileAndStdout`、`TestBridgeQueryOutMatchesStdoutAndGzip` |
+| 失败清理 | 导出错误删除临时文件，已有目标不变 | 导出错误删除临时文件，已有目标不变 | 扫描/写入失败删除当前临时文件，已有 `--out` 目标保持原内容 | `TestQueryOutRefusesOverwriteAndPreservesTargetOnError` |
+| 计数流隔离 | 统计由返回值/回调提供 | 统计由返回值/回调提供 | `--out`/`--gzip` 不影响 `--stats`：计数行仍只写 stderr；`query --agg` 与 `bridge query --agg` 文件内容与 stdout 模式一致 | `TestQueryOutKeepsStatsOnStderr`、`TestBridgeQueryOutMatchesStdoutAndGzip` |

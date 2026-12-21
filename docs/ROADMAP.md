@@ -970,3 +970,72 @@ T-66 只做文档层收口：
 - 不改变 `--n` 的 ring 语义（`--last` 先按时间过滤，再取最近 N 条匹配行）。
 - 不修改 Go/Python SDK、SQLite 桥、NDJSON `v:1`、schema v1 或
   `baseline.json`，不新增子命令或基准门槛。
+
+## 18. T-67 迭代：CLI 原子输出与 gzip 压缩（`query`/`bridge query`）（2026-12-21 追加）
+
+**主题**：以 `origin/main@127474f`（T-66 合入后）为基线，让 `tracekit query`
+与 `tracekit bridge query` 具备与 SDK `ExportFile` 对齐的落盘能力：可选的
+原子文件输出、覆盖保护与标准 gzip 压缩；默认 stdout 字节、既有格式/聚合/
+统计语义、NDJSON `v:1`、SQLite schema v1 与 `baseline.json` 全部不变。
+
+### 18.1 问题陈述
+
+SDK 侧已有 `ExportFile`/`export_file`（临时文件 + 原子 rename、覆盖保护、
+`Gzip`/`gzip=True`），但 CLI 只能把结果写 stdout：重定向到磁盘既不是原子的
+（中途坏行或格式错误会留下半截文件），也没有内建压缩，想把批量导出压缩保存
+只能再串外部 `gzip`。`docs/contract-matrix.md` §1.1 的 CLI 列因此把路径原子写
+与 gzip 标为 `N/A`。CLI 的聚合结果同样只能走 stdout，无法直接原子落盘。
+
+### 18.2 交付物
+
+- 新增 [`cmd/tracekit/output.go`](../cmd/tracekit/output.go)：
+  `outputOptions` 与 `--out FILE`、`--gzip`、`--force` 三个共享标志。
+  `outputOptions.validate()` 拒绝空路径、`--out=-`、无 `--out` 的 `--force`
+  以及未加 `--force` 时已存在的目标文件；校验在扫描/打开数据库之前执行。
+  `openOutput` 在目标目录创建 `.NAME.tmp-*` 临时文件并按 64 KiB 缓冲写入；
+  `Commit` 依次 flush、关闭 gzip、关闭临时文件、`chmod 0644`、原子 rename；
+  任何错误或 `Abort` 都删除临时文件且不触碰原有目标。Windows 覆盖替换沿用
+  与核心 `ExportFile` 相同的“先移除旧文件再 rename”回退。
+- `cmd/tracekit/main.go` 的 `query`（逐事件与 `--agg` 两条路径）和
+  `cmd/tracekit/bridge.go` 的 `bridge query`（逐行/`--raw` 与 `--agg` 两条
+  路径）接入同一输出 sink。默认省略 `--out` 时仍直接写 stdout，字节不变；
+  `--out` 时 stdout 为空，文件内容与 stdout 模式逐字节相同，`--stats` 计数行
+  仍只写 stderr。`--gzip` 可单独压缩 stdout 流，也可与 `--out` 组合；文件
+  内容解压后与未压缩输出逐字节一致。`bridge query` 的输出参数校验仍在
+  `bridge.Open` 之前失败，不会因无效 `--out` 创建数据库。
+- `query --help`、顶层 usage 与 `bridge` 帮助同步列出 `--out`/`--gzip`/`--force`
+  及原子导出示例；`--examples` 行为与既有输出不变。
+- 新增 [`cmd/tracekit/output_test.go`](../cmd/tracekit/output_test.go)：
+  `TestQueryOutMatchesStdoutForFormatsAndAgg`（jsonl/json-array/table/csv 与
+  聚合、自动创建父目录）、`TestQueryOutGzipFileAndStdout`（文件与 stdout 的
+  gzip 魔数与解压字节）、`TestQueryOutRefusesOverwriteAndPreservesTargetOnError`
+  （覆盖拒绝、`--force`、扫描失败时已有目标不变且临时文件清理）、
+  `TestQueryOutValidationFailsBeforeScan`、`TestQueryOutKeepsStatsOnStderr`、
+  `TestQueryOutHelpListsFlags`、`TestBridgeQueryOutMatchesStdoutAndGzip`
+  （逐行/table/聚合 CSV 与 gzip）与 `TestBridgeQueryOutValidationBeforeOpeningDB`。
+- 文档：`docs/api-reference/cli.md` §16、`docs/query-cli-guide.md` §7、
+  `docs/contract-matrix.md` §18、`docs/api-reference.md` 追加节、本页 §18 与
+  `CHANGELOG.md` 追加记录；不改写既有章节编号与正文。
+
+### 18.3 验收标准
+
+- 兼容性：省略 `--out`/`--gzip` 时 `query` 与 `bridge query` 的 stdout/stderr
+  逐字节不变；六种格式、`--raw`、`--agg`、`--limit`、`--stats`、`--index`
+  与既有过滤语义不变；NDJSON `v:1`、SQLite schema v1、SDK API 与
+  `baseline.json` 不变。
+- 一致性：同一参数下 `--out` 文件内容与 stdout 模式逐字节相同；`--gzip`
+  解压后与未压缩输出逐字节相同；`--stats` 始终只写 stderr；`bridge query`
+  与 `query` 对同一批事件继续逐字节一致。
+- 安全性：未加 `--force` 不覆盖已有文件；空路径、`--out=-`、无 `--out` 的
+  `--force` 在扫描/开库前报错；扫描或写入失败时临时文件被清理、已有目标保持
+  原内容。
+- 回归：`go build ./...`、`go vet ./...`、`go test ./... -count=1`、
+  Python `unittest discover` 与 `./scripts/verify-docs.sh` 全绿。
+
+### 18.4 非目标
+
+- 不改 `tail`（持续流仍逐个输出，不新增 `--out`/`--gzip` 容器参数）、
+  `stats`/`index` 或 `bridge sync/prune/stats/info`。
+- 不新增 CSV 列裁剪、进度回调或上下文取消等 SDK 专有选项；不改变六格式
+  编码、聚合模式或错误文案。
+- 不改 Go/Python SDK 的导出实现，不更新 `baseline.json`，不新增性能门槛。

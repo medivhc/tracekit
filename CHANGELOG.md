@@ -11,6 +11,23 @@ version and remains `1`.
 
 ### Added
 
+- CLI 原子输出与 gzip 压缩（T-67）：`tracekit query` 与 `tracekit bridge query`
+  （逐行/`--raw` 与 `--agg` 路径）新增 `--out FILE`、`--gzip`、`--force`，与 SDK
+  `ExportFile`/`export_file` 的临时文件 + 原子 rename、覆盖保护和标准 gzip 对齐。
+  新增 `cmd/tracekit/output.go` 的共享 `outputOptions`/`outputSink`：省略 `--out`
+  时 stdout 逐字节不变；`--out` 自动创建父目录，写 `.NAME.tmp-*` 临时文件，
+  flush/关闭 gzip/`chmod 0644`/rename 全部成功后才发布，扫描/格式化/写入失败或
+  `Abort` 均清理临时文件并保持已有目标原内容；未加 `--force` 时已有目标、
+  空路径、`--out=-` 与无 `--out` 的 `--force` 在扫描/打开数据库前报错。
+  `--gzip` 可压缩 `--out` 文件或 stdout 流，解压后与未压缩输出逐字节一致；
+  `--stats` 计数行与错误诊断仍只写 stderr，`bridge query` 无效输出参数不会建库。
+  `query --help`、顶层 usage 与 `bridge` 帮助同步列出新标志与示例；新增
+  `cmd/tracekit/output_test.go` 覆盖六格式/聚合 parity、gzip 文件与 stdout、
+  覆盖保护与失败清理、早期校验、`--stats` 隔离及 bridge query parity。文档追加
+  `docs/api-reference/cli.md` §16、`docs/query-cli-guide.md` §7、
+  `docs/contract-matrix.md` §18、`docs/api-reference.md` 追加节与
+  `docs/ROADMAP.md` §18；不改变默认 stdout、既有格式/聚合/过滤语义、NDJSON
+  `v:1`、SQLite schema v1、SDK API 或 `baseline.json`。
 - 测试稳定性修复（T-67）：定位 build-machine 上 `go test ./...` 偶发 FAIL 来自
   `TestEmitHotPathBudget` 的绝对 200ns wall-clock 门槛在共享主机受调度/缓存竞争
   影响（空闲约 111–131ns/op、0 allocs；受控 20 忙循环负载下 214ns/op 误报）。

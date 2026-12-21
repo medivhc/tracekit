@@ -110,6 +110,9 @@ Query flags:
   --agg-field KEY    numeric field for sum|avg|percentiles (default dur)
   --group-by DIM     group aggregates by level|event|trace|span|parent|kv:KEY
   --top N            keep the top N groups by value (0 = all)
+  --out FILE         write output atomically to FILE instead of stdout
+  --gzip             compress output with gzip (stdout or --out)
+  --force            replace an existing --out file
   --examples         print runnable query examples and exit
   Positional files are treated like --file; "-" reads stdin.
   Default output is NDJSON, so query is a filter in a pipeline.
@@ -174,6 +177,8 @@ func runQuery(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	groupBy := fs.String("group-by", "", "group aggregates by level|event|trace|span|parent|kv:KEY")
 	top := fs.Int("top", 0, "keep the top N aggregate groups (0 = all)")
 	examples := fs.Bool("examples", false, "print examples and exit")
+	var outOpts outputOptions
+	addOutputFlags(fs, &outOpts)
 	// Go's flag package stops at the first positional argument, so a bare "-"
 	// written before the filters would otherwise swallow them. Pull it out
 	// first, unless it is the value of a flag such as --file.
@@ -207,6 +212,9 @@ func runQuery(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		return err
 	}
 	*format = normalizedFormat
+	if err := outOpts.validate(); err != nil {
+		return err
+	}
 
 	useStdin, err := o.claimStdin()
 	if err != nil {
@@ -237,62 +245,77 @@ func runQuery(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		if *top != 0 {
 			return errors.New("--top requires --agg")
 		}
-	} else {
-		if err := validateAgg(*agg); err != nil {
-			return err
-		}
-		if *top < 0 {
-			return errors.New("--top: must be >= 0 (0 = all groups)")
-		}
-		if *top != 0 && strings.TrimSpace(*groupBy) == "" {
-			return errors.New("--top requires --group-by")
-		}
-		group, err := normalizeGroupBy(*groupBy)
+		sink, err := openOutput(stdout, outOpts)
 		if err != nil {
 			return err
 		}
-		field := strings.TrimSpace(*aggField)
-		if field == "" && *agg != "count" {
-			return errors.New("--agg-field: field name must not be empty")
+		defer sink.Abort()
+		w := bufio.NewWriterSize(sink.Writer(), 64<<10)
+		// Every query format shares the SDK encoder so CLI and SDK bytes stay
+		// identical, including the human-readable text/table/logfmt views.
+		enc, err := tracekit.NewEventEncoder(w, *format, nil)
+		if err != nil {
+			return err
 		}
-		results, stats, err := aggregateQuery(f, stdin, useStdin, *agg, field, group, *top)
+		stats, scanErr := eachEventWithStats(f, stdin, useStdin, func(ev tracekit.Event) error {
+			return enc.Encode(&ev)
+		})
+		if err := enc.Close(); scanErr == nil {
+			scanErr = err
+		}
 		if *scanStats {
-			if writeErr := writeQueryScanStats(stderr, stats); writeErr != nil && err == nil {
-				err = writeErr
+			if err := writeQueryScanStats(stderr, stats); err != nil && scanErr == nil {
+				scanErr = err
 			}
 		}
-		if err != nil {
+		if scanErr != nil {
+			return scanErr
+		}
+		if err := w.Flush(); err != nil {
 			return err
 		}
-		w := bufio.NewWriterSize(stdout, 64<<10)
-		if err := writeAggResults(w, results, *format, group != ""); err != nil {
-			return err
-		}
-		return w.Flush()
+		return sink.Commit()
 	}
 
-	w := bufio.NewWriterSize(stdout, 64<<10)
-	// Every query format shares the SDK encoder so CLI and SDK bytes stay
-	// identical, including the human-readable text/table/logfmt views.
-	enc, err := tracekit.NewEventEncoder(w, *format, nil)
+	if err := validateAgg(*agg); err != nil {
+		return err
+	}
+	if *top < 0 {
+		return errors.New("--top: must be >= 0 (0 = all groups)")
+	}
+	if *top != 0 && strings.TrimSpace(*groupBy) == "" {
+		return errors.New("--top requires --group-by")
+	}
+	group, err := normalizeGroupBy(*groupBy)
 	if err != nil {
 		return err
 	}
-	stats, scanErr := eachEventWithStats(f, stdin, useStdin, func(ev tracekit.Event) error {
-		return enc.Encode(&ev)
-	})
-	if err := enc.Close(); scanErr == nil {
-		scanErr = err
+	field := strings.TrimSpace(*aggField)
+	if field == "" && *agg != "count" {
+		return errors.New("--agg-field: field name must not be empty")
 	}
+	sink, err := openOutput(stdout, outOpts)
+	if err != nil {
+		return err
+	}
+	defer sink.Abort()
+	results, stats, err := aggregateQuery(f, stdin, useStdin, *agg, field, group, *top)
 	if *scanStats {
-		if err := writeQueryScanStats(stderr, stats); err != nil && scanErr == nil {
-			scanErr = err
+		if writeErr := writeQueryScanStats(stderr, stats); writeErr != nil && err == nil {
+			err = writeErr
 		}
 	}
-	if scanErr != nil {
-		return scanErr
+	if err != nil {
+		return err
 	}
-	return w.Flush()
+	w := bufio.NewWriterSize(sink.Writer(), 64<<10)
+	if err := writeAggResults(w, results, *format, group != ""); err != nil {
+		return err
+	}
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	return sink.Commit()
 }
 
 // parseSubcommand parses flags and turns -h/--help into a clean exit instead
