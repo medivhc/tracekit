@@ -11,6 +11,23 @@ version and remains `1`.
 
 ### Added
 
+- CLI CSV 列选择（T-69）：`tracekit query --format csv` 与
+  `tracekit bridge query --format csv` 新增 `--columns LIST`（逗号分隔、可重复，
+  裁剪名字两侧空白并保留列顺序），合法列为
+  `ts,ts_ns,level,event,trace,span,parent,kv`，与核心 `EventCSVHeader`/SDK
+  `ExportOptions.Columns` 同一集合；省略 `--columns` 时保持默认八列与既有字节，
+  显式列表下 `query`、`bridge query` 与 SDK 导出逐字节一致，并可与
+  `--out`/`--gzip`/`--stats` 组合。空列表、未知列、重复列、非 `--format csv`、
+  与 `--agg` 同用及 `bridge query --raw` 同用均在扫描/开库前失败（退出码 `1`、
+  stdout 为空，不创建 `--out` 目标或数据库）；`--agg` 聚合 CSV 仍固定八列，
+  `tail`/`stats`/`index`/`bridge sync/stats/prune/info` 不接受该标志。
+  `query --help`、顶层 usage、`bridge` 帮助与 `--examples` 同步列出用法；新增
+  `cmd/tracekit/columns_test.go` 覆盖列顺序/重复/裁剪、与核心 `Export` 字节
+  parity、过滤与 `--gzip`/`--out`、早期校验、bridge parity 与帮助。文档追加
+  `docs/api-reference/cli.md` §17、`docs/query-cli-guide.md` §8、
+  `docs/api-reference.md` 追加节、`docs/contract-matrix.md` §19 与
+  `docs/ROADMAP.md` §19；不改变默认输出、既有格式/聚合/过滤语义、NDJSON
+  `v:1`、SQLite schema v1、Go/Python SDK API 或 `baseline.json`。
 - CLI 原子输出与 gzip 压缩（T-67）：`tracekit query` 与 `tracekit bridge query`
   （逐行/`--raw` 与 `--agg` 路径）新增 `--out FILE`、`--gzip`、`--force`，与 SDK
   `ExportFile`/`export_file` 的临时文件 + 原子 rename、覆盖保护和标准 gzip 对齐。

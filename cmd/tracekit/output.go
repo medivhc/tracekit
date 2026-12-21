@@ -26,6 +26,63 @@ func addOutputFlags(fs *flag.FlagSet, o *outputOptions) {
 	fs.BoolVar(&o.force, "force", false, "replace an existing --out file")
 }
 
+// csvColumnsFlag parses --columns as a comma-separated list (repeatable),
+// preserving order and trimming whitespace around names. The explicit set bit
+// distinguishes an omitted flag from a rejected empty value such as
+// "--columns ”" so the latter cannot silently fall back to the default header.
+type csvColumnsFlag struct {
+	values []string
+	set    bool
+}
+
+func (c *csvColumnsFlag) String() string { return strings.Join(c.values, ",") }
+
+func (c *csvColumnsFlag) Set(v string) error {
+	c.set = true
+	for _, part := range strings.Split(v, ",") {
+		c.values = append(c.values, strings.TrimSpace(part))
+	}
+	return nil
+}
+
+func addColumnsFlag(fs *flag.FlagSet, cols *csvColumnsFlag) {
+	fs.Var(cols, "columns", "CSV columns, comma-separated/repeatable (requires --format csv)")
+}
+
+// validateCSVColumnArgs validates an explicit --columns list before any scan or
+// database open. The canonical names and order match EventCSVHeader and the SDK
+// ExportOptions.Columns contract.
+func validateCSVColumnArgs(cols *csvColumnsFlag, format, agg string, raw bool) ([]string, error) {
+	if cols == nil || !cols.set {
+		return nil, nil
+	}
+	if raw {
+		return nil, errors.New("--columns cannot be combined with --raw")
+	}
+	if strings.TrimSpace(agg) != "" {
+		return nil, errors.New("--columns cannot be combined with --agg")
+	}
+	if format != "csv" {
+		return nil, errors.New("--columns requires --format csv")
+	}
+	if len(cols.values) == 0 {
+		return nil, errors.New("--columns: at least one column is required")
+	}
+	seen := make(map[string]bool, len(cols.values))
+	for _, col := range cols.values {
+		switch col {
+		case "ts", "ts_ns", "level", "event", "trace", "span", "parent", "kv":
+		default:
+			return nil, fmt.Errorf("--columns: unknown column %s (want ts|ts_ns|level|event|trace|span|parent|kv)", quoteDiag(col))
+		}
+		if seen[col] {
+			return nil, fmt.Errorf("--columns: duplicate column %s", quoteDiag(col))
+		}
+		seen[col] = true
+	}
+	return append([]string(nil), cols.values...), nil
+}
+
 // validate rejects bad output parameters before any source or database is
 // opened. It does not create or modify the target path.
 func (o outputOptions) validate() error {

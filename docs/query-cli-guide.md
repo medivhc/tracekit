@@ -736,3 +736,43 @@ tracekit bridge query --db ./trace.db --agg count --group-by level \
 - **与 shell 重定向的取舍**：`tracekit query ... > out.ndjson` 仍是合法的
   快速用法，但中途失败可能留下不完整文件；需要原子性、覆盖保护或内建压缩时
   使用 `--out`/`--gzip`。
+
+
+## 8. T-69 追加：CSV 列选择
+
+`query --format csv` 与 `bridge query --format csv` 现在可以用 `--columns`
+选择列并指定顺序，不再只能固定输出八列：
+
+```bash
+# 只要时间、级别、事件和字段，按此顺序写出
+tracekit query --dir ./traces --event 'http.*' --format csv \
+  --columns ts,level,event,kv > http.csv
+
+# 逗号分隔或重复 --columns 都可以；名字两侧空白会被裁剪
+tracekit query --dir ./traces --format csv \
+  --columns ' ts , event ' --columns level
+
+# 与原子输出/gzip 组合，解压后的 CSV 仍是所选列
+tracekit query --dir ./traces --level error --format csv \
+  --columns ts,level,event,kv --gzip --out ./errors.csv.gz
+
+# 历史桥与 NDJSON 查询对同一列列表逐字节一致
+tracekit bridge query --db ./trace.db --format csv --columns event,level,kv
+```
+
+要点：
+
+- **合法列**：`ts`、`ts_ns`、`level`、`event`、`trace`、`span`、`parent`、
+  `kv`，与 SDK `ExportOptions.Columns`/`columns=` 同一集合；单列也有表头。
+- **默认不变**：省略 `--columns` 仍是
+  `ts,ts_ns,level,event,trace,span,parent,kv`；显式列全八列与省略逐字节相同。
+- **只限事件 CSV**：`--columns` 需要 `--format csv`，不能与 `--agg`（聚合
+  CSV 固定八列）或 `bridge query --raw` 组合；`tail`/`stats`/`index` 不提供该
+  标志。
+- **早期失败**：空列表、未知列、重复列、与 `--agg`/`--raw` 冲突以及非 CSV
+  格式都在扫描或打开数据库前报错（退出码 `1`、stdout 为空，不创建 `--out`
+  目标或数据库）。例如 `--columns: unknown column "nope"`、
+  `--columns: duplicate column "event"`、
+  `--columns requires --format csv`。
+- **与输出参数协同**：`--out`、`--gzip`、`--stats` 与过滤/limit 对所选列同样
+  生效；`--stats` 计数行仍只写 stderr。

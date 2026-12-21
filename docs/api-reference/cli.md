@@ -604,3 +604,65 @@ tracekit query --dir ./traces --agg p95 --agg-field dur --group-by event \
 tracekit bridge query --db ./trace.db --agg count --group-by level \
   --stats --out ./counts.jsonl
 ```
+
+
+## 17. `--columns` CSV 列选择（T-69 追加）
+
+> 2026-12-21 追加；§1–§16 的编号、正文与默认八列 CSV 输出不变。§1/§2 中
+> “CSV 列固定”的口径对 `query --format csv` 与 `bridge query --format csv`
+> 由本节补充：未传 `--columns` 时仍为固定八列。
+
+`query` 与 `bridge query` 新增 `--columns LIST`，仅用于事件级
+`--format csv`（逐行/逐事件输出，不含 `--agg` 与 `bridge query --raw`）：
+
+| 参数 | 取值 | 适用 | 说明 |
+| --- | --- | --- | --- |
+| `--columns LIST` | 逗号分隔列名，可重复指定 | `tracekit query --format csv`、`tracekit bridge query --format csv` | 按给定顺序输出列；可重复 `--columns` 追加，名字两侧空白会被裁剪 |
+
+- **合法列**：`ts`、`ts_ns`、`level`、`event`、`trace`、`span`、`parent`、`kv`，
+  与核心 `EventCSVHeader` / SDK `ExportOptions.Columns` 同一集合；单列输出也有
+  表头。
+- **默认兼容**：省略 `--columns` 时保持
+  `ts,ts_ns,level,event,trace,span,parent,kv`，字节与之前完全一致；显式列出
+  这八列与省略等价。
+- **字节对齐**：同一序列表头下，`query`、`bridge query` 与 SDK 导出的 CSV
+  逐字节一致；与 `--out`/`--gzip`/`--stats` 组合时列顺序不变，统计计数仍只写
+  stderr。
+- **早期校验**：显式空列表、未知列、重复列、未使用 `--format csv`、与
+  `--agg` 同用，以及 `bridge query` 与 `--raw` 同用都会在扫描（`query`）或
+  打开数据库（`bridge query`）前失败，退出码 `1`、stdout 为空，不创建
+  `--out` 目标或数据库。错误示例：
+  `--columns requires --format csv`、`--columns: unknown column "nope"`、
+  `--columns: duplicate column "event"`、
+  `--columns cannot be combined with --agg`、
+  `--columns cannot be combined with --raw`。
+- **不适用范围**：`--agg` 聚合 CSV 继续固定
+  `agg,field,group_by,group,value,events,samples,skipped`；`table`/`text`/
+  `logfmt`/`jsonl`/`json-array` 以及 `tail`、`stats`、`index`、
+  `bridge sync/stats/prune/info` 不接受 `--columns`。
+
+示例：
+
+```bash
+# 只导出需要的列，并按给定顺序排列
+tracekit query --dir ./traces --event 'http.*' --format csv \
+  --columns ts,level,event,kv > http.csv
+
+# 重复 --columns 等价于一次写完；空白会被裁剪
+tracekit query --dir ./traces --format csv \
+  --columns ' ts , ts_ns ' --columns event,trace
+
+# 原子落盘 + gzip 仍使用同一列选择
+tracekit query --dir ./traces --level error --format csv \
+  --columns ts,level,event,kv --gzip --out ./errors.csv.gz
+
+# 历史桥查询与 NDJSON 查询使用同一列顺序，输出逐字节一致
+tracekit bridge query --db ./trace.db --event 'http.*' --format csv \
+  --columns event,level,kv
+```
+
+验证命令追加：
+
+```bash
+go test ./cmd/tracekit -run 'TestQueryCSVColumns|TestBridgeQueryCSVColumns|TestColumnsHelp' -count=1 -v
+```

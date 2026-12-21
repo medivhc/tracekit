@@ -31,7 +31,7 @@ func runBridgeContext(ctx context.Context, args []string, stdout, stderr io.Writ
 
 Usage:
   tracekit bridge sync  --db FILE --dir DIR [--file SEG] [--from start|end] [--watch]
-  tracekit bridge query --db FILE [filter flags] [--limit N] [--format FORMAT] [--raw] [--stats] [--out FILE] [--gzip] [--force]
+  tracekit bridge query --db FILE [filter flags] [--limit N] [--format FORMAT] [--columns LIST] [--raw] [--stats] [--out FILE] [--gzip] [--force]
   tracekit bridge query --db FILE [filter flags] [--agg MODE] [--agg-field KEY] [--group-by DIM] [--top N] [--out FILE] [--gzip] [--force]
   tracekit bridge stats --db FILE [--by level|event|span|trace|parent|kv:KEY|none] [--top N] [--json]
   tracekit bridge prune --db FILE --before TIME [--source SEG] [--drop-empty-sources] [--vacuum] [--dry-run] [--json]
@@ -53,7 +53,7 @@ Usage:
 		_, err := fmt.Fprint(stdout, `tracekit bridge - NDJSON to SQLite ingest and history query
 
   tracekit bridge sync  --db FILE --dir DIR [--file SEG] [--from start|end] [--watch]
-  tracekit bridge query --db FILE [filter flags] [--limit N] [--format FORMAT] [--raw] [--stats] [--out FILE] [--gzip] [--force]
+  tracekit bridge query --db FILE [filter flags] [--limit N] [--format FORMAT] [--columns LIST] [--raw] [--stats] [--out FILE] [--gzip] [--force]
   tracekit bridge query --db FILE [filter flags] [--agg MODE] [--agg-field KEY] [--group-by DIM] [--top N] [--out FILE] [--gzip] [--force]
   tracekit bridge stats --db FILE [--by level|event|span|trace|parent|kv:KEY|none] [--top N] [--json]
   tracekit bridge prune --db FILE --before TIME [--source SEG] [--drop-empty-sources] [--vacuum] [--dry-run] [--json]
@@ -64,7 +64,9 @@ transaction as the inserted events, so re-running it is idempotent. Rotated
 segments are tracked separately; a shrunk file is re-ingested from zero.
 query prints normalized JSONL by default; --format selects the same six formats
 as "tracekit query" (json-array/csv are bounded), while --raw preserves the
-original NDJSON line and cannot be combined with --format.
+original NDJSON line and cannot be combined with --format. --columns picks the
+CSV column order (comma-separated/repeatable) and requires --format csv without
+--raw or --agg.
 query --agg reduces the stored rows with the same modes, group keys and row
 shape as "tracekit query --agg" (count|sum|avg|p50|p90|p95|p99); --raw cannot be
 combined with --agg.
@@ -248,6 +250,8 @@ func runBridgeQuery(args []string, stdout, stderr io.Writer) error {
 	top := fs.Int("top", 0, "keep the top N aggregate groups (0 = all)")
 	var outOpts outputOptions
 	addOutputFlags(fs, &outOpts)
+	var columns csvColumnsFlag
+	addColumnsFlag(fs, &columns)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -308,6 +312,10 @@ func runBridgeQuery(args []string, stdout, stderr io.Writer) error {
 			return errors.New("bridge query: --agg-field: field name must not be empty")
 		}
 	}
+	csvColumns, err := validateCSVColumnArgs(&columns, format, aggMode, *raw)
+	if err != nil {
+		return err
+	}
 	if err := requireBridgeDB("query", *db); err != nil {
 		return err
 	}
@@ -341,7 +349,7 @@ func runBridgeQuery(args []string, stdout, stderr io.Writer) error {
 	// stay byte-identical; raw mode keeps replaying stored lines verbatim.
 	var enc *tracekit.EventEncoder
 	if !*raw {
-		enc, err = tracekit.NewEventEncoder(w, format, nil)
+		enc, err = tracekit.NewEventEncoder(w, format, csvColumns)
 		if err != nil {
 			return err
 		}

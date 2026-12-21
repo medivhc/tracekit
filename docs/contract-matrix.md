@@ -534,3 +534,26 @@ go test ./cmd/tracekit -run 'TestTail' -count=1
 | gzip | `ExportOptions.Gzip` 输出标准 gzip 流 | `gzip=True` 输出标准 gzip 流 | `--gzip` 包裹 stdout 或 `--out` 文件；解压后与未压缩输出逐字节一致 | `TestQueryOutGzipFileAndStdout`、`TestBridgeQueryOutMatchesStdoutAndGzip` |
 | 失败清理 | 导出错误删除临时文件，已有目标不变 | 导出错误删除临时文件，已有目标不变 | 扫描/写入失败删除当前临时文件，已有 `--out` 目标保持原内容 | `TestQueryOutRefusesOverwriteAndPreservesTargetOnError` |
 | 计数流隔离 | 统计由返回值/回调提供 | 统计由返回值/回调提供 | `--out`/`--gzip` 不影响 `--stats`：计数行仍只写 stderr；`query --agg` 与 `bridge query --agg` 文件内容与 stdout 模式一致 | `TestQueryOutKeepsStatsOnStderr`、`TestBridgeQueryOutMatchesStdoutAndGzip` |
+
+
+## 19. CLI CSV 列选择（T-69 追加）
+
+> 2026-12-21 追加；不改写 §1.1 的既有表格与编号。§1.1 中 CLI 的
+> “固定表头，无列裁剪”与“CSV 列选择”在当时为固定行为，现由本节补充：
+> 省略 `--columns` 时仍为默认八列，显式传入时 `query`/`bridge query` 与
+> Go/Python SDK 对同一有序列表逐字节一致。
+
+| 契约 | Go SDK | Python SDK | CLI (`query` / `bridge query`) | 共享用例 / 备注 |
+| --- | --- | --- | --- | --- |
+| 默认 CSV 表头 | `EventCSVHeader` 八列 | `EVENT_CSV_HEADER` 同序 | 省略 `--columns` 时固定 `ts,ts_ns,level,event,trace,span,parent,kv`，字节不变 | `TestQueryCSVColumnsMatchSDKAndOrder` 对照显式八列与默认省略 |
+| 自定义列与顺序 | `ExportOptions.Columns` 按给定顺序输出，仅 CSV 生效 | `columns=` 同语义 | `--columns LIST` 逗号分隔/可重复，裁剪名字两侧空白并按给定顺序输出；单列也有表头 | `TestQueryCSVColumnsMatchSDKAndOrder`、`TestBridgeQueryCSVColumnsMatchesQueryAndValidationBeforeDB` |
+| 字节对齐 | `Export` 写出表头 + 行 | `export` 同 | 同一列列表下 `query` 与 `bridge query` 复用 `NewEventEncoder(w, format, columns)`，与 SDK 逐字节一致；`--out`/`--gzip` 透传同一内容 | `TestQueryCSVColumnsMatchSDKAndOrder` 与 `tracekit.Export` 对照；bridge 与 query 对照 |
+| 校验与早期失败 | 未知/重复列由 `NewEventEncoder` 报导出错误 | `normalize_csv_columns` 抛 `ExportError` | 空列表、未知列、重复列、非 `--format csv`、与 `--agg` 同用、`bridge query --raw` 同用，均在扫描/开库前失败，退出码 `1`、stdout 为空且不创建 `--out`/数据库 | `TestQueryCSVColumnsValidationFailsBeforeScan`、`TestBridgeQueryCSVColumnsMatchesQueryAndValidationBeforeDB` |
+| 范围与非目标 | `Columns` 仅影响 csv，不影响其它格式或 `ExportStats` | 同 | `--agg` 聚合 CSV 固定 `agg,field,group_by,group,value,events,samples,skipped`；`tail`/`stats`/`index`/`bridge sync/stats/prune/info` 不接受 `--columns` | `TestQueryOutMatchesStdoutForFormatsAndAgg` 等既有聚合回归 |
+| 帮助与示例 | SDK 文档说明 `Columns` | Python 文档说明 `columns` | `query --help`、顶层 usage、`bridge` 帮助列出 `--columns LIST`；`--examples` 给出自定义列示例 | `TestColumnsHelpListsFlag` |
+
+验证命令追加：
+
+```bash
+go test ./cmd/tracekit -run 'TestQueryCSVColumns|TestBridgeQueryCSVColumns|TestColumnsHelp' -count=1 -v
+```

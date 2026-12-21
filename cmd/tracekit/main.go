@@ -110,6 +110,9 @@ Query flags:
   --agg-field KEY    numeric field for sum|avg|percentiles (default dur)
   --group-by DIM     group aggregates by level|event|trace|span|parent|kv:KEY
   --top N            keep the top N groups by value (0 = all)
+  --columns LIST     CSV columns in order, comma-separated/repeatable
+                     (requires --format csv; default ts,ts_ns,level,event,
+                     trace,span,parent,kv)
   --out FILE         write output atomically to FILE instead of stdout
   --gzip             compress output with gzip (stdout or --out)
   --force            replace an existing --out file
@@ -179,6 +182,8 @@ func runQuery(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	examples := fs.Bool("examples", false, "print examples and exit")
 	var outOpts outputOptions
 	addOutputFlags(fs, &outOpts)
+	var columns csvColumnsFlag
+	addColumnsFlag(fs, &columns)
 	// Go's flag package stops at the first positional argument, so a bare "-"
 	// written before the filters would otherwise swallow them. Pull it out
 	// first, unless it is the value of a flag such as --file.
@@ -213,6 +218,10 @@ func runQuery(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	}
 	*format = normalizedFormat
 	if err := outOpts.validate(); err != nil {
+		return err
+	}
+	csvColumns, err := validateCSVColumnArgs(&columns, *format, *agg, false)
+	if err != nil {
 		return err
 	}
 
@@ -253,7 +262,7 @@ func runQuery(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		w := bufio.NewWriterSize(sink.Writer(), 64<<10)
 		// Every query format shares the SDK encoder so CLI and SDK bytes stay
 		// identical, including the human-readable text/table/logfmt views.
-		enc, err := tracekit.NewEventEncoder(w, *format, nil)
+		enc, err := tracekit.NewEventEncoder(w, *format, csvColumns)
 		if err != nil {
 			return err
 		}

@@ -58,6 +58,9 @@ Output:
   --group-by DIM        group aggregates by level|event|trace|span|parent|kv:KEY
   --top N               keep the top N groups by value (0 = all; requires
                         --group-by)
+  --columns LIST        CSV columns in order, comma-separated/repeatable
+                        (requires --format csv; allowed: ts,ts_ns,level,event,
+                        trace,span,parent,kv; default is that full list)
   --out FILE            write the same bytes atomically to FILE instead of
                         stdout (temp file + rename; keeps an existing target
                         untouched on error)
@@ -97,6 +100,10 @@ Examples:
 
   # export a CSV batch
   tracekit query --dir ./out --level error --format csv > errors.csv
+
+  # pick and order CSV columns explicitly
+  tracekit query --dir ./out --level error --format csv \
+    --columns ts,level,event,kv > errors.csv
 
   # or write a compressed, atomically published export directly
   tracekit query --dir ./out --level error --format jsonl \
@@ -154,6 +161,10 @@ const queryExamples = `tracekit query examples
   # sum bytes per event name, one CSV row per group
   tracekit query --dir ./out --agg sum --agg-field bytes \
     --group-by event --format csv > bytes.csv
+
+  # export a CSV with only selected columns in a custom order
+  tracekit query --dir ./out --level warn --format csv \
+    --columns ts,level,event,kv > warnings.csv
 
   # keep stdout as pure JSONL and get scan counters on stderr for CI logs
   tracekit query --dir ./out --event 'queue.*' --stats > matches.jsonl

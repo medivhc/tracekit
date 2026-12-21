@@ -97,3 +97,16 @@ go test . -run 'TestDocsAPIReferenceSurfaces|TestDocsLinkIntegrity|TestDocsIndex
 [CLI API 参考 §16](api-reference/cli.md)，操作示例与失败语义见
 [query CLI 实战指南 §7](query-cli-guide.md)，跨端对照见
 [契约矩阵 §18](contract-matrix.md)。
+
+
+## T-69 追加：CLI CSV 列选择
+
+`tracekit query --format csv` 与 `tracekit bridge query --format csv` 新增
+`--columns LIST`（逗号分隔、可重复、裁剪空白并保留顺序），可选列与核心
+`EventCSVHeader`/SDK 导出相同：`ts,ts_ns,level,event,trace,span,parent,kv`。
+省略时保持默认八列且字节不变；显式列表下 CLI 与 SDK 逐字节一致，并可与
+`--out`/`--gzip`/`--stats` 组合。空列表、未知列、重复列、非 CSV 格式、与
+`--agg` 或 `bridge query --raw` 冲突在扫描/开库前失败。完整参数见
+[CLI API 参考 §17](api-reference/cli.md)，操作示例见
+[query CLI 实战指南 §8](query-cli-guide.md)，跨端对照见
+[契约矩阵 §19](contract-matrix.md)。

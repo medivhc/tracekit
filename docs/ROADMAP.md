@@ -1039,3 +1039,68 @@ SDK 侧已有 `ExportFile`/`export_file`（临时文件 + 原子 rename、覆盖
 - 不新增 CSV 列裁剪、进度回调或上下文取消等 SDK 专有选项；不改变六格式
   编码、聚合模式或错误文案。
 - 不改 Go/Python SDK 的导出实现，不更新 `baseline.json`，不新增性能门槛。
+
+
+## 19. T-69 迭代：CLI CSV 列选择（`query`/`bridge query`）（2026-12-21 追加）
+
+**目标版本**：v0.5.x（CLI 加法，不改变默认输出、SDK、NDJSON 与 SQLite schema）。
+
+### 19.1 问题陈述
+
+SDK 的流式导出已有 `ExportOptions.Columns`（Go）与 `columns=`（Python），
+但 `tracekit query --format csv` 与 `tracekit bridge query --format csv`
+始终输出固定八列 `ts,ts_ns,level,event,trace,span,parent,kv`，下游想只要
+`ts,level,event,kv` 时只能在管道里再用 `cut`/`awk` 按列号裁剪，既无法对调
+列顺序，也容易在表头或引号字段上出错。`docs/contract-matrix.md` §1.1 与
+`docs/sdk-cache-export.md` 因此把 CLI 的 CSV 列选择标为固定表头/无列裁剪。
+
+### 19.2 交付物
+
+- `cmd/tracekit/output.go`：新增共享 `csvColumnsFlag` / `addColumnsFlag` /
+  `validateCSVColumnArgs`，`--columns LIST` 支持逗号分隔与重复指定，忽略名字
+  两侧空白并保留给定顺序；显式传空值、未知列、重复列报错。校验明确
+  `--columns` 只能配合 `--format csv`，且不能与 `--agg`（聚合 CSV 仍固定八列）
+  或 `bridge query --raw` 组合；所有参数错误都在扫描源文件或打开数据库之前
+  返回，退出码 `1`、stdout 为空。
+- `cmd/tracekit/main.go` 的 `query` 与 `cmd/tracekit/bridge.go` 的
+  `bridge query` 接入同一标志和校验，并把校验后的列顺序传给核心
+  `tracekit.NewEventEncoder(w, format, columns)`；省略 `--columns` 时仍传 nil，
+  默认八列与既有字节完全不变。CSV 列集合与顺序复用核心 `EventCSVHeader`
+  契约，CLI 与 Go/Python SDK 对同一列列表逐字节一致；`--out`/`--gzip` 自动
+  沿用同一编码结果。
+- `query --help`、顶层 usage 与 `bridge` 帮助同步列出 `--columns LIST` 及示例；
+  `--examples` 原有输出保持不变。
+- 新增 `cmd/tracekit/columns_test.go`：
+  `TestQueryCSVColumnsMatchSDKAndOrder`（子集/重排/单列/重复指定/空白裁剪、
+  过滤后行集合、与核心 `Export` 逐字节对照、`--gzip` 与 `--out` 透传）、
+  `TestQueryCSVColumnsValidationFailsBeforeScan`（非 CSV、未知列、重复列、
+  空值、与 `--agg` 冲突及 `--out` 不被创建）、
+  `TestBridgeQueryCSVColumnsMatchesQueryAndValidationBeforeDB`（bridge 与 query
+  逐字节一致、`--out`、重复列与非 CSV/未知/重复/`--agg`/`--raw` 错误且不建库）
+  与 `TestColumnsHelpListsFlag`。
+- 文档：`docs/api-reference/cli.md` §17、`docs/query-cli-guide.md` §8、
+  `docs/api-reference.md` 追加节、`docs/contract-matrix.md` §19、本页 §19 与
+  `CHANGELOG.md` 追加记录；不改写既有章节编号与正文。
+
+### 19.3 验收标准
+
+- 默认兼容：省略 `--columns` 时 `query`/`bridge query` 的六格式、`--agg`、
+  `--raw`、`--stats`、`--limit`、`--index`、`--out`/`--gzip`/`--force` 与过滤
+  输出逐字节不变；NDJSON `v:1`、SQLite schema v1、Go/Python SDK 公开 API 与
+  `baseline.json` 不变。
+- 列语义：`--columns` 只接受 `ts|ts_ns|level|event|trace|span|parent|kv`，
+  顺序与重复性按用户给定保留；同一列列表下 `query --format csv --columns`、
+  `bridge query --format csv --columns` 与 SDK 导出逐字节一致。
+- 错误：非 `--format csv`、空列表、未知列、重复列、与 `--agg`/`--raw` 组合
+  在扫描或开库前失败，退出码 `1`、stdout 为空，且不创建 `--out` 目标或数据库。
+- 回归：`go build ./...`、`go vet ./...`、`go test ./... -count=1`、
+  Python `unittest discover` 与 `./scripts/verify-docs.sh` 全绿。
+
+### 19.4 非目标
+
+- 不新增 CLI 格式，不改 `--agg` 聚合 CSV 的固定列、不改 `--format table`
+  的列宽/表头或 `--format text`/`logfmt`/`jsonl`/`json-array` 输出。
+- 不支持别名、表达式或派生列；不改变 `tail`（持续流仍只支持其既有格式子集）
+  与 `stats`/`index`/`bridge sync/stats/prune/info`。
+- 不修改核心 `EventEncoder`/`Export`、Python SDK 导出实现，不更新
+  `baseline.json`，不新增性能门槛。
