@@ -332,3 +332,33 @@ tracekit tail --dir ./out --level warn --format csv \
 未知列、重复列及 `--json` 冲突在写出任何内容前失败（退出码 `1`、stdout
 为空）。`--format json-array` 仍因持续流没有结束边界被拒绝；`tail` 仍不支持
 `--out`/`--gzip`/`--force`。
+
+
+## 10. T-71 追加：`tail` 原子输出与 gzip
+
+`tail` 现在与 `query`/`bridge query` 共用 `--out FILE`、`--gzip`、`--force`：
+省略时仍写 stdout；`--out` 写目标目录临时文件并在成功后原子 rename，默认
+拒绝覆盖已有文件，`--force` 才替换。`--follow=false` 快照提交后文件内容与
+stdout 模式逐字节一致；默认 follow 在运行期间写临时文件，正常停止
+（`SIGINT`/`SIGTERM`/context 取消）时关闭 gzip 并原子发布，stdout 为空。
+CSV/table 表头仍只写一次，轮转/截断/原地重写告警继续只写 stderr。
+
+```bash
+# 最近 50 条 warn+ 的 CSV 快照原子落盘并压缩
+tracekit tail --dir ./traces --follow=false -n 50 --level warn \
+  --format csv --columns ts,level,event,kv \
+  --gzip --out ./recent-warnings.csv.gz
+
+# 持续跟随写入 CSV 文件，Ctrl-C 后原子提交
+tracekit tail --dir ./out --format csv --columns event,level,kv \
+  --out ./live.csv
+
+# 覆盖已有快照需显式 --force
+tracekit tail --dir ./traces --follow=false -n 20 --format table \
+  --out ./tail-table.txt --force
+```
+
+显式空白路径、`--out=-`、无 `--out` 的 `--force` 与已存在目标（未加
+`--force`）都在写表头或校验来源之前失败（退出码 `1`、stdout 为空）；
+`--gzip` 解压后与未压缩输出逐字节一致。`--agg`、`--format json-array`、
+`--stats` 仍不适用于 `tail`。

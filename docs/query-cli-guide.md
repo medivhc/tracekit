@@ -805,3 +805,45 @@ tracekit tail --dir ./out --project platoon --format csv \
   stdout 为空。
 - `tail` 的 `-n`、`--last`、`--project` 过滤、轮转/截断跟随与 `--json` 语义
   不变；CSV 不附加 `project` 列；聚合 CSV 仍固定列。
+
+
+## 10. T-71 追加：`tail` 原子输出与 gzip
+
+T-67 的 `--out FILE`、`--gzip`、`--force` 现在同样适用于 `tail`。省略这些
+参数时仍直接写 stdout，字节与之前一致；`--out` 使用目标目录内的
+`.NAME.tmp-*` 临时文件，成功后 `chmod 0644` 并原子 rename，失败或取消清理
+临时文件。`--out` 模式下 stdout 为空，所有轮转/截断诊断仍只写 stderr。
+
+```bash
+# 有界快照：与 stdout / query --format csv 字节一致，可压缩保存
+tracekit tail --dir ./traces --follow=false -n 100 --level warn \
+  --format csv --columns ts,level,event,kv \
+  --gzip --out ./recent-warnings.csv.gz
+
+# 持续跟随写入文件；Ctrl-C/SIGTERM 正常停止时原子提交
+tracekit tail --dir ./out --format csv --columns event,level,kv \
+  --out ./live.csv
+
+# 覆盖已有快照需要显式 --force；默认拒绝覆盖
+tracekit tail --dir ./traces --follow=false -n 20 --format table \
+  --out ./tail-table.txt --force
+
+# 只压缩 stdout 交给管道
+tracekit tail --dir ./traces --follow=false -n 50 --gzip > snapshot.ndjson.gz
+```
+
+要点：
+
+- **快照**：`--follow=false`（可配 `-n`/`--last`/`--columns` 与过滤）在全部
+  输出写完后提交；文件内容与不带 `--out` 的 stdout 逐字节相同，`--gzip`
+  解压后同样一致。
+- **follow**：默认跟随模式写入同目录临时文件并在每个轮询周期刷新 buffer
+  （`--gzip` 时执行 sync flush）；收到 `SIGINT`/`SIGTERM` 或 context 取消后
+  关闭 gzip、提交并原子发布。CSV/table 表头仍只出现一次，后续追加/轮转/
+  截断重读的事件继续按行写入。
+- **覆盖保护与早期校验**：未加 `--force` 时已存在的目标在写表头/校验来源前
+  报 `--out: "FILE" exists (use --force to replace it)`；空白路径、`--out=-`、
+  无 `--out` 的 `--force` 同样在输出前失败（退出码 `1`、stdout 为空，不创建
+  目标或 `--out` 文件）。来源或写入失败会清理临时文件，已有目标保持原内容。
+- **适用范围**：`--agg`/`--format json-array`/`--stats` 仍不适用于 `tail`；
+  `stats`、`index`、`bridge sync|stats|prune|info` 不接受这三个标志。

@@ -580,3 +580,26 @@ go test ./cmd/tracekit -run 'TestQueryCSVColumns|TestBridgeQueryCSVColumns|TestC
 ```bash
 go test ./cmd/tracekit -run 'TestTailCSV|TestTailFormatsMatch|TestTailFormatValidation' -count=1 -v
 ```
+
+
+## 21. CLI `tail` 原子输出与 gzip（T-71 追加）
+
+> 2026-12-21 追加；不改写 §1–§20 的既有表格与编号。§18 中 `tail` 不接受
+> `--out`/`--gzip`/`--force` 的描述属于 T-67 当时的能力范围，现由本节补充：
+> `tail` 复用同一套输出 sink，仍不支持 `--agg`/`--format json-array`/`--stats`。
+
+| 契约 | Go SDK | Python SDK | CLI (`tail`) | 共享用例 / 备注 |
+| --- | --- | --- | --- | --- |
+| 默认 stdout 不变 | 不提供 tail API | 不提供 tail API | 省略 `--out`/`--gzip`/`--force` 时输出与 T-70 前逐字节一致 | `TestTailFormatsMatchQueryOutput`、`TestTailCSVMatchesQueryAndSDK` 等既有回归 |
+| 快照原子写 | `ExportFile` 临时文件 + 原子 rename | `export_file` 用 `mkstemp` + `os.replace` | `tail --follow=false --out FILE` 写 `.NAME.tmp-*` 后 `chmod 0644` + 原子 rename；自动创建父目录；stdout 为空 | `TestTailOutMatchesStdoutForFormatsAndColumns` 对照 raw/jsonl/table/csv/`--columns` 与 stdout 逐字节一致 |
+| gzip | `ExportOptions.Gzip` | `gzip=True` | `--gzip` 压缩 stdout 或 `--out` 文件；解压后与未压缩输出逐字节一致 | `TestTailOutGzipFileAndStdout`、`TestTailOutFollowGzipCommitsOnCleanStop` |
+| follow 提交 | N/A（SDK 无持续流） | N/A | follow 期间写临时文件并在每周期 Flush（gzip sync flush）；`SIGINT`/`SIGTERM`/context 取消正常停止时 Commit 原子发布，失败 Abort 清理；CSV/table 表头只写一次 | `TestTailOutFollowCommitsOnCleanStop`（目标在停止前不出现、停止后含 header + 追加行、无临时残留） |
+| 覆盖保护与早期校验 | `ExportOptions.Overwrite` 默认拒绝 | `overwrite=False` 默认拒绝 | 默认拒绝已有 `--out`，`--force` 允许替换；空白路径、`--out=-`、无 `--out` 的 `--force`、已存在目标在写表头/校验来源前失败，退出码 `1`、stdout 为空 | `TestTailOutRefusesOverwriteAndPreservesTargetOnError`、`TestTailOutValidationFailsBeforeOutput` |
+| 失败清理 | 导出错误删除临时文件、已有目标不变 | 同 | 来源缺失/写入失败清理临时文件，已有 `--out` 目标保持原内容且不创建新目标 | `TestTailOutRefusesOverwriteAndPreservesTargetOnError` |
+| 帮助与范围 | SDK 文档说明 gzip/原子写 | 同 | 顶层 usage 的 Tail flags 与 `tail --help` 列出 `--out`/`--gzip`/`--force`；`tail` 仍无 `--agg`/`json-array`/`--stats`，`stats`/`index`/`bridge sync|stats|prune|info` 不接受这三个标志 | `TestTailOutHelpListsFlags`、既有输出/格式回归 |
+
+验证命令追加：
+
+```bash
+go test ./cmd/tracekit -run 'TestTailOut|TestTailCSV|TestTailFormatsMatch|TestQueryOut' -count=1 -v
+```

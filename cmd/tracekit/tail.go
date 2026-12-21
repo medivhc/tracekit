@@ -48,6 +48,8 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 	asJSON := fs.Bool("json", false, "emit normalized JSON with project attribution (alias for --format jsonl)")
 	var columns csvColumnsFlag
 	addColumnsFlag(fs, &columns)
+	var outOpts outputOptions
+	addOutputFlags(fs, &outOpts)
 	if stop, err := parseSubcommand(fs, args); err != nil {
 		return err
 	} else if stop {
@@ -72,6 +74,9 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 	}
 	csvColumns, err := validateCSVColumnArgs(&columns, format, "", false)
 	if err != nil {
+		return err
+	}
+	if err := outOpts.validate(); err != nil {
 		return err
 	}
 
@@ -120,8 +125,18 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 		return fmt.Errorf("--n must be >= 0")
 	}
 
-	out := bufio.NewWriterSize(stdout, 64<<10)
-	defer out.Flush()
+	sink, err := openOutput(stdout, outOpts)
+	if err != nil {
+		return err
+	}
+	defer sink.Abort()
+	out := bufio.NewWriterSize(sink.Writer(), 64<<10)
+	flushTail := func() error {
+		if err := out.Flush(); err != nil {
+			return err
+		}
+		return sink.Flush()
+	}
 	if format == "table" {
 		if err := writeEventTableHeader(out); err != nil {
 			return err
@@ -186,11 +201,11 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 			states[name] = tailFileState{info: info, off: info.Size(), tail: sig}
 		}
 	}
-	if err := out.Flush(); err != nil {
+	if err := flushTail(); err != nil {
 		return err
 	}
 	if !follow {
-		return nil
+		return sink.Commit()
 	}
 	if o.last != "" {
 		tf.filter = &followFilter
@@ -201,7 +216,10 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 	for {
 		select {
 		case <-ctx.Done():
-			return nil
+			if err := flushTail(); err != nil {
+				return err
+			}
+			return sink.Commit()
 		case <-ticker.C:
 			files, err := tailFiles(f, projectNames)
 			if err != nil {
@@ -281,7 +299,7 @@ func runTailContext(ctx context.Context, args []string, stdout, stderr io.Writer
 					continue
 				}
 			}
-			if err := out.Flush(); err != nil {
+			if err := flushTail(); err != nil {
 				return err
 			}
 		}

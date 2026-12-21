@@ -155,6 +155,24 @@ func openOutput(stdout io.Writer, o outputOptions) (*outputSink, error) {
 // Writer returns the buffered destination for the command's formatter.
 func (s *outputSink) Writer() io.Writer { return s.w }
 
+// Flush pushes buffered bytes to the underlying destination and, when gzip is
+// enabled, emits a gzip sync flush so streaming commands expose progress
+// before Commit closes the stream.
+func (s *outputSink) Flush() error {
+	if s.done {
+		return nil
+	}
+	if err := s.w.Flush(); err != nil {
+		return fmt.Errorf("--out: flush: %w", err)
+	}
+	if s.gz != nil {
+		if err := s.gz.Flush(); err != nil {
+			return fmt.Errorf("--out: gzip: %w", err)
+		}
+	}
+	return nil
+}
+
 // Commit flushes the buffer, finishes compression, and (for --out) atomically
 // publishes the temporary file. On failure the temporary file is removed.
 func (s *outputSink) Commit() error {

@@ -124,3 +124,16 @@ go test . -run 'TestDocsAPIReferenceSurfaces|TestDocsLinkIntegrity|TestDocsIndex
 [CLI API 参考 §18](api-reference/cli.md)，操作指南见
 [query CLI 实战指南 §9](query-cli-guide.md)，跨端契约见
 [契约矩阵 §20](contract-matrix.md)，路线图见 [ROADMAP §20](ROADMAP.md)。
+
+
+## T-71 追加：`tail` 原子输出与 gzip
+
+`tracekit tail` 新增与 `query`/`bridge query` 相同的 `--out FILE`、`--gzip`、
+`--force`：`--follow=false` 快照在退出时原子提交，文件内容与 stdout 模式
+逐字节一致；默认 follow 写入同目录临时文件并在每个轮询周期刷新（`--gzip`
+sync flush），收到 `SIGINT`/`SIGTERM`/context 取消后关闭 gzip 并原子发布，
+stdout 为空且 CSV/table 表头仍只写一次。空白路径、`--out=-`、无 `--out` 的
+`--force` 与已存在目标（未加 `--force`）在写表头/校验来源前失败，失败时
+临时文件清理、已有目标不变。完整参数见 [CLI API 参考 §19](api-reference/cli.md)，
+操作示例见 [query CLI 实战指南 §10](query-cli-guide.md)，跨端契约见
+[契约矩阵 §21](contract-matrix.md)，路线图见 [ROADMAP §21](ROADMAP.md)。

@@ -138,6 +138,10 @@ Tail flags:
   --columns LIST     CSV columns in order, comma-separated/repeatable
                      (requires --format csv; default ts,ts_ns,level,event,
                      trace,span,parent,kv)
+  --out FILE         write output atomically to FILE instead of stdout
+                     (snapshot commits on exit; follow commits on clean stop)
+  --gzip             compress output with gzip (stdout or --out)
+  --force            replace an existing --out file
   --json             alias for --format jsonl; adds "project" attribution
   --level LEVEL      minimum level (same semantics as query/stats)
   --last D           bound the initial snapshot to now-D..now; follow continues

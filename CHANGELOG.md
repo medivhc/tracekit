@@ -11,6 +11,21 @@ version and remains `1`.
 
 ### Added
 
+- `tail` 原子输出与 gzip（T-71）：`tracekit tail` 新增与 `query`/
+  `bridge query` 共享的 `--out FILE`、`--gzip`、`--force`；省略时 stdout
+  字节不变。`--follow=false` 快照在退出时原子提交，文件内容与 stdout 模式
+  （raw/jsonl/csv/text/table/logfmt、`--columns`、`-n`、`--last`）逐字节一致；
+  默认 follow 写同目录临时文件并在每个轮询周期 Flush（`--gzip` 执行 sync
+  flush），收到 `SIGINT`/`SIGTERM`/context 取消后关闭 gzip 并原子发布，
+  stdout 为空、CSV/table 表头仍只写一次。空白路径、`--out=-`、无 `--out`
+  的 `--force` 与已存在目标（未加 `--force`）在写表头/校验来源前失败
+  （退出码 `1`、stdout 为空）；来源/写入失败清理临时文件并保留已有目标。
+  `outputSink.Flush` 供流式命令复用；`tail` 仍不支持 `--agg`/
+  `--format json-array`/`--stats`。新增 `cmd/tracekit/tail_out_test.go` 覆盖
+  快照逐字节/自定义列、gzip 文件与 stdout、覆盖保护与失败目标保持、早期
+  校验、follow 正常停止原子提交与 gzip 跟随、帮助文本；未改变默认 `tail`
+  跟随/轮转/截断/回涨语义、`query`/`bridge query` 输出、NDJSON `v:1`、
+  SQLite schema v1、SDK API 或 `baseline.json`。
 - `tail` 流式 CSV 输出与列选择（T-70）：`tracekit tail --format csv` 接受
   与 `query --format csv` 相同的输出编码，流式写出一次表头后逐事件写行；
   `--columns LIST` 复用 `query`/`bridge query` 的列选择标志与校验（逗号分隔、

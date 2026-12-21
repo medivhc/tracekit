@@ -719,3 +719,50 @@ tracekit tail --dir ./out --columns event
 ```bash
 go test ./cmd/tracekit -run 'TestTailCSV|TestTailFormatsMatch|TestTailFormatValidation' -count=1 -v
 ```
+
+
+## 19. `tail` 原子输出与 gzip（T-71 追加）
+
+> 2026-12-21 追加；§1–§18 的编号、正文与默认输出不变。§16（`query`/
+> `bridge query` 的 `--out`/`--gzip`）与 §18（`tail` 仍不支持这三个参数）
+> 由本节补充：`tail` 现在接受同一组 `--out`/`--gzip`/`--force`。
+
+| 参数 | 取值 | 说明 |
+| --- | --- | --- |
+| `--out FILE` | 文件路径 | 把本来写 stdout 的同一份字节写到 `FILE`，stdout 为空；自动创建父目录；快照退出时提交，follow 在 `SIGINT`/`SIGTERM` 正常停止时原子提交 |
+| `--gzip` | 布尔 | 用标准 gzip 流包裹输出；可与 `--out` 组合，也可单独压缩 stdout；follow 周期会 sync flush 以暴露进度 |
+| `--force` | 布尔 | 允许 `--out` 替换已存在文件；必须与 `--out` 一起使用 |
+
+- **快照**：`--follow=false`（含 `-n N`、`--last D`、`--columns LIST`）在全部
+  输出写完后提交临时文件并原子 rename；文件内容与 stdout 模式逐字节相同。
+- **follow**：默认跟随模式边运行边写同目录 `.NAME.tmp-*` 临时文件，stdout
+  为空；每个轮询周期刷新（`--gzip` 时执行 sync flush），收到 `SIGINT`/
+  `SIGTERM` 或 context 取消后关闭 gzip、提交并原子发布。CSV/table 表头仍只写
+  一次；轮转/截断/原地重写诊断只写 stderr。
+- **覆盖与失败**：未带 `--force` 时目标已存在在写表头或校验来源之前报错
+  `--out: "FILE" exists (use --force to replace it)`；空白路径、`--out=-`
+  与无 `--out` 的 `--force` 同样早期失败（退出码 `1`、stdout 为空）。来源缺失
+  或写入失败会清理临时文件，已有目标保持原内容且不创建新目标；未加 `--out`
+  时行为与 T-70 前完全一致。
+- **不适用范围**：`tail` 仍不接受 `--agg`、`--format json-array`、`--stats`；
+  `stats`/`index`/`bridge sync|stats|prune|info` 不接受 `--out`/`--gzip`/
+  `--force`。
+
+示例：
+
+```bash
+# 有界 CSV 快照原子落盘 + gzip
+tracekit tail --dir ./traces --follow=false -n 100 --level warn   --format csv --columns ts,level,event,kv   --gzip --out ./recent-warnings.csv.gz
+
+# 持续跟随写入 gzip，正常 Ctrl-C 后原子发布
+tracekit tail --dir ./out --format csv --columns event,level,kv   --gzip --out ./live.csv.gz
+
+# 明确覆盖已有快照；表头仍只写一次
+tracekit tail --dir ./traces --follow=false -n 20 --format table   --out ./tail-table.txt --force
+```
+
+验证命令追加：
+
+```bash
+go test ./cmd/tracekit -run 'TestTailOut|TestTailCSV|TestTailFormatsMatch' -count=1 -v
+```

@@ -1170,3 +1170,76 @@ T-69 让 `query` 与 `bridge query` 的 CSV 支持 `--columns` 选择列与顺�
   `stats`/`index`/`bridge sync|stats|prune|info` 的列集与格式。
 - 不修改核心 `EventEncoder`/`Export`/SDK 导出实现，不更新 `baseline.json`，
   不新增性能门槛。
+
+## 21. T-71 迭代：`tail` 原子输出与 gzip（2026-12-21 追加）
+
+**目标版本**：v0.5.x（CLI 加法，不改变默认 stdout 行为、SDK、NDJSON 与 SQLite schema）。
+
+### 21.1 问题陈述
+
+T-69/T-70 让 `query`、`bridge query` 与 `tail --format csv` 共享 CSV 列选择，
+T-67 已为 `query`/`bridge query` 提供原子 `--out`、覆盖保护与 `--gzip`，但
+`tail` 仍只能写 stdout：想把最近 N 条快照或一段持续跟随的流保存成压缩且
+失败不留半截的文件，只能依赖 shell 重定向。T-71 把同一套 `outputOptions` /
+`outputSink` 接入 `tail`，并保持默认 stdout 字节、格式、过滤与轮转/截断/
+原地重写跟随语义不变。
+
+### 21.2 交付物
+
+- `cmd/tracekit/tail.go`：注册共享 `--out FILE`/`--gzip`/`--force`，并在
+  解析格式/列选择之后、解析项目与校验来源之前调用 `outOpts.validate()`；
+  输出统一走 `openOutput` 的 `outputSink`。
+  - `--follow=false` 快照在全部输出写完后 `Commit`，文件内容与 stdout 模式
+    逐字节一致（含 `raw`/`jsonl`/`csv`/`text`/`table`/`logfmt`、`--columns`、
+    `-n`、`--last` 与全部过滤）；来源/扫描失败时临时文件被清理、已有目标
+    保持原内容且不创建新目标。
+  - 默认 follow 持续写入同目录临时文件，每个轮询周期 `Flush`（`--gzip` 时
+    执行 gzip sync flush）；收到 `SIGINT`/`SIGTERM`（或测试 context 取消）
+    正常停止时 `Commit` 原子发布，CSV 表头仍只写一次；中途错误走 `Abort`
+    清理临时文件。
+  - 省略 `--out` 时仍写 stdout；`--gzip` 可单独压缩 stdout；`--stats` 不适用
+    于 `tail`，告警/轮转诊断继续只写 stderr。
+- `cmd/tracekit/output.go`：新增 `outputSink.Flush()`，先刷新缓冲 writer，
+  再对 gzip writer 执行 sync flush，供 `tail` 快照与 follow 周期复用；
+  `query`/`bridge query` 既有 `Commit`/`Abort` 语义不变。
+- `cmd/tracekit/main.go`：顶层 usage 的 Tail flags 列出 `--out FILE`、`--gzip`、
+  `--force` 及 follow 在正常停止时提交的说明；`tail --help` 由共享 flag
+  自动列出三项。
+- 测试：新增 [`cmd/tracekit/tail_out_test.go`](../cmd/tracekit/tail_out_test.go)：
+  `TestTailOutMatchesStdoutForFormatsAndColumns`（六格式中的 raw/jsonl/table/
+  csv 与自定义列、自动创建父目录、临时文件清理）、
+  `TestTailOutGzipFileAndStdout`（文件 gzip 魔数/解压字节与 stdout 压缩）、
+  `TestTailOutRefusesOverwriteAndPreservesTargetOnError`（覆盖拒绝、`--force`、
+  缺来源时目标不变且不建新目标）、`TestTailOutValidationFailsBeforeOutput`
+  （`--force` 无 `--out`、空白/`-` 路径、已存在目标优先于来源错误）、
+  `TestTailOutFollowCommitsOnCleanStop`（follow 写临时文件、取消后原子发布、
+  单表头、无临时残留）、`TestTailOutFollowGzipCommitsOnCleanStop`（gzip follow
+  有进度刷新且停止后可完整解压）与 `TestTailOutHelpListsFlags`。
+- 文档：`docs/api-reference/cli.md` §19、`docs/query-cli-guide.md` §10、
+  `docs/query-stats-tail-agg.md` §10、`docs/api-reference.md` 追加节、
+  `docs/contract-matrix.md` §21、本页 §21 与 `CHANGELOG.md` 追加记录；
+  不改写既有章节编号与正文。
+
+### 21.3 验收标准
+
+- 兼容性：省略 `--out`/`--gzip`/`--force` 时 `tail` 的 stdout/stderr、默认
+  `raw` 跟随、`jsonl`/`csv`/`text`/`table`/`logfmt`、`--json`、`--columns`、
+  `-n`、`--last`、`--project` 与轮转/截断/回涨检测逐字节不变；
+  `query`/`bridge query` 的 `--out`/`--gzip` 行为不变；NDJSON `v:1`、
+  SQLite schema v1、Go/Python SDK 公开 API 与 `baseline.json` 不变。
+- 一致性：同一快照参数下 `tail --out FILE` 与 stdout 模式逐字节相同；
+  `--gzip` 解压后与未压缩输出逐字节相同；follow 模式下 `--out` 期间 stdout
+  为空、正常停止后目标文件包含完整流且无重复 CSV/table 表头。
+- 安全性：未加 `--force` 不覆盖已有文件；空/`-` 路径、无 `--out` 的
+  `--force` 与已存在目标在写表头/校验来源前失败，退出码 `1`、stdout 为空；
+  来源或写入失败时临时文件清理、已有目标不变。
+- 回归：`go build ./...`、`go vet ./...`、`go test ./... -count=1`、
+  Python `unittest discover` 与 `./scripts/verify-docs.sh` 全绿。
+
+### 21.4 非目标
+
+- 不改变 `tail` 的持续流模型、轮转/截断/原地重写检测或 `--interval` 语义。
+- 不新增 `tail --agg`/`--format json-array`，不新增 `--stats`，不改 `query`/
+  `bridge query`、`stats`/`index`/`bridge sync|stats|prune|info` 的参数。
+- 不修改核心 `EventEncoder`/`Export`/SDK 导出实现，不更新 `baseline.json`，
+  不新增性能门槛。
