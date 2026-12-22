@@ -143,6 +143,46 @@ class AggregateEdgeCaseTest(unittest.TestCase):
             )
             self.assertEqual(len(rows), 7)
 
+    def test_group_by_kv_preserves_raw_numbers_and_composites(self) -> None:
+        tokens = ["1e6", "1e-7", "0.000001", "1000000.0",
+                  "0.5", "123456.789", "1e21"]
+        lines = [
+            '{"v":1,"ts_ns":%d,"level":"info","trace":"0x1","span":"0x2",'
+            '"parent":"0","event":"nums","kv":{"ratio":%s}}' % (i + 1, token)
+            for i, token in enumerate(tokens)
+        ]
+        lines.append(
+            '{"v":1,"ts_ns":9,"level":"info","trace":"0x1","span":"0x2",'
+            '"parent":"0","event":"composite","kv":{"obj":{"b":2,"a":"<x>"},'
+            '"arr":[1,"x"],"text":"a b","empty":""}}')
+        with tempfile.TemporaryDirectory() as tmp:
+            write_segment(tmp, "tracekit-raw.ndjson", lines)
+            reader = Reader(tmp)
+            rows = reader.aggregate_groups(
+                mode="count", group_by="kv:ratio", top=0)
+            self.assertEqual(
+                [row.group for row in rows],
+                ["(missing)", "0.000001", "0.5", "1000000.0",
+                 "123456.789", "1e-7", "1e21", "1e6"])
+            self.assertEqual({row.events for row in rows}, {1})
+            self.assertEqual(
+                {row.group: row.events for row in rows
+                 if row.group != "(missing)"},
+                {token: 1 for token in tokens})
+            for key, want in (
+                ("obj", '{"a":"\\u003cx\\u003e","b":2}'),
+                ("arr", '[1,"x"]'),
+                ("text", '"a b"'),
+                ("empty", '""'),
+            ):
+                with self.subTest(key=key):
+                    counts = {
+                        row.group: row.events
+                        for row in reader.aggregate_groups(
+                            mode="count", group_by="kv:" + key, top=0)
+                    }
+                    self.assertEqual(counts, {"(missing)": 7, want: 1})
+
     def test_percentiles_empty_and_single_sample(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             write_segment(tmp, "tracekit-p95.ndjson", [

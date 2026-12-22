@@ -201,6 +201,7 @@
 - [产品视角验收（v0.2.0）](product-acceptance.md)：从 README 出发逐条跑通用户路径。
 - [T-66 文档并行线验收记录](acceptance/t66-par-docs.md)：基于 `origin/main@a974949` 的 ROADMAP / API 参考 / 基准索引与示例追加、文档检查与实际测试结果。
 - [T-67 测试稳定性并行线验收记录](acceptance/t67-par-flake.md)：`TestEmitHotPathBudget` 在共享主机上的绝对墙钟预算假红复现、同机校准相对预算修复与负载/全量验收证据。
+- [T-72-par-sdk 并行 SDK/文档线验收记录](acceptance/t72-par-sdk.md)：Go/Python SDK 与 CLI 导出格式名归一漂移、顶层帮助同步、跨端逐字节回归与全量验收结果。
 - [CHANGELOG](../CHANGELOG.md)：按版本累积的变更记录。
 
 ## 历史工作包

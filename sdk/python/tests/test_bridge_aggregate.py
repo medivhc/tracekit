@@ -123,5 +123,49 @@ class BridgeAggregateTest(unittest.TestCase):
         self.assertEqual(AGG_MODES, "count|sum|avg|p50|p90|p95|p99")
 
 
+class BridgeKVGroupKeyTest(unittest.TestCase):
+    """T-71: bridge kv keys must match the NDJSON path byte for byte.
+
+    Raw JSON number tokens (1e6 vs 1000000.0), composite values and stored kv
+    serialization must all round-trip the same way Go's ``agg.FormatValue``
+    and ``json.Marshal`` render them.
+    """
+
+    def test_raw_number_tokens_and_composites_match_ndjson(self):
+        tokens = ["1e6", "1e-7", "0.000001", "1000000.0",
+                  "0.5", "123456.789", "1e21"]
+        lines = [
+            '{"v":1,"ts_ns":%d,"level":"info","trace":"0x1","span":"0x2",'
+            '"parent":"0","event":"nums","kv":{"ratio":%s}}' % (i + 1, token)
+            for i, token in enumerate(tokens)
+        ]
+        lines.append(
+            '{"v":1,"ts_ns":9,"level":"info","trace":"0x1","span":"0x2",'
+            '"parent":"0","event":"composite","kv":{"obj":{"b":2,"a":"<x>"},'
+            '"arr":[1,"x"],"text":"a b","empty":""}}')
+        with tempfile.TemporaryDirectory() as tmp:
+            seg = os.path.join(tmp, "seg.ndjson")
+            with open(seg, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write("\n".join(lines) + "\n")
+            store = Store(os.path.join(tmp, "trace.db"))
+            try:
+                store.sync(seg)
+                for dim in ("kv:ratio", "kv:obj", "kv:arr",
+                            "kv:text", "kv:empty"):
+                    with self.subTest(dim=dim):
+                        ndjson_rows = aggregate_groups(
+                            files=[seg], mode="count", group_by=dim, top=0)
+                        bridge_rows, _ = store.aggregate_groups(
+                            mode="count", group_by=dim, top=0)
+                        self.assertEqual(
+                            [row.to_dict() for row in bridge_rows],
+                            [row.to_dict() for row in ndjson_rows])
+                        self.assertEqual(
+                            store.group_counts(dim),
+                            {row.group: row.events for row in ndjson_rows})
+            finally:
+                store.close()
+
+
 if __name__ == "__main__":
     unittest.main()

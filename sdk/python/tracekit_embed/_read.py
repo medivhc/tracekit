@@ -48,7 +48,13 @@ from typing import (
     Union,
 )
 
-from ._display import logfmt_event, table_event, table_header, text_event
+from ._display import (
+    format_kv_value,
+    logfmt_event,
+    table_event,
+    table_header,
+    text_event,
+)
 from ._errors import ExportError, QueryError, error_value
 from ._prefilter import make_header_prefilter
 from ._schema import Level, rfc3339_ns, try_parse_level
@@ -1137,17 +1143,20 @@ def _cancel_requested(cancel: Any) -> bool:
 
 
 def _normalize_export_format(format: str) -> str:
-    if format in ("", "jsonl", "ndjson", "json"):
+    # Match EventEncoder/export_file and the CLI: trim and fold case. Keep the
+    # historical QueryError type for the source-first Reader.export path.
+    name = str(format or "").strip().lower()
+    if name in ("", "jsonl", "ndjson", "json"):
         return "jsonl"
-    if format in ("json-array", "array", "json-arr"):
+    if name in ("json-array", "array", "json-arr"):
         return "json-array"
-    if format == "csv":
+    if name == "csv":
         return "csv"
-    if format == "text":
+    if name == "text":
         return "text"
-    if format == "table":
+    if name == "table":
         return "table"
-    if format == "logfmt":
+    if name == "logfmt":
         return "logfmt"
     raise QueryError(
         'unknown export format %s '
@@ -1845,19 +1854,15 @@ def _group_key(event: Event, group_by: str) -> str:
 
 
 def _format_kv_value(value: Any) -> str:
-    if value is None:
-        return "null"
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, str):
-        if not value or any(ch in value for ch in " \t\r\n\"'=\\"):
-            return json.dumps(value, ensure_ascii=False)
-        return value
-    if isinstance(value, float):
-        return _format_number(value)
-    if isinstance(value, int):
-        return str(value)
-    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    """Render a group key exactly like Go ``internal/agg.FormatValue``.
+
+    This is shared with the text/table/logfmt renderers so ``kv:KEY`` group
+    keys keep raw JSON number tokens (``1e6`` stays ``1e6``), format programmatic
+    floats with Go's ``FormatFloat('g', -1, 64)``, quote ambiguous strings with
+    Go ``strconv.Quote`` rules, and sort/HTML-escape composite values like
+    ``encoding/json``.
+    """
+    return format_kv_value(value)
 
 
 def _nearest_rank(values: List[float], percentile: float) -> float:

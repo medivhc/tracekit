@@ -340,3 +340,30 @@ log.Printf("matched=%d written=%d bytes=%d", stats.Matched, stats.Written, stats
 go test . -run 'TestDocsAPIReferenceSurfaces|TestDocsLinkIntegrity' -count=1 -v
 go test . -run '^$' -bench '^BenchmarkEventEncoderFormats$' -benchmem -benchtime=200ms -count=3
 ```
+
+## 13. T-72-par-sdk 追加：导出格式名归一
+
+> 2026-12-21 追加；§1–§12 的 API 表与正文不变。§3/§4 中导出格式常量与
+> 别名说明由本节补充：`EventEncoder`/`Export`/`ExportFile` 的 `Format`
+> 先裁剪首尾空白再按大小写不敏感匹配，未知值仍按原始输入报告。
+
+- `normalizeExportFormat` 现在使用 `TrimSpace` + 小写匹配：
+  `""`/`jsonl`/`json`/`ndjson` → `jsonl`，
+  `json-array`/`array`/`json-arr` → `json-array`，其余 `csv`/`text`/`table`/
+  `logfmt` 原样归一；因此 `ExportOptions{Format: " CSV "}` 与
+  `ExportOptions{Format: ExportCSV}` 字节一致，Go SDK `Runtime.Export`/
+  `ExportFile` 直接继承同一规则。
+- 错误文案保留调用方原始拼写并沿用 120 字节诊断预算，例如
+  `tracekit: export: unknown format "  yaml  "`；SDK 外层仍包装为
+  `tracekitx: export:`。
+- 不改变六种格式的编码字节、CSV 列顺序、gzip/原子写、`ExportStats` 或
+  `ExportTable`/`ExportText`/`ExportLogfmt` 的流式行为；跨端用例见
+  [`docs/contract-matrix.md`](../contract-matrix.md) §22 与
+  `t71_consistency_test.go`。
+
+验证命令追加：
+
+```bash
+go test . -run 'TestT71ExportFormatNormalizationSharedByCoreAndCLI|TestExport' -count=1 -v
+go test ./sdk/go/tracekitx -run 'TestT71RuntimeExportFormatNormalization|TestRuntimeExport' -count=1 -v
+```

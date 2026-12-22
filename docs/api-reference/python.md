@@ -600,3 +600,65 @@ PYTHONPATH=sdk/python python3 -m unittest \
   sdk/python/tests/test_py_contract.py -q
 go test . -run 'TestDocsAPIReferenceSurfaces|TestDocsLinkIntegrity' -count=1 -v
 ```
+
+## 18. T-72-par-sdk 追加：导出格式名归一
+
+> 2026-12-21 追加；§1–§17 的编号、API 表与异常类型不变。§7/§11 中
+> `Reader.export` 与新式 `export`/`export_file` 的格式名归一规则由本节
+> 统一说明。
+
+- `_read._normalize_export_format`（旧式源优先 `export(source, dest)` 与
+  `Reader.export`/`Reader.export_file` 的底层路径）现在与
+  `_export.normalize_export_format`、`EventEncoder` 和 CLI 一致：先
+  `strip()` 再 `lower()`，接受 `json`/`ndjson`、`array`/`json-arr` 别名；
+  `" CSV "`、`" Json-Arr "`、`"\tText\n"` 等写法在全部 Python 导出入口
+  产生与规范名逐字节相同的结果。
+- 异常类型保持向后兼容：旧式 `Reader.export`/源优先 `export` 的未知格式
+  仍抛 `QueryError`，新式流优先 `export`/`EventEncoder`/`export_file` 仍抛
+  `ExportError`；两者文案均含 `unknown export format` 并保留原始输入
+  回显（受诊断值预算约束）。
+- 不改变 NDJSON 输出、六格式字节、CSV 列默认值、gzip/原子写或
+  `ExportStats`；回归用例新增
+  [`sdk/python/tests/test_t71_format_normalization.py`](../../sdk/python/tests/test_t71_format_normalization.py)，
+  跨端契约见 [`docs/contract-matrix.md`](../contract-matrix.md) §22。
+
+验证命令追加：
+
+```bash
+PYTHONPATH=sdk/python python3 -m unittest \
+  sdk/python/tests/test_t71_format_normalization.py \
+  sdk/python/tests/test_export.py -v
+```
+
+## 19. T-72-par-sdk 追加：`kv:KEY` 分组键与桥 kv 序列化
+
+> 2026-12-21 追加；§1–§18 的编号、API 表与输出格式不变。本节补充 §9/§10
+> 的 `kv:KEY` 组键与 `Store` 持久化 `kv` 列口径。
+
+- `Reader.aggregate_groups`、模块 `aggregate_groups` 与
+  `Store.aggregate_groups` 的 `kv:KEY` 组键统一复用
+  `_display.format_kv_value`（`_read._format_kv_value` 委托），与 Go
+  `internal/agg.FormatValue` 和 CLI 一致：
+  - 保留 JSON 原始数字词法：`1e6`、`1e-7`、`0.000001`、`1000000.0`、`1e21`
+    分别成组，不再合并成 `1000000` 或展开指数。
+  - 浮点按 Go `strconv.FormatFloat(v, 'g', -1, 64)`；字符串仅在歧义时加引号；
+    对象/数组按键排序并做 Go `encoding/json` 风格 HTML 转义；缺键仍为
+    `(missing)`，bool/null/普通整数/字符串不变。
+- `bridge.Store` 写入 SQLite `kv` 列改用 `_compact_json(event.kv)`（键排序、
+  HTML 转义、raw token 原样），`Store.group_counts("kv:KEY")` 读取时用
+  `_RawInt`/`_RawFloat` 解码，因此 Python 建库与 Go `bridge` 建库可双向互读，
+  组键与 `query --agg`/`stats --by` 一致。
+- 不改变 `Event` 公开字段、导出六格式字节、SQLite schema v1 或异常类型。
+  回归用例见 `sdk/python/tests/test_agg_hardening.py`、
+  `sdk/python/tests/test_bridge_aggregate.py` 与
+  `t71_consistency_test.go::TestT71KVGroupKeysMatchPythonAndCLI`；跨端契约见
+  [`docs/contract-matrix.md`](../contract-matrix.md) §23。
+
+验证命令追加：
+
+```bash
+PYTHONPATH=sdk/python python3 -m unittest \
+  sdk/python/tests/test_agg_hardening.py \
+  sdk/python/tests/test_bridge_aggregate.py -v
+go test . -run 'TestT71KVGroupKeysMatchPythonAndCLI' -count=1 -v
+```

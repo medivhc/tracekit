@@ -225,6 +225,7 @@ PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -t sdk/py
 PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -t sdk/python -p 'test_prefilter.py' -v
 PYTHONPATH=sdk/python python3 sdk/python/bench/bench_read.py --runs 5
 ```
+
 ## 6. T-57 复核记录：T-56 保守行级头部预筛选
 
 T-57 核对 §1.4/§2 与 `prefilter_test.go` 的测试引用、错误/统计语义及保守回退
@@ -618,3 +619,51 @@ go test ./cmd/tracekit -run 'TestTailOut|TestTailCSV|TestTailFormatsMatch|TestQu
 | gzip | `ExportOptions.Gzip` 输出标准 gzip 流 | `gzip=True` 输出标准 gzip 流 | `--gzip` 包裹 stdout 或 `--out` 文件；解压后与未压缩输出逐字节一致 | `TestQueryOutGzipFileAndStdout`、`TestBridgeQueryOutMatchesStdoutAndGzip` |
 | 失败清理 | 导出错误删除临时文件，已有目标不变 | 导出错误删除临时文件，已有目标不变 | 扫描/写入失败删除当前临时文件，已有 `--out` 目标保持原内容 | `TestQueryOutRefusesOverwriteAndPreservesTargetOnError` |
 | 计数流隔离 | 统计由返回值/回调提供 | 统计由返回值/回调提供 | `--out`/`--gzip` 不影响 `--stats`：计数行仍只写 stderr；`query --agg` 与 `bridge query --agg` 文件内容与 stdout 模式一致 | `TestQueryOutKeepsStatsOnStderr`、`TestBridgeQueryOutMatchesStdoutAndGzip` |
+
+## 22. 导出格式名归一契约（T-72-par-sdk 追加）
+
+> 2026-12-21 追加；不改写 §1–§21 的既有表格与编号。§1.1 / §19 / §20 中
+> 关于导出格式名与别名的描述由本节统一：`jsonl`/`json-array`/`csv`/`text`/
+> `table`/`logfmt` 及其别名在所有入口都先裁剪首尾空白、再按大小写不敏感
+> 匹配；错误消息仍回显调用方传入的原始值（受 120 字节诊断预算约束）。
+
+| 契约 | Go 核心 / Go SDK | Python SDK | CLI (`query` / `bridge query` / `tail`) | 共享用例 / 备注 |
+| --- | --- | --- | --- | --- |
+| 大小写与空白 | `normalizeExportFormat` 先 `TrimSpace` + `ToLower`；`NewEventEncoder`/`Export`/`ExportFile` 与 Go SDK `Runtime.Export`/`ExportFile` 共用 | `_export.normalize_export_format` 与 `_read._normalize_export_format` 均为 `strip().lower()`；`EventEncoder`/`export`/`export_file`/`Reader.export`/源优先旧式 `export(dir, dest)` 一致 | `normalizeQueryFormat` 与 `normalizeTailFormat` 已为 `TrimSpace` + 小写；`query`/`bridge query`/`tail` 的 `--format` 一致 | `t71_consistency_test.go`、`sdk/go/tracekitx/t71_consistency_test.go`、`sdk/python/tests/test_t71_format_normalization.py` |
+| 别名集合 | `json`/`ndjson`→`jsonl`，`array`/`json-arr`→`json-array`；`csv`/`text`/`table`/`logfmt` 原样 | 同左；旧式 `Reader.export` 也接受全部别名与混合大小写/空白 | `query`/`bridge query` 同左；`tail` 额外接受 `raw`，仍拒绝 `json-array` | Go/Python/CLI 对 `" JSON "`、`" Json-Arr "`、`" CSV "`、`"\tText\n"`、`" TABLE "`、`"logFMT"`、`" NDJSON "` 输出逐字节一致 |
+| 错误语义 | 未知格式返回 `tracekit: export: unknown format <原始值>`（SDK 包装为 `tracekitx: export:`） | 旧式 `Reader.export` 保持 `QueryError`，新式 `export`/`EventEncoder` 保持 `ExportError`；文案均含 `unknown export format` 与原始值 | 参数校验在扫描/开库/写表头前失败：退出码 `1`、stdout 为空、stderr 带 `tracekit <cmd>:` 前缀 | `t71_consistency_test.go` 对照 core/CLI；Python 用例外同时断言 `QueryError`/`ExportError` 保留 `"  yaml  "` 回显 |
+| 顶层帮助 | SDK 文档说明格式常量与别名 | Python 文档说明各导出入口同一归一规则 | `tracekit --help` 的 `--format` 列出六格式与别名并注明大小写不敏感；`--kv` 补齐 `k<=n`/`k>n`/`k<n`/`!k` | `TestT71TopLevelUsageListsFullKVAndFormats` |
+| 兼容性 | NDJSON `v:1`、SQLite schema v1、CSV 默认八列、`ExportStats`、gzip/原子写、`tail` 默认 `raw` 与 follow/轮转语义不变 | 同左；公开导出符号与异常类型不变 | 同左；CLI 既有格式输出与退出码不变 | 全量 `go test ./... -count=1` 与 Python 408 用例 |
+
+验证命令追加：
+
+```bash
+go test . -run 'TestT71' -count=1 -v
+go test ./sdk/go/tracekitx -run 'TestT71' -count=1 -v
+PYTHONPATH=sdk/python python3 -m unittest sdk/python/tests/test_t71_format_normalization.py -v
+```
+
+
+## 23. `kv:KEY` 分组键与桥 kv 存储对齐（T-72-par-sdk 追加）
+
+> 2026-12-21 追加；不改写 §1–§22。Go `internal/agg.FormatValue` 是
+> `kv:KEY` 组键与文本/logfmt 渲染的权威规则；本节补充 §1.1 与相关聚合/
+> 桥章节的 Python 侧口径，修正 Python 旧实现把 `1e6` 与 `1000000.0` 合并为
+> `1000000`、展开指数以及桥 `kv` 列键序/转义与 Go 不同的问题。
+
+| 契约 | Go 核心 / Go SDK | Python SDK | CLI (`query` / `bridge query` / `stats --by`) | 共享用例 / 备注 |
+| --- | --- | --- | --- | --- |
+| 原始数字词法 | `DecodeLine` 使用 `json.Number`，`FormatValue` 原样返回 token | `decode_line` 用 `_RawInt`/`_RawFloat`；`_format_kv_value` 复用 `_display.format_kv_value` 原样返回 token | 与 Go 同一 `FormatValue` | `test_group_by_kv_preserves_raw_numbers_and_composites` 锁定 `1e6`、`1e-7`、`0.000001`、`1000000.0`、`0.5`、`123456.789`、`1e21` 各自独立成组 |
+| 浮点/字符串/复合值 | `strconv.FormatFloat('g', -1, 64)`；字符串仅在空白/引号/等号等歧义时加引号；对象/数组 `json.Marshal` 排序键并 HTML 转义（`<`→`\u003c`） | `_go_format_float`/`quote_if_ambiguous`/`_compact_json` 与 Go 对齐；`{"b":2,"a":"<x>"}` 渲染为 `{"a":"\u003cx\u003e","b":2}` | 与 Go 同一编码器/渲染器 | 上述 Python 用例与 `TestT71KVGroupKeysMatchPythonAndCLI` 对照 CLI `--agg count --group-by kv:...` 字节 |
+| 桥 kv 存储 | Go `bridge` 以 `json.Marshal(event.KV)` 写 `kv` 列（键排序、HTML 转义、`json.Number` 原样） | `_flush_batch` 改用 `_compact_json(event.kv)`；`group_counts` 读取时以 `_RawInt`/`_RawFloat` 解码 | CLI `bridge sync` 与 `bridge query --agg` 读取同一 `kv` 列 | `TestT71KVGroupKeysMatchPythonAndCLI` 校验 Python 建库→Go `GroupCounts` 与 Go 建库→Python `aggregate_groups`/`group_counts` 双向一致 |
+| 聚合与统计入口 | `agg.GroupKey`/`agg.KVGroupKey`/`FormatValue` | `Reader.aggregate_groups`、模块 `aggregate_groups`、`Store.aggregate_groups`、`Store.group_counts` 均走同一 `_format_kv_value` | `query --agg --group-by kv:KEY`、`bridge query --agg --group-by kv:KEY`、`stats --by kv:KEY` | `test_bridge_aggregate.py::BridgeKVGroupKeyTest` 对照 NDJSON 与桥输出 |
+| 兼容性 | NDJSON `v:1`、SQLite schema v1、`kv` 列 schema 不变 | 只修正分歧输出；缺键仍为 `(missing)`、bool/null/普通字符串语义不变 | 输出字节不变 | 全量 `go test ./... -count=1` 与 Python 408 用例 |
+
+验证命令追加：
+
+```bash
+go test . -run 'TestT71KVGroupKeysMatchPythonAndCLI' -count=1 -v
+PYTHONPATH=sdk/python python3 -m unittest \
+  sdk/python/tests/test_agg_hardening.py \
+  sdk/python/tests/test_bridge_aggregate.py -v
+```

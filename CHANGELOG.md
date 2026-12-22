@@ -26,6 +26,24 @@ version and remains `1`.
   校验、follow 正常停止原子提交与 gzip 跟随、帮助文本；未改变默认 `tail`
   跟随/轮转/截断/回涨语义、`query`/`bridge query` 输出、NDJSON `v:1`、
   SQLite schema v1、SDK API 或 `baseline.json`。
+- 导出格式名跨端归一（T-72-par-sdk）：`tracekit.Export`/`ExportFile`/`NewEventEncoder`
+  与 Go SDK `Runtime.Export`/`ExportFile` 的 `Format`，以及 Python 旧式
+  `Reader.export`/源优先 `export(dir, dest)` 的 `format`，现与 CLI
+  `query`/`bridge query`/`tail` 和新式 Python `export`/`export_file`/
+  `EventEncoder` 一致：先裁剪首尾空白再按大小写不敏感匹配
+  `jsonl`/`json-array`/`csv`/`text`/`table`/`logfmt` 及 `json`/`ndjson`/
+  `array`/`json-arr` 别名；未知格式仍保留原始输入回显（Python 旧式路径继续
+  抛 `QueryError`，其余抛 `ExportError`，Go 核心/SDK 保持原有前缀与 120 字节
+  诊断预算）。同步补齐 `tracekit --help` 顶层用法：Query `--format` 列出
+  六格式、别名与大小写说明，Selection `--kv` 补齐 `k<=n`/`k>n`/`k<n`/`!k`。
+  新增 `t71_consistency_test.go`、
+  `sdk/go/tracekitx/t71_consistency_test.go` 与
+  `sdk/python/tests/test_t71_format_normalization.py` 覆盖 core/Go SDK/
+  Python 五条导出路径/CLI 逐字节一致与早期错误；本次不改 NDJSON `v:1`、
+  SQLite schema v1、CSV 默认八列、gzip/原子写、`tail` 默认 `raw` 与既有
+  公开 API，文档追加 `docs/contract-matrix.md` §22、
+  `docs/api-reference/{cli,core,python}.md` 顺延节、`docs/ROADMAP.md` §22 与
+  `docs/acceptance/t72-par-sdk.md`。
 - `tail` 流式 CSV 输出与列选择（T-70）：`tracekit tail --format csv` 接受
   与 `query --format csv` 相同的输出编码，流式写出一次表头后逐事件写行；
   `--columns LIST` 复用 `query`/`bridge query` 的列选择标志与校验（逗号分隔、
@@ -449,6 +467,24 @@ version and remains `1`.
   将 Darwin `ru_maxrss` 从字节归一化为 KiB，补齐
   `platform_paths_darwin_test.go`、`xplat_matrix_test.go` 与
   `docs/PLATFORMS.md` / README 的 macOS 说明。
+
+- Python `kv:KEY` 分组键与桥 kv 存储对齐（T-72-par-sdk）：`sdk/python/tracekit_embed/_read.py`
+  的 `_format_kv_value` 改为复用 `_display.format_kv_value`，使 NDJSON `Reader`
+  与 `Reader.aggregate_groups`、`Store.aggregate_groups` 的 `kv:KEY` 组键与 Go
+  `internal/agg.FormatValue`/CLI 一致：保留 `1e6`、`1e-7`、`1000000.0`、
+  `1e21` 等原始 JSON 数字词法，浮点按 Go `FormatFloat('g', -1, 64)` 渲染，
+  字符串按 Go 规则仅在歧义时加引号，对象/数组按 Go `encoding/json` 排序键并
+  HTML 转义。`bridge.Store._flush_batch` 写 SQLite `kv` 列改用
+  `_compact_json`（键排序、HTML 转义、保留 raw token），`group_counts` 解码
+  持久化 kv 时保留 `_RawInt`/`_RawFloat`，因此 Python 建库→Go
+  `bridge.Store.GroupCounts` 读库与 Go 建库→Python 读库的组键均逐字节一致。
+  新增 `sdk/python/tests/test_agg_hardening.py`、
+  `sdk/python/tests/test_bridge_aggregate.py` 与
+  `t71_consistency_test.go::TestT71KVGroupKeysMatchPythonAndCLI` 覆盖 CLI、
+  `Reader`、`aggregate_groups` 与双向 bridge；不改 NDJSON `v:1`、SQLite
+  schema v1 或既有输出格式。文档追加 `docs/contract-matrix.md` §23、
+  `docs/api-reference/python.md` §19、`docs/ROADMAP.md` §23 及验收记录
+  `docs/acceptance/t72-par-sdk.md` §6。
 
 ### Fixed
 

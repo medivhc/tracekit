@@ -386,6 +386,7 @@ NDJSON `v:1`、公开 API、输出/统计语义与 `baseline.json` 不变。
 - 不改写 T-56 Go 预筛选实现，不改变 Go/Python 写端字段顺序。
 - 不预筛仅 `kv` 过滤（需要完整解码 `kv`），不新增公开 API 或统计字段。
 - 不更新 `baseline.json`，不把绝对耗时设为 CI 阈值。
+
 ## 5. T-57 迭代：T-56 预筛选文档/契约矩阵复核与独立微基准
 
 > **T-57 `Scan` 保守行级头部预筛选文档/契约矩阵复核与基准（2026-12-20）**：
@@ -908,6 +909,7 @@ T-66 只做文档层收口：
 - 不新增运行时功能、不修 bug、不改 CLI/Go/Python 的行为或错误文案。
 - 不重跑或改写 §1–§51 的历史基准数字，不新增性能门槛，不更新 `baseline.json`。
 - 不合并、不改写或重新编号既有章节；不触碰发布流程与 tag。
+
 ## 17. T-66 迭代：`tail --last` 初始快照回看窗口（2026-12-21 追加）
 
 **目标版本**：v0.5.x（CLI 加法，不改变运行时、SDK、NDJSON 与 SQLite schema）。
@@ -1312,3 +1314,75 @@ SDK 侧已有 `ExportFile`/`export_file`（临时文件 + 原子 rename、覆盖
 - 不新增 CSV 列裁剪、进度回调或上下文取消等 SDK 专有选项；不改变六格式
   编码、聚合模式或错误文案。
 - 不改 Go/Python SDK 的导出实现，不更新 `baseline.json`，不新增性能门槛。
+
+## 22. T-72-par-sdk 迭代：Go/Python SDK 与 CLI 导出格式名一致性审计（2026-12-21 追加）
+
+> 2026-12-21 追加；§1–§21 的编号与既有交付不变。基线
+> `origin/main@4b4124d`。本节记录 T-72-par-sdk 并行 SDK/文档线的审计发现、修复与
+> 回归证据。
+
+- **审计发现 1（行为漂移）**：CLI `normalizeQueryFormat`/`normalizeTailFormat`
+  与 Python 新式 `_export.normalize_export_format`/`EventEncoder` 已对格式名
+  做 `trim` + 小写归一，但 Go 核心 `normalizeExportFormat`（Go SDK
+  `ExportOptions.Format` 的底层）与 Python 旧式 `_read._normalize_export_format`
+  （`Reader.export` 与源优先 `export(dir, dest)`）只接受精确小写；同一个
+  `" CSV "` / `"JSON"` 在 CLI/Python 流式导出可用却在 Go SDK 或
+  `Reader.export` 报错。
+- **审计发现 2（帮助漂移）**：顶层 `tracekit --help` 的 Query `--format`
+  只列 `jsonl/text/table/logfmt`，漏掉 `json-array`/`csv`、别名与大小写
+  说明；Selection `--kv` 漏掉 `k<=n`/`k>n`/`k<n`/`!k`，与
+  `tracekit query --help` 不一致。
+- **修复**：`export.go` 的 `normalizeExportFormat` 与
+  `sdk/python/tracekit_embed/_read.py` 的 `_normalize_export_format` 统一为
+  `trim` + 小写匹配（错误保留原始值回显，Python 旧式路径保留 `QueryError`
+  类型）；`cmd/tracekit/main.go` 顶层 usage 补齐六格式/别名/大小写与完整
+  `--kv` 语法。NDJSON `v:1`、SQLite schema v1、CSV 默认八列、gzip/原子写、
+  `tail` 默认 `raw` 与 SDK 公开签名均不变。
+- **测试**：新增 [`t71_consistency_test.go`](../t71_consistency_test.go)
+  （core/CLI 格式归一逐字节一致 + 原始错误回显 + 顶层帮助）、
+  [`sdk/go/tracekitx/t71_consistency_test.go`](../sdk/go/tracekitx/t71_consistency_test.go)
+  与 [`sdk/python/tests/test_t71_format_normalization.py`](../sdk/python/tests/test_t71_format_normalization.py)
+  （旧式/新式 `export`、`Reader.export`、`EventEncoder`、`export_file` 五条
+  路径）。
+- **验证**：`go build ./... && go vet ./... && go test ./... -count=1` 全绿
+  （host load average 8.72/16.11/15.29 下仍全部 `ok`）；
+  `PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -t sdk/python -q`
+  为 408 tests OK（skipped=23）。文档追加
+  [`docs/contract-matrix.md`](contract-matrix.md) §22、
+  [`docs/api-reference/cli.md`](api-reference/cli.md) §20、
+  [`docs/api-reference/core.md`](api-reference/core.md) §13、
+  [`docs/api-reference/python.md`](api-reference/python.md) §18 与验收记录
+  [`docs/acceptance/t72-par-sdk.md`](acceptance/t72-par-sdk.md)。
+
+## 23. T-72-par-sdk 补充：`kv:KEY` 分组键与桥 kv 存储对齐（2026-12-21 追加）
+
+> 2026-12-21 追加；§1–§22 的编号与既有交付不变，基线
+> `origin/main@4b4124d`。本节记录 T-72-par-sdk 审计中发现的 Python 分组键/桥存储
+> 一致性缺陷与修复。
+
+- **审计发现**：`sdk/python/tracekit_embed/_read.py` 的 `_format_kv_value`
+  只做 Python `json.loads` 后的值格式化，丢失 `_RawInt`/`_RawFloat` 原始
+  数字词法，浮点也与 Go `FormatFloat('g', -1, 64)` 不同；实际表现为 CLI
+  `query --agg count --group-by kv:ratio` 保留 `1e6`/`1e-7`/`1000000.0`/
+  `1e21` 等 token，而 Python `Reader.aggregate_groups` 把 `1e6` 与
+  `1000000.0` 合并为 `1000000`、把 `1e-7` 展开为 `0.0000001`、`1e21` 展开
+  为 `1000000000000000000000`。`bridge.Store.aggregate_groups` 同受影响；
+  `_flush_batch` 另用 `json.dumps` 写 `kv` 列（键序/HTML 转义与 Go
+  `json.Marshal` 不同），`group_counts` 解码时也丢失 raw token。
+- **修复**：`_read._format_kv_value` 委托 `_display.format_kv_value`；
+  `bridge.Store._flush_batch` 用 `_compact_json` 写 `kv` 列；
+  `bridge.Store.group_counts` 用 `_RawInt`/`_RawFloat` 解码持久化 kv。
+  NDJSON `v:1`、SQLite schema v1、六格式导出字节与既有 API 不变。
+- **测试**：`sdk/python/tests/test_agg_hardening.py` 新增 raw token 与复合值
+  组键用例；`sdk/python/tests/test_bridge_aggregate.py` 新增
+  `BridgeKVGroupKeyTest` 对照 NDJSON/桥聚合/`group_counts`；
+  `t71_consistency_test.go` 新增 `TestT71KVGroupKeysMatchPythonAndCLI` 覆盖
+  CLI、Python Reader/桥与 Go 桥双向读写。
+- **验证**：`go build ./... && go vet ./... && go test ./... -count=1` 全绿
+  （host load average 20.23/16.44/15.39 下，根包 14.327s、`bridge` 13.392s、
+  `cmd/tracekit` 2.671s、`sdk/go/tracekitx` 0.903s）；
+  `PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -t sdk/python -q`
+  为 `Ran 408 tests`、`OK (skipped=23)`。文档追加
+  [`docs/contract-matrix.md`](contract-matrix.md) §23、
+  [`docs/api-reference/python.md`](api-reference/python.md) §19 与
+  [`docs/acceptance/t72-par-sdk.md`](acceptance/t72-par-sdk.md) §6。

@@ -326,7 +326,9 @@ func (c *countingWriter) Write(p []byte) (int, error) {
 }
 
 func normalizeExportFormat(format string) (string, error) {
-	switch format {
+	// Match the CLI and Python SDK: names and aliases are trimmed and compared
+	// case-insensitively, while errors still echo the caller's original value.
+	switch strings.ToLower(strings.TrimSpace(format)) {
 	case "", "jsonl", "ndjson", "json":
 		return ExportJSONL, nil
 	case "json-array", "array", "json-arr":

@@ -546,6 +546,7 @@ go test . -run 'TestDocsAPIReferenceSurfaces|TestDocsLinkIntegrity' -count=1 -v
   `1`、stdout 为空失败。
 
 ```bash
+
 # 先看最近 1 小时的 warn+，有界快照后退出
 tracekit tail --dir ./traces --last 1h --level warn -n 5 --follow=false
 
@@ -589,6 +590,7 @@ go test ./cmd/tracekit -run 'TestTailLast|TestTailShorthandNoFollow|TestCLIExitC
 示例：
 
 ```bash
+
 # 原子落盘 + gzip；解压后与直接输出 stdout 相同
 tracekit query --dir ./traces --level error --format jsonl \
   --gzip --out ./errors.ndjson.gz
@@ -644,6 +646,7 @@ tracekit bridge query --db ./trace.db --agg count --group-by level \
 示例：
 
 ```bash
+
 # 只导出需要的列，并按给定顺序排列
 tracekit query --dir ./traces --event 'http.*' --format csv \
   --columns ts,level,event,kv > http.csv
@@ -699,6 +702,7 @@ go test ./cmd/tracekit -run 'TestQueryCSVColumns|TestBridgeQueryCSVColumns|TestC
 示例：
 
 ```bash
+
 # 快照只看所需列并保持顺序
 tracekit tail --dir ./traces --follow=false -n 20 --format csv \
   --columns ts,level,event,kv > recent.csv
@@ -751,6 +755,7 @@ go test ./cmd/tracekit -run 'TestTailCSV|TestTailFormatsMatch|TestTailFormatVali
 示例：
 
 ```bash
+
 # 有界 CSV 快照原子落盘 + gzip
 tracekit tail --dir ./traces --follow=false -n 100 --level warn   --format csv --columns ts,level,event,kv   --gzip --out ./recent-warnings.csv.gz
 
@@ -796,6 +801,7 @@ go test ./cmd/tracekit -run 'TestTailOut|TestTailCSV|TestTailFormatsMatch' -coun
 示例：
 
 ```bash
+
 # 原子落盘 + gzip；解压后与直接输出 stdout 相同
 tracekit query --dir ./traces --level error --format jsonl \
   --gzip --out ./errors.ndjson.gz
@@ -810,4 +816,29 @@ tracekit query --dir ./traces --agg p95 --agg-field dur --group-by event \
 # 桥查询复用同一输出目标；--stats 计数仍留在 stderr
 tracekit bridge query --db ./trace.db --agg count --group-by level \
   --stats --out ./counts.jsonl
+
+## 20. 导出格式名大小写与空白归一（T-72-par-sdk 追加）
+
+> 2026-12-21 追加；§1–§19 的编号、正文与默认输出不变。§4 的 `--format`
+> 与 §18 的 `tail --format csv` 由本节补充统一归一规则：`--format` 的格式
+> 名及别名先裁剪首尾空白再按大小写不敏感匹配，与 Go 核心/SDK 和 Python
+> SDK 的全部导出入口一致；未知格式仍在扫描/开库/写表头前失败（退出码 `1`、
+> stdout 为空，错误回显原始输入）。
+
+- **统一入口**：`query`、`bridge query`、`tail` 分别复用
+  `normalizeQueryFormat`/`normalizeTailFormat`；`--format ' CSV '`、
+  `--format JSON`、`--format Json-Arr`、`--format NDJSON` 与规范名输出
+  逐字节一致；`tail` 仍额外支持 `raw` 并拒绝 `json-array`。
+- **顶层帮助同步**：`tracekit --help` 的 Query flags 现在列出
+  `jsonl|json-array|csv|text|table|logfmt`、`json/ndjson` 与
+  `array/json-arr` 别名及大小写不敏感说明；Selection flags 的 `--kv`
+  同步补齐 `k<=n`、`k>n`、`k<n` 与 `!k`，与 `tracekit query --help` 一致。
+- **向后兼容**：默认格式、别名语义、六格式字节、CSV 列选择、`--out`/
+  `--gzip`、`--agg` 与 `tail` 流式行为不变。
+
+验证命令追加：
+
+```bash
+go test ./cmd/tracekit -run 'TestT71|TestBridgeQueryFormatsMatchQueryOutput|TestTailFormatsMatchQueryOutput' -count=1 -v
+go test . -run 'TestT71ExportFormatNormalizationSharedByCoreAndCLI|TestT71TopLevelUsageListsFullKVAndFormats' -count=1 -v
 ```

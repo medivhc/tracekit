@@ -86,7 +86,8 @@ Selection flags (query/stats/tail):
   --parent ID        match parent span id
   --event NAME       exact event name or glob (e.g. "span.*", "*drop*")
   --kv FILTER        field filter, repeatable:
-                       k=v | k!=v | k~substr | k!~substr | k>=n | k exists
+                       k=v | k!=v | k~substr | k!~substr | k>=n | k<=n |
+                       k>n | k<n | k exists | !k
   --since TIME       RFC3339, date, Unix, or relative (10m, 1h30m)
   --until TIME       inclusive upper bound
   --last D           shorthand for --since now-D --until now
@@ -101,10 +102,11 @@ Index flags:
 
 Query flags:
   --limit N          stop after N matches
-  --format FORMAT    jsonl (default; one event per line, pipe-friendly)
-                     text (aligned, human-readable), table (fixed-width
-                     columns with a header), or logfmt (one line of key=value
-                     pairs, grep/awk-friendly)
+  --format FORMAT    jsonl (default; one event per line, pipe-friendly),
+                     json-array, csv, text (aligned, human-readable), table
+                     (fixed-width columns with a header), or logfmt (one
+                     line of key=value pairs, grep/awk-friendly); aliases
+                     json/ndjson and array/json-arr; case-insensitive
   --stats            write one JSON line of scan counters to stderr
   --agg MODE         aggregate: count|sum|avg|p50|p90|p95|p99 (default field dur)
   --agg-field KEY    numeric field for sum|avg|percentiles (default dur)

@@ -172,6 +172,7 @@ nav:
       - 产品视角验收: product-acceptance.md
       - T-66 文档并行线验收记录: acceptance/t66-par-docs.md
       - T-67 测试稳定性并行线验收记录: acceptance/t67-par-flake.md
+      - T-72-par-sdk 并行 SDK/文档线验收记录: acceptance/t72-par-sdk.md
       - T-15 CLI UX: t15-cli-ux.md
   - 发布:
       - 发布流程: releasing.md

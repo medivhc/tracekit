@@ -32,9 +32,12 @@ import time
 from dataclasses import dataclass, field as _dc_field
 from typing import Any, BinaryIO, Dict, Iterator, List, Optional, Sequence, Tuple, Union
 
+from ._display import _compact_json as _compact_kv_json
 from ._errors import BridgeError, QueryError
 from ._read import (
     MAX_LINE_BYTES,
+    _RawFloat,
+    _RawInt,
     AggResult,
     Event,
     QueryFilter,
@@ -504,9 +507,10 @@ class Store:
         try:
             conn.execute("BEGIN")
             for line_offset, row_line_no, event, _raw in batch:
-                kv_text = json.dumps(
-                    event.kv, ensure_ascii=False, separators=(",", ":")
-                )
+                # Match Go's json.Marshal(event.KV): sorted object keys,
+                # HTML escaping and raw json.Number tokens preserved verbatim
+                # so kv:KEY group keys stay identical across both bridges.
+                kv_text = _compact_kv_json(event.kv)
                 cursor = conn.execute(
                     """INSERT OR IGNORE INTO events
                        (ts_ns, level, level_name, trace, span, parent, event,
@@ -999,7 +1003,11 @@ class Store:
                 key = dim[3:]
                 counts: Dict[str, int] = {}
                 for (text,) in conn.execute("SELECT kv FROM events"):
-                    kv = json.loads(text) if text else {}
+                    kv = (
+                        json.loads(
+                            text, parse_int=_RawInt, parse_float=_RawFloat)
+                        if text else {}
+                    )
                     if not isinstance(kv, dict):
                         kv = {}
                     group = _format_kv_value(kv[key]) if key in kv else "(missing)"
