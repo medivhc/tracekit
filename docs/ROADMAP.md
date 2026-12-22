@@ -1042,7 +1042,6 @@ SDK 侧已有 `ExportFile`/`export_file`（临时文件 + 原子 rename、覆盖
   编码、聚合模式或错误文案。
 - 不改 Go/Python SDK 的导出实现，不更新 `baseline.json`，不新增性能门槛。
 
-
 ## 19. T-69 迭代：CLI CSV 列选择（`query`/`bridge query`）（2026-12-21 追加）
 
 **目标版本**：v0.5.x（CLI 加法，不改变默认输出、SDK、NDJSON 与 SQLite schema）。
@@ -1106,7 +1105,6 @@ SDK 的流式导出已有 `ExportOptions.Columns`（Go）与 `columns=`（Python
   与 `stats`/`index`/`bridge sync/stats/prune/info`。
 - 不修改核心 `EventEncoder`/`Export`、Python SDK 导出实现，不更新
   `baseline.json`，不新增性能门槛。
-
 
 ## 20. T-70 迭代：`tail` 流式 CSV 与列选择（2026-12-21 追加）
 
@@ -1304,6 +1302,16 @@ SDK 侧已有 `ExportFile`/`export_file`（临时文件 + 原子 rename、覆盖
 - 安全性：未加 `--force` 不覆盖已有文件；空路径、`--out=-`、无 `--out` 的
   `--force` 在扫描/开库前报错；扫描或写入失败时临时文件被清理、已有目标保持
   原内容。
+- 回归：`go build ./...`、`go vet ./...`、`go test ./... -count=1`、
+  Python `unittest discover` 与 `./scripts/verify-docs.sh` 全绿。
+
+### 22.4 非目标
+
+- 不改 `tail`（持续流仍逐个输出，不新增 `--out`/`--gzip` 容器参数）、
+  `stats`/`index` 或 `bridge sync/prune/stats/info`。
+- 不新增 CSV 列裁剪、进度回调或上下文取消等 SDK 专有选项；不改变六格式
+  编码、聚合模式或错误文案。
+- 不改 Go/Python SDK 的导出实现，不更新 `baseline.json`，不新增性能门槛。
 
 ## 22. T-72 迭代：`stats` / `bridge stats` 原子输出与 gzip（2026-12-21 追加）
 
@@ -1354,11 +1362,12 @@ T-67/T-71 让 `query`、`bridge query` 与 `tail` 共享原子 `--out`、覆盖�
 
 ### 22.4 非目标
 
-- 不改 `tail`（持续流仍逐个输出，不新增 `--out`/`--gzip` 容器参数）、
-  `stats`/`index` 或 `bridge sync/prune/stats/info`。
-- 不新增 CSV 列裁剪、进度回调或上下文取消等 SDK 专有选项；不改变六格式
-  编码、聚合模式或错误文案。
-- 不改 Go/Python SDK 的导出实现，不更新 `baseline.json`，不新增性能门槛。
+- 不新增 `stats` 的 CSV/列选择或 `--agg`，不改变 `stats --by` 维度集与 JSON
+  字段，不改变 `bridge stats` 默认 `--by event` 行形状。
+- 不修改 `query`/`bridge query`/`tail` 的输出参数与行为，不改 `index`、
+  `bridge sync|prune|info` 的参数。
+- 不修改核心 `EventEncoder`/`Export`/SDK 导出实现，不更新 `baseline.json`，
+  不新增性能门槛。
 
 ## 22. T-72-par-sdk 迭代：Go/Python SDK 与 CLI 导出格式名一致性审计（2026-12-21 追加）
 
@@ -1431,9 +1440,3 @@ T-67/T-71 让 `query`、`bridge query` 与 `tail` 共享原子 `--out`、覆盖�
   [`docs/contract-matrix.md`](contract-matrix.md) §23、
   [`docs/api-reference/python.md`](api-reference/python.md) §19 与
   [`docs/acceptance/t72-par-sdk.md`](acceptance/t72-par-sdk.md) §6。
-- 不新增 `stats` 的 CSV/列选择或 `--agg`，不改变 `stats --by` 维度集与 JSON
-  字段，不改变 `bridge stats` 默认 `--by event` 行形状。
-- 不修改 `query`/`bridge query`/`tail` 的输出参数与行为，不改 `index`、
-  `bridge sync|prune|info` 的参数。
-- 不修改核心 `EventEncoder`/`Export`/SDK 导出实现，不更新 `baseline.json`，
-  不新增性能门槛。

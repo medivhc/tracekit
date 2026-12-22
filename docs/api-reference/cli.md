@@ -842,6 +842,24 @@ tracekit query --dir ./traces --agg p95 --agg-field dur --group-by event \
 tracekit bridge query --db ./trace.db --agg count --group-by level \
   --stats --out ./counts.jsonl
 
+# 文本汇总原子落盘并压缩
+tracekit stats --dir ./traces --by kv:queue --top 0   --gzip --out ./stats.txt.gz
+
+# JSON 汇总原子替换已有文件
+tracekit stats --dir ./traces --json --out ./stats.json --force
+
+# 历史库统计同样支持 --out/--gzip/--force
+tracekit bridge stats --db ./trace.db --by parent --top 0   --json --gzip --out ./bridge-stats.json.gz
+```
+
+验证命令追加：
+
+```bash
+go test ./cmd/tracekit -run 'TestT71|TestBridgeQueryFormatsMatchQueryOutput|TestTailFormatsMatchQueryOutput' -count=1 -v
+go test . -run 'TestT71ExportFormatNormalizationSharedByCoreAndCLI|TestT71TopLevelUsageListsFullKVAndFormats' -count=1 -v
+go test ./cmd/tracekit -run 'TestStatsOut|TestStatsBy|TestBridgeStats' -count=1 -v
+```
+
 ## 20. 导出格式名大小写与空白归一（T-72-par-sdk 追加）
 
 > 2026-12-21 追加；§1–§19 的编号、正文与默认输出不变。§4 的 `--format`
@@ -860,21 +878,3 @@ tracekit bridge query --db ./trace.db --agg count --group-by level \
   同步补齐 `k<=n`、`k>n`、`k<n` 与 `!k`，与 `tracekit query --help` 一致。
 - **向后兼容**：默认格式、别名语义、六格式字节、CSV 列选择、`--out`/
   `--gzip`、`--agg` 与 `tail` 流式行为不变。
-
-# 文本汇总原子落盘并压缩
-tracekit stats --dir ./traces --by kv:queue --top 0   --gzip --out ./stats.txt.gz
-
-# JSON 汇总原子替换已有文件
-tracekit stats --dir ./traces --json --out ./stats.json --force
-
-# 历史库统计同样支持 --out/--gzip/--force
-tracekit bridge stats --db ./trace.db --by parent --top 0   --json --gzip --out ./bridge-stats.json.gz
-```
-
-验证命令追加：
-
-```bash
-go test ./cmd/tracekit -run 'TestT71|TestBridgeQueryFormatsMatchQueryOutput|TestTailFormatsMatchQueryOutput' -count=1 -v
-go test . -run 'TestT71ExportFormatNormalizationSharedByCoreAndCLI|TestT71TopLevelUsageListsFullKVAndFormats' -count=1 -v
-go test ./cmd/tracekit -run 'TestStatsOut|TestStatsBy|TestBridgeStats' -count=1 -v
-```
