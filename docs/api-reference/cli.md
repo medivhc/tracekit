@@ -798,6 +798,31 @@ go test ./cmd/tracekit -run 'TestTailOut|TestTailCSV|TestTailFormatsMatch' -coun
 `tail` 的输出参数见 §19（T-71）；`stats`、`index` 与
 `bridge sync/stats/prune/info` 不接受这三个标志。
 
+## 20. `stats` 原子输出与 gzip（T-72 追加）
+
+> 2026-12-21 追加；§1–§19 的编号、正文与默认输出不变。§18/§19 中
+> `stats` 不接受 `--out`/`--gzip`/`--force` 以及 `bridge stats` 不在范围内的
+> 描述属于当时能力，现由本节补充：`tracekit stats` 与 `tracekit bridge stats`
+> 都接受同一组输出参数。
+
+| 参数 | 取值 | 说明 |
+| --- | --- | --- |
+| `--out FILE` | 文件路径 | 把本来写 stdout 的同一份 stats 输出（文本或 `--json`）写到 `FILE`，stdout 为空；自动创建父目录；成功后原子提交 |
+| `--gzip` | 布尔 | 用标准 gzip 流包裹输出；可与 `--out` 组合，也可单独压缩 stdout 供管道消费 |
+| `--force` | 布尔 | 允许 `--out` 替换已存在文件；必须与 `--out` 一起使用 |
+
+- **字节一致**：`stats --out FILE`（含 `--by`、`--top`、`--json` 与全部过滤/
+  索引参数）和 `bridge stats --out FILE`（含 `--by`、`--top`、`--json`）写出的
+  文件与不带 `--out` 的 stdout 模式逐字节相同；`--gzip` 解压后同样是这份字节。
+- **原子与覆盖**：`--out` 写目标目录内 `.NAME.tmp-*` 临时文件，全部成功后才
+  `chmod 0644` 并原子 rename；未加 `--force` 时已有目标报
+  `--out: "FILE" exists (use --force to replace it)`。空白路径、`--out=-` 与无
+  `--out` 的 `--force` 在扫描/打开数据库前失败（退出码 `1`、stdout 为空）。
+  来源缺失、坏行、缺库或写入失败会清理临时文件，已有目标保持原内容且不新建目标。
+- **范围**：`stats` 仍不提供 CSV/列选择与 `--agg`；`bridge stats` 仍不改变
+  默认 `--by event` 文本行与 JSON 形状。`index`、`bridge sync|prune|info`
+  不接受这三个参数。
+
 示例：
 
 ```bash
@@ -836,9 +861,20 @@ tracekit bridge query --db ./trace.db --agg count --group-by level \
 - **向后兼容**：默认格式、别名语义、六格式字节、CSV 列选择、`--out`/
   `--gzip`、`--agg` 与 `tail` 流式行为不变。
 
+# 文本汇总原子落盘并压缩
+tracekit stats --dir ./traces --by kv:queue --top 0   --gzip --out ./stats.txt.gz
+
+# JSON 汇总原子替换已有文件
+tracekit stats --dir ./traces --json --out ./stats.json --force
+
+# 历史库统计同样支持 --out/--gzip/--force
+tracekit bridge stats --db ./trace.db --by parent --top 0   --json --gzip --out ./bridge-stats.json.gz
+```
+
 验证命令追加：
 
 ```bash
 go test ./cmd/tracekit -run 'TestT71|TestBridgeQueryFormatsMatchQueryOutput|TestTailFormatsMatchQueryOutput' -count=1 -v
 go test . -run 'TestT71ExportFormatNormalizationSharedByCoreAndCLI|TestT71TopLevelUsageListsFullKVAndFormats' -count=1 -v
+go test ./cmd/tracekit -run 'TestStatsOut|TestStatsBy|TestBridgeStats' -count=1 -v
 ```

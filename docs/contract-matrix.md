@@ -659,6 +659,21 @@ PYTHONPATH=sdk/python python3 -m unittest sdk/python/tests/test_t71_format_norma
 | 聚合与统计入口 | `agg.GroupKey`/`agg.KVGroupKey`/`FormatValue` | `Reader.aggregate_groups`、模块 `aggregate_groups`、`Store.aggregate_groups`、`Store.group_counts` 均走同一 `_format_kv_value` | `query --agg --group-by kv:KEY`、`bridge query --agg --group-by kv:KEY`、`stats --by kv:KEY` | `test_bridge_aggregate.py::BridgeKVGroupKeyTest` 对照 NDJSON 与桥输出 |
 | 兼容性 | NDJSON `v:1`、SQLite schema v1、`kv` 列 schema 不变 | 只修正分歧输出；缺键仍为 `(missing)`、bool/null/普通字符串语义不变 | 输出字节不变 | 全量 `go test ./... -count=1` 与 Python 408 用例 |
 
+## 22. CLI `stats` 原子输出与 gzip（T-72 追加）
+
+> 2026-12-21 追加；不改写 §1–§21 的既有表格与编号。§18/§19/§21 中
+> `stats` 不接受 `--out`/`--gzip`/`--force` 的描述属于当时能力范围，现由本节
+> 补充：`tracekit stats` 与 `tracekit bridge stats` 复用同一套输出 sink。
+
+| 契约 | Go SDK | Python SDK | CLI (`stats` / `bridge stats`) | 共享用例 / 备注 |
+| --- | --- | --- | --- | --- |
+| 默认 stdout 不变 | 不提供 stats CLI API | 不提供 stats CLI API | 省略 `--out`/`--gzip`/`--force` 时文本与 `--json` 输出逐字节不变 | 既有 `stats_by_test.go`、`bridge_stats_by_test.go`、`cli_test.go` 回归 |
+| 路径原子写 | N/A | N/A | `--out FILE` 写 `.NAME.tmp-*` 后 `chmod 0644` + 原子 rename；自动创建父目录；成功后 stdout 为空 | `TestStatsOutMatchesStdout`（文本/JSON/`--by` 与 stdout 逐字节对照） |
+| gzip | N/A | N/A | `--gzip` 包裹 stdout 或 `--out` 文件；解压后与未压缩输出逐字节一致 | `TestStatsOutGzipFileAndStdout`（`stats` 与 `bridge stats` 文本/JSON） |
+| 覆盖保护与早期校验 | N/A | N/A | 默认拒绝已有 `--out`，`--force` 允许替换；空白路径、`--out=-`、无 `--out` 的 `--force` 在扫描/开库前失败，退出码 `1`、stdout 为空 | `TestStatsOutValidationFailsBeforeScan` |
+| 失败清理 | N/A | N/A | 坏行/缺来源/缺库/写入失败清理临时文件，已有目标保持原内容且不创建新目标 | `TestStatsOutRefusesOverwriteAndPreservesTargetOnError` |
+| 帮助与范围 | N/A | N/A | 顶层 usage 的 Stats flags 与 `bridge` 帮助列出 `--out`/`--gzip`/`--force`；`index`、`bridge sync|prune|info` 不接受这三个标志 | `TestStatsOutHelpListsFlags` |
+
 验证命令追加：
 
 ```bash
@@ -666,4 +681,5 @@ go test . -run 'TestT71KVGroupKeysMatchPythonAndCLI' -count=1 -v
 PYTHONPATH=sdk/python python3 -m unittest \
   sdk/python/tests/test_agg_hardening.py \
   sdk/python/tests/test_bridge_aggregate.py -v
+go test ./cmd/tracekit -run 'TestStatsOut|TestStatsBy|TestBridgeStats' -count=1 -v
 ```

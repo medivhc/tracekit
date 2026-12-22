@@ -33,7 +33,7 @@ Usage:
   tracekit bridge sync  --db FILE --dir DIR [--file SEG] [--from start|end] [--watch]
   tracekit bridge query --db FILE [filter flags] [--limit N] [--format FORMAT] [--columns LIST] [--raw] [--stats] [--out FILE] [--gzip] [--force]
   tracekit bridge query --db FILE [filter flags] [--agg MODE] [--agg-field KEY] [--group-by DIM] [--top N] [--out FILE] [--gzip] [--force]
-  tracekit bridge stats --db FILE [--by level|event|span|trace|parent|kv:KEY|none] [--top N] [--json]
+  tracekit bridge stats --db FILE [--by level|event|span|trace|parent|kv:KEY|none] [--top N] [--json] [--out FILE] [--gzip] [--force]
   tracekit bridge prune --db FILE --before TIME [--source SEG] [--drop-empty-sources] [--vacuum] [--dry-run] [--json]
   tracekit bridge info  --db FILE [--json]`)
 	}
@@ -55,7 +55,7 @@ Usage:
   tracekit bridge sync  --db FILE --dir DIR [--file SEG] [--from start|end] [--watch]
   tracekit bridge query --db FILE [filter flags] [--limit N] [--format FORMAT] [--columns LIST] [--raw] [--stats] [--out FILE] [--gzip] [--force]
   tracekit bridge query --db FILE [filter flags] [--agg MODE] [--agg-field KEY] [--group-by DIM] [--top N] [--out FILE] [--gzip] [--force]
-  tracekit bridge stats --db FILE [--by level|event|span|trace|parent|kv:KEY|none] [--top N] [--json]
+  tracekit bridge stats --db FILE [--by level|event|span|trace|parent|kv:KEY|none] [--top N] [--json] [--out FILE] [--gzip] [--force]
   tracekit bridge prune --db FILE --before TIME [--source SEG] [--drop-empty-sources] [--vacuum] [--dry-run] [--json]
   tracekit bridge info  --db FILE [--json]
 
@@ -75,7 +75,8 @@ prune applies the documented retention policy: it deletes events older than
 ingest_state rows of segments that no longer have events, and can --vacuum.
 --dry-run reports the same counts without changing anything.
 --out/a query writes the same bytes atomically to FILE (with --gzip compression
-and --force to replace an existing file); stdout mode is unchanged.
+and --force to replace an existing file); stdout mode is unchanged. stats
+accepts the same --out/--gzip/--force flags.
 `)
 		return err
 	default:
@@ -435,6 +436,8 @@ func runBridgeStats(args []string, stdout, stderr io.Writer) error {
 	by := fs.String("by", "event", "group by "+bridge.GroupDimensions)
 	top := fs.Int("top", 10, "limit event/level rows (0 = all)")
 	asJSON := fs.Bool("json", false, "emit one JSON object")
+	var outOpts outputOptions
+	addOutputFlags(fs, &outOpts)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -451,6 +454,9 @@ func runBridgeStats(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("bridge stats: %w", err)
 	}
+	if err := outOpts.validate(); err != nil {
+		return err
+	}
 
 	store, err := bridge.Open(*db)
 	if err != nil {
@@ -466,35 +472,45 @@ func runBridgeStats(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 
+	sink, err := openOutput(stdout, outOpts)
+	if err != nil {
+		return err
+	}
+	defer sink.Abort()
+	w := sink.Writer()
+
 	if *asJSON {
 		payload := struct {
 			bridge.Stats
 			By     string           `json:"by"`
 			Groups map[string]int64 `json:"groups,omitempty"`
 		}{Stats: st, By: groupDim, Groups: groups}
-		enc := json.NewEncoder(stdout)
+		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
-		return enc.Encode(payload)
+		if err := enc.Encode(payload); err != nil {
+			return err
+		}
+		return sink.Commit()
 	}
 
-	fmt.Fprintf(stdout, "db\t%s\n", st.Path)
-	fmt.Fprintf(stdout, "sources\t%d\n", st.Sources)
-	fmt.Fprintf(stdout, "events\t%d\n", st.Events)
-	fmt.Fprintf(stdout, "bytes\t%d\n", st.Bytes)
-	fmt.Fprintf(stdout, "range\t%s .. %s\n", nsTime(st.FromNS), nsTime(st.ToNS))
+	fmt.Fprintf(w, "db\t%s\n", st.Path)
+	fmt.Fprintf(w, "sources\t%d\n", st.Sources)
+	fmt.Fprintf(w, "events\t%d\n", st.Events)
+	fmt.Fprintf(w, "bytes\t%d\n", st.Bytes)
+	fmt.Fprintf(w, "range\t%s .. %s\n", nsTime(st.FromNS), nsTime(st.ToNS))
 	// level and event keep their dedicated rows (a level row is severity
 	// ordered); the remaining dimensions emit a single group row labelled with
 	// the canonical dimension, matching `tracekit stats --by`.
 	switch groupDim {
 	case "", "none":
 	case "level":
-		printCounts(stdout, "level", st.Levels, *top)
+		printCounts(w, "level", st.Levels, *top)
 	case "event":
-		printCounts(stdout, "event", st.EventsByName, *top)
+		printCounts(w, "event", st.EventsByName, *top)
 	default:
-		fmt.Fprintf(stdout, "%s\t%s\n", groupDim, formatCounts(groups, *top, keyOrder))
+		fmt.Fprintf(w, "%s\t%s\n", groupDim, formatCounts(groups, *top, keyOrder))
 	}
-	return nil
+	return sink.Commit()
 }
 
 func printCounts(w io.Writer, label string, counts map[string]int64, top int) {

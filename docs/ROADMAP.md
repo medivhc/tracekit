@@ -1304,6 +1304,51 @@ SDK 侧已有 `ExportFile`/`export_file`（临时文件 + 原子 rename、覆盖
 - 安全性：未加 `--force` 不覆盖已有文件；空路径、`--out=-`、无 `--out` 的
   `--force` 在扫描/开库前报错；扫描或写入失败时临时文件被清理、已有目标保持
   原内容。
+
+## 22. T-72 迭代：`stats` / `bridge stats` 原子输出与 gzip（2026-12-21 追加）
+
+**目标版本**：v0.5.x（CLI 加法，不改变默认 stdout、SDK、NDJSON 与 SQLite schema）。
+
+### 22.1 问题陈述
+
+T-67/T-71 让 `query`、`bridge query` 与 `tail` 共享原子 `--out`、覆盖保护与
+`--gzip`，但 `tracekit stats` 与 `tracekit bridge stats` 仍只能写 stdout：
+想把一份统计汇总原子落盘、覆盖前确认或压缩保存，只能依赖 shell 重定向，
+中途失败可能留下半截文件，也没有 gzip 能力。T-72 把同一套 `outputOptions` /
+`outputSink` 接入两个 stats 子命令，保持默认输出逐字节不变。
+
+### 22.2 交付物
+
+- `cmd/tracekit/stats.go`：注册共享 `--out FILE`/`--gzip`/`--force`，在扫描
+  来源之前校验 `--by` 与输出参数；扫描完成后通过 `openOutput` 写出文本或
+  `--json`，成功 `Commit` 原子发布，失败 `Abort` 清理临时文件。
+- `cmd/tracekit/bridge.go`：`bridge stats` 注册同一组输出标志并在
+  `bridge.Open` 之前校验；文本与 `--json`（含 `groups`/`by` 字段）都写入
+  sink，默认参数与输出形状不变。
+- `cmd/tracekit/main.go`：顶层 usage 的 Stats flags 列出三个输出标志；
+  `bridge` 帮助的 stats 用法行与说明同步。
+- 测试：新增 [`cmd/tracekit/stats_out_test.go`](../cmd/tracekit/stats_out_test.go)：
+  `TestStatsOutMatchesStdout`（文本/`--by`/`--json`/嵌套目录/临时清理）、
+  `TestStatsOutGzipFileAndStdout`（两个 stats 命令的文本与 JSON）、
+  `TestStatsOutRefusesOverwriteAndPreservesTargetOnError`（覆盖拒绝、`--force`、
+  坏行与缺库保留目标、不建新目标）、`TestStatsOutValidationFailsBeforeScan` 与
+  `TestStatsOutHelpListsFlags`。
+- 文档：`docs/api-reference/cli.md` §20、`docs/query-cli-guide.md` §11、
+  `docs/query-stats-tail-agg.md` §11、`docs/api-reference.md` 追加节、
+  `docs/contract-matrix.md` §22、本页 §22 与 `CHANGELOG.md` 追加记录；
+  不改写既有章节编号与正文。
+
+### 22.3 验收标准
+
+- 兼容性：省略 `--out`/`--gzip`/`--force` 时 `stats` 与 `bridge stats` 的
+  文本/`--json`/`--by`/`--top`/`--index` 输出逐字节不变；`query`/`bridge query`/
+  `tail` 行为不变；NDJSON `v:1`、SQLite schema v1、Go/Python SDK 公开 API 与
+  `baseline.json` 不变。
+- 一致性：同一参数下 `stats --out FILE`、`bridge stats --out FILE` 与各自
+  stdout 模式逐字节相同；`--gzip` 解压后逐字节相同；`--out` 模式 stdout 为空。
+- 安全性：未加 `--force` 不覆盖已有文件；空/`-` 路径、无 `--out` 的 `--force`
+  与已存在目标在扫描/打开数据库前失败，退出码 `1`、stdout 为空；坏行、缺来源、
+  缺库或写入失败时临时文件清理、已有目标不变且不新建目标。
 - 回归：`go build ./...`、`go vet ./...`、`go test ./... -count=1`、
   Python `unittest discover` 与 `./scripts/verify-docs.sh` 全绿。
 
@@ -1386,3 +1431,9 @@ SDK 侧已有 `ExportFile`/`export_file`（临时文件 + 原子 rename、覆盖
   [`docs/contract-matrix.md`](contract-matrix.md) §23、
   [`docs/api-reference/python.md`](api-reference/python.md) §19 与
   [`docs/acceptance/t72-par-sdk.md`](acceptance/t72-par-sdk.md) §6。
+- 不新增 `stats` 的 CSV/列选择或 `--agg`，不改变 `stats --by` 维度集与 JSON
+  字段，不改变 `bridge stats` 默认 `--by event` 行形状。
+- 不修改 `query`/`bridge query`/`tail` 的输出参数与行为，不改 `index`、
+  `bridge sync|prune|info` 的参数。
+- 不修改核心 `EventEncoder`/`Export`/SDK 导出实现，不更新 `baseline.json`，
+  不新增性能门槛。

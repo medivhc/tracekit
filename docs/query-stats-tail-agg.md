@@ -362,3 +362,26 @@ tracekit tail --dir ./traces --follow=false -n 20 --format table \
 `--force`）都在写表头或校验来源之前失败（退出码 `1`、stdout 为空）；
 `--gzip` 解压后与未压缩输出逐字节一致。`--agg`、`--format json-array`、
 `--stats` 仍不适用于 `tail`。
+
+
+## 11. T-72 追加：`stats` 原子输出与 gzip
+
+`tracekit stats` 与 `tracekit bridge stats` 现在接受与 `query`/`tail` 相同的
+`--out FILE`、`--gzip`、`--force`：省略时仍写 stdout 且字节不变；`--out` 自动
+创建父目录，写同目录临时文件后原子 rename，默认拒绝覆盖已有文件，`--force`
+才替换。文本汇总与 `--json` 汇总落到文件的内容与 stdout 模式逐字节一致，
+`--gzip` 解压后也一致。
+
+```bash
+# 队列分组统计压缩落盘
+tracekit stats --dir ./traces --by kv:queue --top 0 --gzip --out ./stats.txt.gz
+
+# 历史桥 JSON 统计原子替换
+tracekit bridge stats --db ./trace.db --by parent --top 0 --json \
+  --out ./bridge-stats.json --force
+```
+
+参数错误（空白路径、`--out=-`、无 `--out` 的 `--force`、未加 `--force` 的
+已存在目标）在扫描或打开数据库前失败，退出码 `1`、stdout 为空；来源/坏行/
+缺库/写入失败会清理临时文件并保留已有目标。`index`、`bridge sync|prune|info`
+仍不接受这三个参数。

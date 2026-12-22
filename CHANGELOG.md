@@ -11,6 +11,21 @@ version and remains `1`.
 
 ### Added
 
+- `stats` / `bridge stats` 原子输出与 gzip（T-72）：`tracekit stats` 与
+  `tracekit bridge stats` 新增与 `query`/`bridge query`/`tail` 共享的
+  `--out FILE`、`--gzip`、`--force`；省略时 stdout 文本与 `--json` 输出逐字节
+  不变。`--out` 自动创建父目录、写目标目录 `.NAME.tmp-*` 临时文件并在全部
+  成功后 `chmod 0644` + 原子 rename，默认拒绝覆盖已有文件（`--force` 替换）；
+  `stats` 的文本/`--by`/`--top`/`--json` 与 `bridge stats` 的文本/`--json`
+  文件内容与 stdout 模式逐字节一致，`--gzip` 可压缩文件或 stdout 且解压后一致。
+  空白路径、`--out=-`、无 `--out` 的 `--force` 与已存在目标（未加 `--force`）
+  在扫描/打开数据库前失败（退出码 `1`、stdout 为空）；坏行/缺来源/缺库/写入
+  失败清理临时文件并保持已有目标、不创建新目标。顶层 usage 的 Stats flags 与
+  `bridge` 帮助同步列出三个标志；`index`、`bridge sync|prune|info` 不接受这些
+  参数。新增 `cmd/tracekit/stats_out_test.go` 覆盖文本/JSON/`--by` 与 stdout
+  对照、gzip 文件与 stdout、覆盖保护与失败目标保持、早期校验与帮助；未改变
+  默认 stats 输出、`query`/`bridge query`/`tail` 行为、NDJSON `v:1`、
+  SQLite schema v1、SDK API 或 `baseline.json`。
 - `tail` 原子输出与 gzip（T-71）：`tracekit tail` 新增与 `query`/
   `bridge query` 共享的 `--out FILE`、`--gzip`、`--force`；省略时 stdout
   字节不变。`--follow=false` 快照在退出时原子提交，文件内容与 stdout 模式

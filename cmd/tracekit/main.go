@@ -127,6 +127,9 @@ Stats flags:
   --by GROUP         group by level|event|span|trace|parent|kv:KEY|none
   --top N            limit event/group rows (0 = all, default 10)
   --json             emit one JSON object
+  --out FILE         write output atomically to FILE instead of stdout
+  --gzip             compress output with gzip (stdout or --out)
+  --force            replace an existing --out file
 
 Tail flags:
   -f, --follow       keep following (default true; -f=false for a snapshot)

@@ -36,6 +36,8 @@ func runStats(args []string, stdout, stderr io.Writer) error {
 	by := fs.String("by", "", "group by level|event|span|trace|parent|kv:KEY|none")
 	top := fs.Int("top", 10, "limit event/group rows (0 = all)")
 	asJSON := fs.Bool("json", false, "emit one JSON object")
+	var outOpts outputOptions
+	addOutputFlags(fs, &outOpts)
 	if stop, err := parseSubcommand(fs, args); err != nil {
 		return err
 	} else if stop {
@@ -45,6 +47,9 @@ func runStats(args []string, stdout, stderr io.Writer) error {
 
 	groupBy, err := normalizeStatsBy(*by)
 	if err != nil {
+		return err
+	}
+	if err := outOpts.validate(); err != nil {
 		return err
 	}
 
@@ -110,11 +115,21 @@ func runStats(args []string, stdout, stderr io.Writer) error {
 	}
 	res.EventsByName = topGroups(res.EventsByName, *top)
 
-	if *asJSON {
-		enc := json.NewEncoder(stdout)
-		return enc.Encode(&res)
+	sink, err := openOutput(stdout, outOpts)
+	if err != nil {
+		return err
 	}
-	return printStats(stdout, &res, groupBy, *top)
+	defer sink.Abort()
+	w := sink.Writer()
+	if *asJSON {
+		enc := json.NewEncoder(w)
+		if err := enc.Encode(&res); err != nil {
+			return err
+		}
+	} else if err := printStats(w, &res, groupBy, *top); err != nil {
+		return err
+	}
+	return sink.Commit()
 }
 
 // normalizeStatsBy validates the `stats --by` dimension and returns its

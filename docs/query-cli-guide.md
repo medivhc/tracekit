@@ -897,3 +897,29 @@ tracekit bridge query --db ./trace.db --agg count --group-by level \
 - **与 shell 重定向的取舍**：`tracekit query ... > out.ndjson` 仍是合法的
   快速用法，但中途失败可能留下不完整文件；需要原子性、覆盖保护或内建压缩时
   使用 `--out`/`--gzip`。
+
+## 11. T-72 追加：`stats` 原子输出与 gzip
+
+`tracekit stats` 与 `tracekit bridge stats` 现在与 `query`/`bridge query`/
+`tail` 共用 `--out FILE`、`--gzip`、`--force`。省略时仍写 stdout，字节与之前
+一致；`--out` 写目标目录临时文件并在成功后原子 rename，默认拒绝覆盖已有文件，
+`--force` 才替换。`--out` 模式下 stdout 为空，`--json` 与文本输出写出的文件
+均与 stdout 模式逐字节一致，`--gzip` 解压后同样一致。
+
+```bash
+# 文本 stats 原子落盘并压缩
+tracekit stats --dir ./traces --by kv:queue --top 0 \
+  --gzip --out ./stats.txt.gz
+
+# JSON stats 覆盖已有快照
+tracekit stats --dir ./traces --json --out ./stats.json --force
+
+# SQLite 桥统计同样支持
+tracekit bridge stats --db ./trace.db --by event --json \
+  --gzip --out ./bridge-stats.json.gz
+```
+
+空白路径、`--out=-`、无 `--out` 的 `--force` 与已存在目标（未加 `--force`）
+在扫描或打开数据库前失败（退出码 `1`、stdout 为空）；坏行/缺来源/缺库/写入
+失败清理临时文件并保持已有目标不变。`index`、`bridge sync|prune|info` 仍不
+接受这三个参数。

@@ -149,3 +149,15 @@ stdout 为空且 CSV/table 表头仍只写一次。空白路径、`--out=-`、�
 [CLI API 参考 §20](api-reference/cli.md)，操作示例与失败语义见
 [query CLI 实战指南 §11](query-cli-guide.md)，跨端对照见
 [契约矩阵 §22](contract-matrix.md)。
+
+## T-72 追加：`stats` 原子输出与 gzip
+
+`tracekit stats` 与 `tracekit bridge stats` 新增与 `query`/`bridge query`/
+`tail` 相同的 `--out FILE`、`--gzip`、`--force`：省略时 stdout 不变；`--out`
+写同目录临时文件并在成功后原子发布，自动创建父目录，默认拒绝覆盖（`--force`
+替换）；文本与 `--json` 输出落入文件后与 stdout 模式逐字节一致，`--gzip`
+可压缩文件或 stdout。参数校验在扫描/打开数据库前失败，失败清理临时文件并
+保留已有目标。完整参数与示例见 [CLI API 参考 §20](api-reference/cli.md)，
+操作示例见 [query CLI 实战指南 §11](query-cli-guide.md) 与
+[stats/tail/agg 示例 §11](query-stats-tail-agg.md)，跨端契约见
+[契约矩阵 §22](contract-matrix.md)，路线图见 [ROADMAP §22](ROADMAP.md)。
