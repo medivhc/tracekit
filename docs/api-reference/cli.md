@@ -527,6 +527,8 @@ tracekit bridge prune --db ./trace.db --keep 720h \
 ```bash
 go test ./cmd/tracekit -run 'TestStatsBy|TestBridgeStatsBy|TestBridgeQueryAggregate|TestBridgePrune' -count=1 -v
 go test . -run 'TestDocsAPIReferenceSurfaces|TestDocsLinkIntegrity' -count=1 -v
+```
+
 ## 15. `tail --last` 初始快照窗口（T-66 追加）
 
 > 2026-12-21 追加；§1–§14 的编号、正文与既有输出不变。§4 表格中
